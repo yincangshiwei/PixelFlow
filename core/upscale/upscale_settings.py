@@ -1,7 +1,7 @@
 """高清放大本地设置 —— ``runtime/upscale_settings.json``。
 
-只存「与机器/安装相关」的选择，不存功能参数（功能参数走预设系统
-``presets/upscale/*.json``）。与 AI 抠图的 ``runtime/runtime_settings.json`` 同级同风格。
+本文件保存设备和运行时选择。放大参数由工作区内的
+``presets/upscale/library.json`` 管理。
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _DEFAULTS: dict[str, Any] = {
     "dlss5_dir": "",
     # 跳过显卡架构校验（无法识别 GPU 架构时的应急开关，默认关闭）
     "allow_unverified_gpu": False,
-    # 开发调试：不加载 DLSS，用 Pillow LANCZOS 占位跑通「UI→Service→Worker→输出」全链路。
+    # 开发调试时用 Pillow LANCZOS 代替 DLSS 渲染，验证放大与输出流程。
     # 开启时批处理日志会明确标注 backend=placeholder，绝不静默冒充 DLSS 结果。
     "placeholder_backend": False,
 }

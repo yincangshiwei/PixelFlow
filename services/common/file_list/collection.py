@@ -1,26 +1,20 @@
-"""ImportCollection —— 与 QListWidget 解耦的导入集合（纯逻辑，无 Qt）。
-
-现状（重构前）列表状态散落在 QListWidgetItem 的 data role 中；P1 起：
-- 路径 / 相对路径 / 显示名 / 任务状态全部保存在本集合（ImportEntry 为真相）
-- 控件只是集合的投影（ui/routes/file_list/file_list_route.py）
-- 排序语义与旧实现保持一致：插入后由控件 sortItems 决定顺序，
-  投影层把排序结果通过 reorder() 回写集合，保证处理顺序与重构前一致
-"""
+"""管理素材去重、相对路径和显示顺序，按处理范围生成快照。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Iterator
 
-from core.batch_session import STATUS_PENDING
 from services.contracts.import_entry import ImportEntry, ImportSource
+
+STATUS_PENDING = "pending"
 
 
 def compute_display_name(path: str, base_dir: str | None) -> str:
-    """列表显示名（与重构前 _insert_files 完全一致）：
+    """生成素材列表显示名。
 
-    - 有 base_dir：相对导入根目录的路径（分隔符 "/"）；无法求相对路径时仅文件名
-    - 无 base_dir：父目录名/文件名（便于区分单独添加的同名文件）
+    目录导入时显示相对路径，统一用 "/" 分隔。无法确定相对路径时只显示文件名。
+    单独添加文件时保留一级父目录，便于区分同名文件。
     """
     if base_dir:
         try:
@@ -43,7 +37,7 @@ class EntryState:
 class ImportCollection:
     """导入条目集合：增删、去重、排序同步、按范围生成输入快照。
 
-    可在无 QApplication / QWidget 的环境中使用（纯标准库 + contracts）。
+    只依赖标准库和素材数据结构。
     """
 
     def __init__(self):

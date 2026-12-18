@@ -1,10 +1,7 @@
-"""高清放大处理器 —— 按引擎分派到具体放大后端（当前：DLSS 5）。
+"""高清放大默认参数与 DLSS 5 单图处理器。
 
-纯处理，无 UI；参数校验/规范化在 ``services.features.upscale_service.UpscaleService``，
-参数面板在 ``ui.routes.process.features.upscale_route.UpscaleFeatureRoute``。
-
-与 AI 抠图一致的隔离原则：主程序不内嵌任何 DLSS / ReShade / RenoDX 二进制，
-运行时由用户在「配置 → 高清放大引擎」下载或指定目录。
+UpscaleService 负责校验和规范化参数。桌面引擎通过
+engine.features.registry.Features.transform 分派 DLSS 5 和 ImageSR。
 """
 from __future__ import annotations
 
@@ -77,7 +74,7 @@ def _to_srgb(img: Image.Image, details: dict) -> Image.Image:
 
 
 class UpscaleProcessor(BaseProcessor):
-    """高清放大：按所选引擎放大图片（当前仅 DLSS 5，需 RTX 40 系及以上）。"""
+    """应用 EXIF 方向和 ICC 转换，调用 DLSS 5 后适配输出格式。"""
 
     name = "高清放大"
     description = "AI 高清放大（DLSS 5 神经渲染 + 超分），支持多趟放大至 8×"

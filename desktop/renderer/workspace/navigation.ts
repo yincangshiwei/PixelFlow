@@ -1,0 +1,129 @@
+import {computed,ref} from 'vue'
+import {features} from '../domain/catalog'
+import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,without,type Favorite} from '../domain/favorites'
+import {load,persist} from '../shared/browser'
+import {pages} from './tools'
+export {pages}
+
+export const pageIcon=(id:string)=>pages[id].icon
+const defaultOrder:readonly string[]=[...features]
+export const previewKey=ref('')
+export const plannedPage=computed(()=>previewKey.value?pages[previewKey.value]:undefined)
+const layoutKey='favoriteLayout.v1'
+function known(value:unknown):string[]{
+  if(!Array.isArray(value))return []
+  return [...new Set(value.filter(id=>typeof id==='string'&&Object.hasOwn(pages,id)))]
+}
+// Preserve explicit empty pin lists. Only the original navigation order omitted unlisted features.
+function initialLayout(){
+ const old=known(load('navigationOrder',[])).filter(id=>defaultOrder.includes(id))
+ const legacy=load<unknown>('pinnedTools',null)
+ const fallback=Array.isArray(legacy)?known(legacy).filter(id=>id!=='workflow'):[...new Set([...old,...defaultOrder])]
+ return readFavorites(load(layoutKey,null),Object.keys(pages),fallback)
+}
+export const favorites=ref<Favorite[]>(initialLayout())
+export const pinGroups=computed(()=>folderList(favorites.value))
+export const navigationOrder=computed(()=>flatten(favorites.value))
+export const atDefault=computed(()=>favorites.value.length===defaultOrder.length&&favorites.value.every((e,i)=>e===defaultOrder[i]))
+export const recent=ref(known(load('recentTools',[])).slice(0,12))
+export const storageWarning=ref(false)
+export function recordVisit(id:string){
+  recent.value=[id,...recent.value.filter(k=>k!==id)].slice(0,12)
+  persist('recentTools',recent.value)
+}
+function save(layout:Favorite[]){
+ if(layout===favorites.value)return
+ favorites.value=layout
+ storageWarning.value=!persist(layoutKey,layout)
+ if(!storageWarning.value)persist('pinnedTools',flatten(layout))
+}
+export function togglePin(id:string){
+ if(id==='workflow'||!Object.hasOwn(pages,id))return
+ save(navigationOrder.value.includes(id)?without(favorites.value,id):[...favorites.value,id])
+}
+export function movePin(key:string,parent:string,index=Number.MAX_SAFE_INTEGER){
+ save(moveFavorite(favorites.value,key,parent,index))
+}
+export function groupError(name:string,except=''){
+ const text=name.trim()
+ if(!text)return '请输入分组名称'
+ if(text.length>30)return '分组名称最多 30 个字符'
+ if(pinGroups.value.some(g=>g.id!==except&&g.name===text))return '已有同名分组'
+ if(['全部工具','工作流','管理常用','直接显示在顶栏','新建分组'].includes(text))return '请换一个分组名称'
+ return ''
+}
+export function saveGroup(name:string,editing='',tool=''){
+ if(groupError(name,editing))return
+ const layout=favorites.value
+ let id=editing
+ if(editing)save(layout.map(e=>typeof e!=='string'&&e.id===editing?{...e,name:name.trim()}:e))
+ else{
+  let n=1
+  while(pinGroups.value.some(g=>g.id==='folder-'+n))n++
+  id='folder-'+n
+  const next=[...layout,{id,name:name.trim(),tools:[]}]
+  save(tool?moveFavorite(next,tool,id,0):next)
+ }
+ return id
+}
+export function removeGroup(id:string){save(dissolve(favorites.value,id))}
+export function resetOrder(){
+ if(pinGroups.value.length&&!confirm('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？'))return
+ save([...defaultOrder])
+}
+
+// The same drag rules apply to the horizontal menu and the vertical favorites list.
+export function usePinDrag(horizontal=false){
+ const dragging=ref('')
+ const target=ref<{key:string,side:'before'|'after'|'inside',parent:string,index:number}>()
+ function start(e:DragEvent,key:string){
+  if(!e.dataTransfer||!locate(favorites.value,key)){e.preventDefault();return}
+  e.dataTransfer.effectAllowed='move'
+  e.dataTransfer.setData('application/x-pixelflow-favorite',key)
+  dragging.value=key
+ }
+ function clear(){dragging.value='';target.value=undefined}
+ function over(e:DragEvent,key:string){
+  const layout=favorites.value,src=locate(layout,dragging.value),dst=locate(layout,key)
+  if(!src||!dst||!e.dataTransfer)return
+  e.preventDefault()
+  target.value=undefined
+  if(key===dragging.value||dst.parent&&typeof src.entry!=='string'){
+   e.dataTransfer.dropEffect='none';return
+  }
+  e.dataTransfer.dropEffect='move'
+  const rect=(e.currentTarget as HTMLElement).getBoundingClientRect()
+  const fraction=horizontal?(e.clientX-rect.left)/rect.width:(e.clientY-rect.top)/rect.height
+  const center=fraction>=.24&&fraction<=.76
+  if(typeof dst.entry!=='string'&&typeof src.entry==='string'&&center){
+   target.value={key,side:'inside',parent:key,index:dst.entry.tools.length}
+   return
+  }
+  const same=dst.parent===src.parent
+  const after=same&&center?src.index<dst.index:fraction>.5
+  const index=dst.index+Number(after)-Number(same&&src.index<dst.index)
+  target.value={key,side:after?'after':'before',parent:dst.parent,index}
+ }
+ function drop(e:DragEvent,key:string){
+  if(!dragging.value)return
+  over(e,key)
+  if(target.value?.key===key)movePin(dragging.value,target.value.parent,target.value.index)
+  clear()
+ }
+ function mark(entry:Favorite){
+  const key=keyOf(entry)
+  return {dragging:dragging.value===key,[target.value?.side??'']:target.value?.key===key}
+ }
+ return {dragging,target,start,over,drop,clear,mark}
+}
+
+// Reserve space for the current page even when it isn't pinned.
+export function overflowPages(order:string[],selected:string,widths:number[],available:number,gap:number){
+  const index=order.indexOf(selected)
+  let remaining=available-(index<0?0:widths[index]+gap)
+  return order.filter((key,i)=>{
+    if(key===selected)return false
+    remaining-=widths[i]+gap
+    return remaining < -gap
+  })
+}

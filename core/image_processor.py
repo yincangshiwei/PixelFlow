@@ -77,12 +77,6 @@ def rgba_to_hex(color) -> str:
     return f"#{r:02X}{g:02X}{b:02X}{a:02X}"
 
 
-def rgba_to_css_hex(color) -> str:
-    """供 Qt StyleSheet 使用的 #AARRGGBB（Qt 对 8 位 hex 按 ARGB 解析）。"""
-    r, g, b, a = hex_to_rgba(color)
-    return f"#{a:02X}{r:02X}{g:02X}{b:02X}"
-
-
 @dataclass
 class ProcessResult:
     """单张图片处理结果"""
@@ -115,8 +109,8 @@ class ProcessOptions:
     resize_mode: str = "contain"  # contain / cover / stretch
 
     # 画布参数
-    canvas_width: int = 1500
-    canvas_height: int = 1500
+    canvas_width: int = 3000
+    canvas_height: int = 3000
     canvas_color: str = "#FFFFFF"
 
     # 输出
@@ -256,48 +250,53 @@ def _has_substantial_edge_content(flags: np.ndarray, bridge_gap: int) -> bool:
     return any(end - start + 1 >= 3 for start, end in runs)
 
 
+@dataclass
+class _EdgeRuns:
+    rows: dict = field(default_factory=dict)
+    disconnected: int = 0
+
+
 def _edge_connects_to_seeds(
-    content: np.ndarray, seeds: np.ndarray, side: str
+    content: np.ndarray, seeds: np.ndarray, side: str, runs: _EdgeRuns | None = None
 ) -> bool:
-    """边缘内容能否通过 8 邻域内容像素连接到显著可信主体。"""
+    """按行遍历连续像素段。相邻两行的区间相交或相隔一个像素即八连通。"""
     h, w = content.shape
-    if side == "left":
-        starts = zip(np.flatnonzero(content[:, 0]).tolist(), [0] * h)
-    elif side == "right":
-        starts = zip(np.flatnonzero(content[:, -1]).tolist(), [w - 1] * h)
-    elif side == "top":
-        starts = zip([0] * w, np.flatnonzero(content[0, :]).tolist())
-    elif side == "bottom":
-        starts = zip([h - 1] * w, np.flatnonzero(content[-1, :]).tolist())
+    if side == "left" or side == "right":
+        x = 0 if side == "left" else w - 1
+        edge = np.flatnonzero(content[:, x])
+        queue = deque((int(y), x, x + 1) for y in edge)
+    elif side == "top" or side == "bottom":
+        y = 0 if side == "top" else h - 1
+        queue = deque([(y, 0, w)]) if content[y].any() else deque()
     else:
         raise ValueError(f"未知边缘方向: {side}")
 
-    visited = np.zeros_like(content, dtype=bool)
-    queue = deque()
-    for y, x in starts:
-        if visited[y, x]:
-            continue
-        if seeds[y, x]:
-            return True
-        visited[y, x] = True
-        queue.append((y, x))
-
+    # 只为抵达的行建立区间，不为每条边都分配整张图片的 visited。
+    runs = runs or _EdgeRuns()
+    rows = runs.rows
+    bit = {"left": 1, "right": 2, "top": 4, "bottom": 8}[side]
+    skip = bit | runs.disconnected
     while queue:
-        y, x = queue.popleft()
-        for dy in (-1, 0, 1):
-            ny = y + dy
-            if ny < 0 or ny >= h:
+        y, left, right = queue.popleft()
+        if y not in rows:
+            bounds = np.flatnonzero(np.diff(content[y], prepend=False, append=False)).astype(np.int32)
+            rows[y] = (bounds[::2], bounds[1::2], bytearray(len(bounds) // 2))
+        starts, ends, visited = rows[y]
+        first = int(ends.searchsorted(left, side="right"))
+        last = int(starts.searchsorted(right, side="left"))
+        for i in range(first, last):
+            if visited[i] & skip:
                 continue
-            for dx in (-1, 0, 1):
-                if dx == 0 and dy == 0:
-                    continue
-                nx = x + dx
-                if nx < 0 or nx >= w or visited[ny, nx] or not content[ny, nx]:
-                    continue
-                if seeds[ny, nx]:
-                    return True
-                visited[ny, nx] = True
-                queue.append((ny, nx))
+            visited[i] |= bit
+            a, b = int(starts[i]), int(ends[i])
+            if seeds[y, a:b].any():
+                return True
+            if y > 0:
+                queue.append((y - 1, a - 1, b + 1))
+            if y + 1 < h:
+                queue.append((y + 1, a - 1, b + 1))
+    # 完整遍历仍无法连接主体时，这批像素段即使从另一条边出发也不可能连接。
+    runs.disconnected |= bit
     return False
 
 
@@ -312,7 +311,8 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
     若低 Alpha 残留沿图像边界形成长带，则改用较可信的 Alpha 像素定位所有主体，
     并保留少量抗锯齿余量；避免整圈底噪被误当作物品。
     """
-    img = img.convert("RGBA")
+    if img.mode != "RGBA":
+        img = img.convert("RGBA")
     alpha = np.asarray(img.getchannel("A"))
     thr = max(0, int(alpha_threshold))
     content = alpha > thr
@@ -357,18 +357,19 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
             # 连通判断采用很低的滞后阈值，不用 Alpha 64 硬裁：正常半透明毛发
             # 可回接主体，而 Alpha 1~8 的缩放底噪不能伪造一条连接路径。
             connective_content = alpha > max(thr, 8)
+            runs = _EdgeRuns()
             left_is_subject = _has_substantial_edge_content(
                 trusted_content[:, 0], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "left")
+            ) or _edge_connects_to_seeds(connective_content, seeds, "left", runs)
             right_is_subject = _has_substantial_edge_content(
                 trusted_content[:, -1], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "right")
+            ) or _edge_connects_to_seeds(connective_content, seeds, "right", runs)
             top_is_subject = _has_substantial_edge_content(
                 trusted_content[0, :], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "top")
+            ) or _edge_connects_to_seeds(connective_content, seeds, "top", runs)
             bottom_is_subject = _has_substantial_edge_content(
                 trusted_content[-1, :], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "bottom")
+            ) or _edge_connects_to_seeds(connective_content, seeds, "bottom", runs)
 
             if bool(content[:, 0].any()) and not left_is_subject:
                 left = max(0, trusted_left - bridge)
@@ -381,7 +382,9 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
 
     # 在主体投影带内再收紧到真实像素（去掉投影带内局部全透明边）
     sub = content[top : bottom + 1, left : right + 1]
-    ys, xs = np.where(sub)
+    # 只需要行列边界。为每个可见像素分配两组 int64 在 4K 不透明图上会多占约 127 MiB。
+    ys = np.flatnonzero(sub.any(axis=1))
+    xs = np.flatnonzero(sub.any(axis=0))
     if ys.size == 0:
         raise ValueError("图片内容为空：整张图都是透明的")
 
@@ -428,28 +431,40 @@ def _resize_rgba_premultiplied(
     if src.size == (tw, th):
         return src.copy()
 
-    arr = np.asarray(src, dtype=np.float32)
-    rgb = arr[:, :, :3]
-    alpha = arr[:, :, 3]
-    a = alpha / 255.0
-    premul = rgb * a[..., None]
+    alpha_img = src.getchannel("A")
+    if alpha_img.getextrema() == (255, 255):
+        return src.convert("RGB").resize((tw, th), resample).convert("RGBA")
 
-    premul_img = Image.fromarray(np.clip(premul, 0.0, 255.0).astype(np.uint8), mode="RGB")
-    alpha_img = Image.fromarray(np.clip(alpha, 0.0, 255.0).astype(np.uint8), mode="L")
-    premul_r = np.asarray(premul_img.resize((tw, th), resample), dtype=np.float32)
-    alpha_r = np.asarray(alpha_img.resize((tw, th), resample), dtype=np.float32)
+    from core.rust_pixels import bundled_pixels
+    if (pixels_backend := bundled_pixels()) is not None:
+        return pixels_backend.resize(src, alpha_img, (tw, th), resample)
 
-    a_r = alpha_r / 255.0
-    out = np.zeros((th, tw, 4), dtype=np.float32)
-    out[:, :, 3] = alpha_r
-    # A≈0 处 RGB 置 0，避免除零噪声
-    safe = np.maximum(a_r, 1e-6)
-    visible = a_r > 1e-6
-    for c in range(3):
-        ch = premul_r[:, :, c] / safe
-        out[:, :, c] = np.where(visible, ch, 0.0)
-
-    return Image.fromarray(np.clip(out, 0.0, 255.0).astype(np.uint8), mode="RGBA")
+    # 保持原版的 float32 顺序和向下取整；按行分块限制临时浮点数组大小。
+    pixels = np.asarray(src)
+    rgb = np.empty((src.height, src.width, 3), dtype=np.uint8)
+    rows = max(1, 262144 // src.width)
+    for top in range(0, src.height, rows):
+        block = pixels[top:top + rows]
+        alpha = block[:, :, 3].astype(np.float32) / 255.0
+        rgb[top:top + rows] = block[:, :, :3] * alpha[:, :, None]
+    del pixels, block, alpha
+    premul = Image.fromarray(rgb)
+    del rgb
+    rgb_small = np.asarray(premul.resize((tw, th), resample))
+    del premul
+    alpha_small = np.asarray(alpha_img.resize((tw, th), resample))
+    out = np.empty((th, tw, 4), dtype=np.uint8)
+    out[:, :, 3] = alpha_small
+    rows = max(1, 262144 // tw)
+    for top in range(0, th, rows):
+        span = slice(top, top + rows)
+        alpha = alpha_small[span].astype(np.float32) / 255.0
+        safe = np.maximum(alpha, 1e-6)
+        result = rgb_small[span] / safe[:, :, None]
+        np.minimum(result, 255.0, out=result)
+        result[alpha <= 1e-6] = 0
+        out[span, :, :3] = result
+    return Image.fromarray(out)
 
 
 def _resize_high_quality(
@@ -466,7 +481,7 @@ def _resize_high_quality(
 
     resample = _pick_resample(scale)
     if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-        resized = _resize_rgba_premultiplied(img.convert("RGBA"), (tw, th), resample)
+        resized = _resize_rgba_premultiplied(img, (tw, th), resample)
     else:
         resized = img.resize((tw, th), resample)
         if resized.mode not in ("RGB", "L"):

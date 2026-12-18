@@ -1,12 +1,4 @@
-"""UpscaleService —— 高清放大功能 Service（无 QWidget / Route 依赖）。
-
-参数校验完全由引擎注册表的 ``ParamSpec`` schema 驱动：
-新增放大引擎时本文件**不需要**为新参数写任何校验分支。
-
-数据流：
-  Route.collect_raw_state() → validate_and_normalize → 普通 options
-  Preset JSON → normalize_preset → Route.apply_state()
-"""
+"""按引擎参数定义规范化高清放大选项，并校验多趟放大与输出格式。"""
 from __future__ import annotations
 
 from typing import Any, Optional
@@ -22,7 +14,6 @@ from core.upscale.engine_registry import (
     resolve_engine_id,
 )
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 
 from .validation import ValidationResult
 
@@ -32,7 +23,7 @@ FEATURE_ICON = "🔍"
 FEATURE_DESCRIPTION = "AI 高清放大（DLSS 5 神经渲染 + 超分），支持多趟放大至 8×"
 
 _VALID_FORMATS = frozenset({"png", "jpg", "jpeg", "webp"})
-# 交由 Worker 现有保存逻辑做质量控制的格式
+# 按质量参数编码的有损格式
 _LOSSY_FORMATS = frozenset({"jpg", "jpeg", "webp"})
 
 __all__ = [
@@ -184,14 +175,10 @@ class UpscaleService:
             "quality": quality,
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
+    def build_run_options(self, options: dict) -> dict[str, Any]:
         """构建批处理运行参数。
 
-        有损格式（JPG/WEBP）复用 Worker 既有的保存质量通道：
-        置 ``enable_compress`` + ``compress_mode="quality"``，Worker 即按 ``quality`` 保存；
-        PNG 走无损，不启用压缩。
+        JPG 和 WebP 使用按质量压缩的选项，PNG 关闭有损压缩。
         """
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())

@@ -1,15 +1,11 @@
-PySide6>=6.6.0
-Pillow>=10.0.0
-numpy>=1.26.0
-rawpy>=0.21.0
-pyinstaller>=6.19.0
-# 文档转换依赖
-python-docx>=1.1.0
-reportlab>=4.0.0
-pypdf>=4.0.0
-# 图片排版与导出依赖
-python-pptx>=0.6.23
-openpyxl>=3.1.2
-# AI 抠图依赖不再写入主环境。
-# 请在软件「配置 → 开发环境」安装 uv，并在「抠图模型配置」为每个模型创建独立 venv。
-# 运行时目录：runtime/uv/ 、 runtime/envs/<model_id>/.venv/ 、 models/matting/
+# PixelFlow 桌面版 · Python 3.12 x64
+# 开发、测试与打包共用此清单。AI 抠图模型各自使用独立的推理环境。
+Pillow==12.2.0
+numpy==2.5.1
+rawpy==0.27.1
+python-docx==1.2.0
+reportlab==4.4.10
+pypdf==6.10.2
+python-pptx==1.0.2
+openpyxl==3.1.5
+pyinstaller==6.19.0

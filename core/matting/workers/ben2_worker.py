@@ -26,11 +26,14 @@ BEN2 抠图子进程入口 —— 在模型独立 uv 环境中运行。
 """
 from __future__ import annotations
 
-import argparse
-import json
-import sys
-import traceback
 from pathlib import Path
+
+if __package__:
+    from .ben_worker import _is_oom, _prepare_rgb, run_worker
+    from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
+else:  # 使用模型独立环境直接运行本脚本
+    from ben_worker import _is_oom, _prepare_rgb, run_worker
+    from pixelflow_checkpoint import load_checkpoint, require_checkpoint
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
@@ -42,43 +45,28 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     elif device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("请求 CUDA，但当前环境 torch.cuda 不可用")
 
-    model = None
     wdir = Path(weights_dir) if weights_dir else None
-    wfile = Path(weights_file) if weights_file else None
-
-    if wdir and (wdir / "model.safetensors").is_file():
-        try:
-            model = BEN_Base.from_pretrained(str(wdir))
-        except Exception:
-            model = None
-
-    if model is None and wfile and wfile.is_file():
-        suf = wfile.suffix.lower()
-        if suf in (".pth", ".pt"):
-            model = BEN_Base()
-            model.loadcheckpoints(str(wfile))
-        elif suf == ".safetensors":
-            model = BEN_Base.from_pretrained(str(wfile.parent))
-
-    if model is None and wdir and wdir.is_dir():
-        for name in ("BEN2_Base.pth", "pytorch_model.bin", "model.safetensors"):
+    wfile = require_checkpoint(weights_file) if weights_file else None
+    if wfile is None and wdir and wdir.is_dir():
+        for name in ("model.safetensors", "BEN2_Base.pth", "pytorch_model.bin"):
             p = wdir / name
-            if not p.is_file():
-                continue
-            if p.suffix.lower() in (".pth", ".pt"):
-                model = BEN_Base()
-                model.loadcheckpoints(str(p))
+            if p.is_file() and p.stat().st_size:
+                wfile = p
                 break
-            try:
-                model = BEN_Base.from_pretrained(str(wdir))
-                break
-            except Exception:
-                continue
 
-    if model is None:
+    if wfile is None:
         raise RuntimeError(
             "未找到可用权重（需要 model.safetensors 或 BEN2_Base.pth）"
         )
+
+    # 目录形式的 from_pretrained 固定读取 model.safetensors。仅在确实选中它时使用。
+    if wfile.suffix.lower() in (".pth", ".pt"):
+        model = BEN_Base()
+        model.loadcheckpoints(str(wfile))
+    elif wfile.name == "model.safetensors":
+        model = BEN_Base.from_pretrained(str(wfile.parent))
+    else:
+        model = load_checkpoint(BEN_Base(), wfile)
 
     model.to(device).eval()
     # 固定 1024 输入，有利于 cuDNN 选算法
@@ -90,46 +78,6 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     return model, device
 
 
-def _device_meta(device: str) -> dict:
-    """ready 时附带显存与建议 batch，供主进程自适应。"""
-    meta = {"device": device, "vram_gb": 0.0, "recommend_batch": 1}
-    if device != "cuda":
-        return meta
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return meta
-        props = torch.cuda.get_device_properties(0)
-        vram = float(props.total_memory) / (1024 ** 3)
-        meta["vram_gb"] = round(vram, 2)
-        # 与主进程 recommend 规则对齐（保守）
-        if vram < 4.0:
-            meta["recommend_batch"] = 1
-        elif vram < 8.0:
-            meta["recommend_batch"] = 2
-        else:
-            meta["recommend_batch"] = 3
-    except Exception:
-        pass
-    return meta
-
-
-def _emit(obj: dict) -> None:
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
-
-
-def _prepare_rgb(img):
-    from PIL import Image
-
-    if img.mode == "RGBA":
-        bg = Image.new("RGB", img.size, (255, 255, 255))
-        bg.paste(img, mask=img.split()[-1])
-        return bg
-    return img.convert("RGB")
-
-
 def _extract_mask_from_rgba(result):
     """从 BEN2 RGBA 结果取出 Alpha 作为 L 遮罩。"""
     if result.mode == "RGBA":
@@ -139,19 +87,6 @@ def _extract_mask_from_rgba(result):
     if result.mode == "LA":
         return result.split()[-1]
     return result.convert("L")
-
-
-def _is_oom(exc: BaseException) -> bool:
-    msg = f"{type(exc).__name__}: {exc}".lower()
-    keys = (
-        "out of memory",
-        "cuda out of memory",
-        "oom",
-        "cublas_status_alloc_failed",
-        "cudnn_status_alloc_failed",
-        "hip out of memory",
-    )
-    return any(k in msg for k in keys)
 
 
 def _infer_one(
@@ -282,153 +217,8 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
     }
 
 
-def _run_oneshot(args) -> int:
-    try:
-        model, device = _load_model(
-            args.weights_dir or None,
-            args.weights_file or None,
-            args.device,
-        )
-        meta = _infer_one(
-            model,
-            args.input,
-            args.output,
-            bool(args.refine),
-            return_mask=bool(args.return_mask),
-        )
-        meta.update(_device_meta(device))
-        _emit(meta)
-        return 0
-    except Exception as e:
-        print(f"BEN2 worker error: {e}", file=sys.stderr)
-        traceback.print_exc(file=sys.stderr)
-        err = {"ok": False, "error": str(e)}
-        if _is_oom(e):
-            err["oom"] = True
-        _emit(err)
-        return 1
-
-
-def _run_serve(args) -> int:
-    try:
-        model, device = _load_model(
-            args.weights_dir or None,
-            args.weights_file or None,
-            args.device,
-        )
-    except Exception as e:
-        print(f"BEN2 worker error: {e}", file=sys.stderr)
-        traceback.print_exc(file=sys.stderr)
-        _emit({"ok": False, "event": "ready", "error": str(e)})
-        return 1
-
-    ready = {"ok": True, "event": "ready"}
-    ready.update(_device_meta(device))
-    _emit(ready)
-
-    for raw in sys.stdin:
-        line = (raw or "").strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except json.JSONDecodeError as e:
-            _emit({"ok": False, "error": f"无效 JSON 请求: {e}"})
-            continue
-
-        if not isinstance(req, dict):
-            _emit({"ok": False, "error": "请求必须是 JSON 对象"})
-            continue
-
-        cmd = str(req.get("cmd") or "").lower()
-        if cmd in ("shutdown", "exit", "quit"):
-            _emit({"ok": True, "event": "bye"})
-            return 0
-        if cmd == "ping":
-            pong = {"ok": True, "event": "pong"}
-            pong.update(_device_meta(device))
-            _emit(pong)
-            continue
-
-        if cmd == "infer_batch":
-            items = req.get("items") or []
-            refine = bool(req.get("refine", False))
-            return_mask = bool(req.get("return_mask", True))
-            if refine:
-                _emit({
-                    "ok": False,
-                    "error": "infer_batch 不支持 refine，请逐张 infer",
-                    "oom": False,
-                })
-                continue
-            if not return_mask:
-                _emit({
-                    "ok": False,
-                    "error": "infer_batch 仅支持 return_mask=true",
-                })
-                continue
-            if not isinstance(items, list) or not items:
-                _emit({"ok": False, "error": "infer_batch 需要非空 items"})
-                continue
-            try:
-                meta = _infer_batch_masks(model, device, items)
-                meta["device"] = device
-                _emit(meta)
-            except Exception as e:
-                print(f"BEN2 worker infer_batch error: {e}", file=sys.stderr)
-                traceback.print_exc(file=sys.stderr)
-                err = {"ok": False, "error": str(e), "oom": _is_oom(e)}
-                _emit(err)
-            continue
-
-        if cmd != "infer":
-            _emit({"ok": False, "error": f"未知命令: {cmd or '(空)'}"})
-            continue
-
-        inp = req.get("input") or ""
-        outp = req.get("output") or ""
-        refine = bool(req.get("refine", False))
-        return_mask = bool(req.get("return_mask", False))
-        if not inp or not outp:
-            _emit({"ok": False, "error": "infer 需要 input 与 output 路径"})
-            continue
-        try:
-            meta = _infer_one(
-                model, str(inp), str(outp), refine, return_mask=return_mask
-            )
-            meta["device"] = device
-            _emit(meta)
-        except Exception as e:
-            print(f"BEN2 worker infer error: {e}", file=sys.stderr)
-            traceback.print_exc(file=sys.stderr)
-            err = {"ok": False, "error": str(e), "oom": _is_oom(e)}
-            _emit(err)
-
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="BEN2 matting worker")
-    parser.add_argument("--serve", action="store_true", help="常驻模式：stdin JSON 协议")
-    parser.add_argument("--input", default="")
-    parser.add_argument("--output", default="")
-    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--refine", action="store_true")
-    parser.add_argument(
-        "--return-mask",
-        action="store_true",
-        help="仅输出单通道 mask PNG（非 refine 时有效）",
-    )
-    parser.add_argument("--weights-dir", default="")
-    parser.add_argument("--weights-file", default="")
-    args = parser.parse_args(argv)
-
-    if args.serve:
-        return _run_serve(args)
-
-    if not args.input or not args.output:
-        parser.error("单次模式需要 --input 与 --output；批量请使用 --serve")
-    return _run_oneshot(args)
+    return run_worker("BEN2", _load_model, _infer_one, _infer_batch_masks, argv)
 
 
 if __name__ == "__main__":

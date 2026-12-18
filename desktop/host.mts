@@ -1,0 +1,39 @@
+import type {Requests} from '../contracts/requests.mts'
+import type {JobEvent,WorkflowEvent,Responses} from '../contracts/responses.mts'
+
+// 显式选择可调用的命令。导入路径、剪贴板以及写文件的确认始终在宿主处理。
+export const commands = [
+  'workflow.plan','workflow.start','workflow.cancel','workflow.retry','workflow.snapshot','workflow.list','workflow.replay','workflow.open',
+  'runtime.get','runtime.update','runtime.start','runtime.cancel',
+  'font.list','asset.info','metadata.read','feature.list','import.remove','import.clear','import.refresh',
+  'preset.peek','preset.rename','preset.validate','preset.list','preset.save','preset.load','preset.delete',
+  'output.plan','batch.start','batch.cancel','batch.resume','job.replay',
+  'history.list','history.query','migration.latest','session.list','session.snapshot','preview.request','preview.cancel','result.open',
+] as const satisfies readonly (keyof Requests)[]
+export type Command = typeof commands[number]
+type Api = {[K in Command]:(params:Requests[K])=>Promise<Responses[K]>}
+export type Pick = 'files'|'folders'
+export type ImportResult = Responses['import.add']
+export type Host = {
+  engine: Api
+  onWorkflow(listener:(event:WorkflowEvent)=>void):()=>void
+  chooseWorkflowDirectory():Promise<string|null>
+  allowWorkflow(flow:Record<string,unknown>):Promise<boolean>
+  onJob(listener:(event:JobEvent)=>void):()=>void
+  onJobs(listener:(events:JobEvent[])=>void):()=>void
+  onFault(listener:(message:string)=>void):()=>void
+  filePath(file:File):string
+  importDialog(kind:Pick):Promise<ImportResult>
+  importFiles(files:File[]):Promise<ImportResult>
+  pasteFiles(files:File[]):Promise<ImportResult>
+  migrate():Promise<Responses['migration.import']|null>
+  undoMigration(id:string):Promise<Responses['migration.undo']|null>
+  desktop():Promise<string>
+  chooseOutput():Promise<string|null>
+  chooseRuntimeDirectory():Promise<string|null>
+  reveal(path:string):Promise<void>
+  exportHistory(filter:Requests['history.query']):Promise<number|null>
+  saveText(name:string,text:string):Promise<boolean>
+  copy(text:string):Promise<void>
+  authorize(paths:string[],purpose:'output'|'assets'|'workflow'):Promise<boolean>
+}

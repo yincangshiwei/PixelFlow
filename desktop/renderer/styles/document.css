@@ -1,0 +1,81 @@
+.document-editor,.document-layers{
+ display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow:hidden
+}
+.document-editor{height:100%}
+.document-tabs{
+ flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,148px));gap:3px;
+ padding:4px 8px;border-bottom:1px solid var(--border);background:var(--soft)
+}
+.document-tabs button{
+ height:29px;color:var(--secondary);border:1px solid transparent;background:transparent;gap:6px
+}
+.document-tabs button[aria-pressed=true]:not(:disabled){
+ background:var(--bg);border-color:var(--border);color:var(--accent);font-weight:600;box-shadow:0 1px 2px #132b3410
+}
+.document-tabs button[aria-pressed=true] .count{background:var(--active);color:var(--accent)}
+.document-settings{
+ --control:28px;flex:1;min-height:0;overflow:auto;display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));align-content:start
+}
+.document-settings .option-group{min-width:0;padding:10px 12px;container:doc-option / inline-size}
+.document-settings .option-group:nth-child(odd){border-right:1px solid var(--border)}
+.document-settings .group-head{font-size:13px;min-height:21px;justify-content:flex-start}
+.document-settings .group-head b{margin-right:0}
+.document-settings .group-head .reason{order:1;margin:0;white-space:nowrap}
+.document-settings .fields,.doc-columns{
+ display:flex;flex-flow:row wrap;gap:7px 12px;align-items:flex-start
+}
+.document-settings .fields{margin-top:8px}
+.document-settings .field.compact{
+ grid-template-columns:max-content var(--field-size);gap:6px
+}
+.document-settings .invalid-msg{contain:inline-size;overflow-wrap:anywhere}
+.document-settings .value-box{padding-right:6px}
+.document-settings .value-box input[type=text]{padding-inline:6px}
+.doc-line select{width:max-content;min-width:6em}
+.doc-path{flex:1 1 210px}
+.doc-columns{max-width:100%}
+.doc-columns input{width:100%}
+.document-settings .doc-grouping{min-height:var(--control)}
+.document-settings input[type=color]{height:var(--control);flex:none;width:33px}
+@container(min-width:760px){
+ .document-settings{grid-template-columns:minmax(0,1fr) max(335px,33%)}
+}
+@container(min-width:1400px){
+ .document-settings{grid-template-columns:1.35fr repeat(3,minmax(0,1fr))}
+ .document-settings .option-group:nth-child(2){border-right:1px solid var(--border)}
+}
+@container(max-width:600px){
+ .document-settings{--control:26px;font-size:12px}
+ .document-settings .option-group{padding:8px}
+}
+@container doc-option (max-width:350px){
+ .document-settings .doc-columns .field.compact{grid-template-columns:var(--field-size);gap:2px}
+}
+@container doc-option (max-width:280px){
+ .document-settings .fields{gap:6px;margin-top:6px}
+ .document-settings .doc-size .fields{display:grid;grid-template-columns:repeat(2,minmax(0,88px))}
+ .document-settings .doc-size .field.compact{grid-template-columns:var(--field-size);gap:2px}
+ .document-settings .doc-size .doc-line{grid-column:1/-1}
+ .document-settings .group-head{gap:4px;font-size:12px}
+ .document-settings .reason{font-size:11px}
+}
+/* Keep the page switch and the layer tools on a single line. */
+.document-editor.editing-layers{
+ display:grid;grid-template-columns:min(43%,310px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)
+}
+.editing-layers .document-layers,.editing-layers .layer-editor{display:contents}
+.editing-layers .document-tabs{align-items:center}
+.editing-layers .layer-split{grid-column:1/-1}
+.editing-layers .layer-tools h2{display:none}
+@container(max-width:640px){
+ .editing-layers .document-tabs{padding-inline:4px;gap:1px}
+ .editing-layers .document-tabs button{padding-inline:4px;font-size:12px;gap:3px}
+ .editing-layers .document-tabs button svg{display:none}
+ .editing-layers .layer-tools button:not(.icon){padding-inline:5px}
+}
+@media(max-height:715px){
+ .editing-layers .layer-tools{padding-block:4px}
+ .editing-layers .document-tabs button{height:26px}
+ .editing-layers .layer-props{padding-block:6px}
+}

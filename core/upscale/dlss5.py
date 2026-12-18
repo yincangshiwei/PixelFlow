@@ -252,13 +252,12 @@ class _PoolEntry:
 _pool: dict[tuple, _PoolEntry] = {}
 _pool_lock = threading.RLock()
 
-# 进程级取消标记：ProcessWorker.cancel() 由 GUI 线程调用，
-# 置位后正在进行的单张渲染会在下一帧边界中断（大图单趟渲染无法中途打断）
+# 未指定独立取消事件的调用共享此标记。单趟渲染在帧边界检查取消。
 _cancel_event = threading.Event()
 
 
 def request_cancel() -> None:
-    """请求取消当前 DLSS5 渲染（GUI 线程调用，线程安全）。"""
+    """设置进程共享的 DLSS 5 取消标记，可跨线程调用。"""
     _cancel_event.set()
 
 
@@ -452,6 +451,7 @@ def upscale_image(
     options: dict,
     *,
     cancel_event: Optional[threading.Event] = None,
+    placeholder: bool | None = None,
 ) -> tuple[Image.Image, dict]:
     """对单张图片执行 DLSS5 高清放大。
 
@@ -461,10 +461,11 @@ def upscale_image(
     params = resolve_params(options)
     engine = get_engine(ENGINE_ID)
     src_w, src_h = img.size
-    # 未显式传入时用进程级取消标记（ProcessWorker.cancel() 会置位）
+    # 显式传入的事件优先于进程共享的取消标记。
     ev = cancel_event if cancel_event is not None else _cancel_event
 
-    placeholder = upscale_settings.get_placeholder_backend()
+    if placeholder is None:
+        placeholder = upscale_settings.get_placeholder_backend()
     if placeholder:
         executed, out_w, out_h, truncated, achieved = resolve_plan(src_w, src_h, params)
         rgba = _to_rgba(img)

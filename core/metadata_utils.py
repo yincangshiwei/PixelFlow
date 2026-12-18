@@ -9,13 +9,16 @@ from __future__ import annotations
 
 import os
 import shutil
-import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
+from engine.adapters.output_commit import commit_file
+from engine.adapters.paths import io_path, resolved_path
+from engine.application.output_plan import OutputTarget, file_stamp
 from core.image_io import (
     coerce_writable_format,
     is_raw_ext,
@@ -609,18 +612,43 @@ def write_image_metadata(
     clear_all: bool = False,
     target_format: str | None = None,
     enable_convert: bool = False,
+    *,
+    target: OutputTarget | None = None,
+    confirm_overwrite: bool = False,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict:
-    """
-    写入元数据并可选格式转换，保存到 dst_path。
+    """仅使用已规划、经授权的目标覆盖文件。旧式路径调用仅可新建。"""
+    src = resolved_path(Path(src_path))
+    dst = Path(dst_path).absolute()
+    if is_raw_path(dst):
+        raise ValueError("不允许写回 RAW 文件")
+    fmt = normalize_format_name(dst.suffix)
+    expected = coerce_writable_format(target_format if enable_convert else "", src)
+    if fmt != expected or fmt not in FORMAT_META_FIELDS:
+        raise ValueError("元数据输出格式与目标扩展名不一致")
+    if target is None:
+        # 兼容旧单文件直接调用，目标必须原先不存在，不能靠传入布尔值授权覆盖。
+        target = OutputTarget(
+            entry_id=str(src), source=str(src), order=1, path=str(dst), extra=None,
+            format=fmt, overwrite=False, warnings=(), root=str(dst.parent),
+            source_stamp=file_stamp(src), path_stamp=None, extra_stamp=None,
+        )
+    elif Path(target.source) != src or Path(target.path) != dst or target.format != fmt:
+        raise ValueError("元数据写入目标与原计划不一致")
+    details = {}
 
-    :param fields: 用户勾选字段 {key: value}，空串表示清空
-    :param clear_all: 清除全部元数据
-    :param target_format: 目标格式短名（jpg/png/...），enable_convert 时必填
-    :param enable_convert: 是否启用格式转换
-    :return: details 字典
-    """
-    src = Path(src_path)
-    dst = Path(dst_path)
+    def encode(pending: Path) -> None:
+        details.update(_encode_image_metadata(io_path(src), pending, fields, clear_all, fmt, enable_convert))
+
+    commit_file(target, encode, confirm_overwrite=confirm_overwrite, cancelled=cancelled)
+    return details
+
+
+def _encode_image_metadata(
+    src: Path, dst: Path, fields: dict[str, str], clear_all: bool, target_format: str,
+    enable_convert: bool,
+) -> dict:
+    """只编码同目录临时文件，最终路径由 commit_file 提交。"""
     true_fmt = detect_true_format(src)
     ext_fmt = normalize_format_name(src.suffix)
     details: dict[str, Any] = {
@@ -656,9 +684,7 @@ def write_image_metadata(
         need_reencode = (not same_true) or (not ext_ok) or (true_fmt == "mpo")
         if not need_reencode and not clear_all and not fields:
             # 无元数据操作且格式已正确
-            if src.resolve() != dst.resolve():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(str(src), str(dst))
+            shutil.copyfile(src, dst)
             details["skipped"] = True
             details["skip_reason"] = "格式已是目标且无字段变更"
             details["convert_skipped"] = True
@@ -684,28 +710,19 @@ def write_image_metadata(
             details["converted"] = True
             details["output_format"] = out_fmt
             details["format_note"] = f"源为 RAW，已输出为 {out_fmt.upper()}"
-        if not out_fmt:
-            details["skipped"] = True
-            details["skip_reason"] = "无法识别图片格式"
-            if src.resolve() != dst.resolve():
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(str(src), str(dst))
-            return details
+        if not formats_equivalent_for_skip(out_fmt, target_format):
+            raise ValueError("真实图片格式与扩展名不符，请显式选择转换格式")
 
     # 无转换、不支持元数据、无字段、不清除 → 复制
     supported_fields = fields_for_format(out_fmt)
     if not enable_convert and out_fmt in NO_META_FORMATS:
         details["skipped"] = True
         details["skip_reason"] = f"{out_fmt} 不支持元数据"
-        if src.resolve() != dst.resolve():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(src), str(dst))
+        shutil.copyfile(src, dst)
         return details
 
     if not clear_all and not fields and not details.get("converted"):
-        if src.resolve() != dst.resolve():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(src), str(dst))
+        shutil.copyfile(src, dst)
         details["skipped"] = True
         details["skip_reason"] = "未启用任何字段且无需转换"
         return details
@@ -715,45 +732,12 @@ def write_image_metadata(
     if fields and not use_fields and not clear_all and not details.get("converted"):
         details["skipped"] = True
         details["skip_reason"] = f"{out_fmt} 不支持所选元数据字段"
-        if src.resolve() != dst.resolve():
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(src), str(dst))
+        shutil.copyfile(src, dst)
         return details
 
-    img = load_image(src)
-    # 多帧 MPO/GIF：取第一帧
-    try:
-        img.seek(0)
-    except EOFError:
-        pass
-    except Exception:
-        pass
-
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(suffix=ext_of_format(out_fmt) or src.suffix, dir=str(dst.parent))
-    os.close(fd)
-    tmp_path = Path(tmp_name)
-
-    try:
-        only_meta_same_fmt = (
-            not details.get("converted")
-            and not enable_convert
-            and formats_equivalent_for_skip(true_fmt, out_fmt)
-        )
-        # 统一走保存逻辑（同格式元数据写入也重编码写 EXIF，保证一致性）
-        _save_with_meta(img, tmp_path, out_fmt, use_fields, clear_all, details)
-        os.replace(str(tmp_path), str(dst))
-        if only_meta_same_fmt:
-            details["format"] = out_fmt
-    except Exception:
-        if tmp_path.exists():
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-        raise
-    finally:
-        img.close()
+    with load_image(src) as img:
+        # 多帧 MPO/GIF 读取首帧。
+        _save_with_meta(img, dst, out_fmt, use_fields, clear_all, details)
 
     details["format"] = out_fmt
     details["output_format"] = out_fmt

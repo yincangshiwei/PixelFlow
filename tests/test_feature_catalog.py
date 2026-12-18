@@ -1,4 +1,4 @@
-"""FeatureRegistry / catalog（六功能统一契约，无 QWidget 路径）。"""
+"""功能注册顺序、服务和处理能力。"""
 import unittest
 
 from services.contracts.feature_descriptor import InputKind
@@ -76,23 +76,11 @@ class TestCatalog(unittest.TestCase):
             self.assertIn("_output_format", opts, fid)
             self.assertIn("keep_matting", opts, fid)
 
-    def test_no_route_factory_without_injection(self):
-        reg, _ = build_feature_registry()
+    def test_catalog_describes_each_active_service(self):
+        reg, services = build_feature_registry()
         for desc in reg:
-            self.assertIsNone(desc.route_factory, desc.id)
-
-    def test_route_factory_injection(self):
-        sentinel = object()
-
-        def factory():
-            return sentinel
-
-        reg, _ = build_feature_registry(
-            route_factories={BASIC_ID: factory, METADATA_ID: factory},
-        )
-        self.assertIs(reg.require(BASIC_ID).route_factory, factory)
-        self.assertIs(reg.require(METADATA_ID).route_factory, factory)
-        self.assertIsNone(reg.require(OVERLAY_ID).route_factory)
+            self.assertIs(desc, services[desc.id].descriptor)
+            self.assertEqual(desc.id, services[desc.id].feature_id)
 
 
 if __name__ == "__main__":

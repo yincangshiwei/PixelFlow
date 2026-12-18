@@ -1,0 +1,13 @@
+{
+  "studio": {
+    "APP_NAME": "StudioFlow",
+    "APP_COPYRIGHT": "示例工作室",
+    "APP_COPYRIGHT_URL": "https://studio.example.com/"
+  },
+  "print": {
+    "APP_NAME": "PrintFlow",
+    "APP_TITLE": "PrintFlow - 印刷图像处理",
+    "APP_COPYRIGHT": "示例印务",
+    "APP_COPYRIGHT_URL": "https://print.example.com/"
+  }
+}

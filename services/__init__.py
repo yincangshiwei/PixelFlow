@@ -1,10 +1,3 @@
-"""PixelFlow 应用逻辑层（services）。
-
-分层与依赖规则（见 TECHNICAL.md §1 分层与依赖规则）：
-
-    ui/routes ──→ services ──→ core pure API
-
-- 禁止：services → 具体 Route / QWidget
-- 禁止：services → ui 下任何模块
-- contracts 子包为跨层稳定 DTO，仅使用标准库，不得携带 Qt / PIL 对象
+"""本机引擎使用的功能目录、导入和参数规则。依赖方向见根目录 TECHNICAL.md。
+services 调用 core 的图像处理能力，跨层数据结构位于 services.contracts。
 """

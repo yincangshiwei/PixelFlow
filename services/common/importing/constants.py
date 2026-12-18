@@ -1,10 +1,4 @@
-"""导入相关常量。
-
-P0 约定：导入常量集中在 importing 子包，避免继续扩张 config.py。
-原定义于 ui/main_window.py 顶层，取值保持完全一致。
-
-相机 RAW 扩展名权威源在 core.image_io.RAW_EXTS；此处再导出，供扫描/对话框使用。
-"""
+"""导入支持的图片与文档格式。相机 RAW 扩展名由 core.image_io 提供。"""
 
 from core.image_io import RAW_EXTS as _RAW_EXTS
 
@@ -41,37 +35,3 @@ _IMG_MAGIC = (
     (b"RIFF", ".webp"),  # 需再确认 WEBP
     (b"BM", ".bmp"),
 )
-
-
-def image_dialog_filter(
-    *,
-    include_containers: bool = True,
-    title_all: str = "支持的文件",
-    title_images: str = "图片文件",
-    title_containers: str = "从文档抽图",
-) -> str:
-    """根据 IMAGE_EXTS 生成 QFileDialog 过滤器字符串。
-
-    标准图与 RAW 一并列出；可选附带 HTML/DOCX/PDF 抽图容器。
-    """
-    # 稳定顺序：先标准再 RAW
-    std = sorted(_STANDARD_IMAGE_EXTS)
-    raw = sorted(RAW_EXTS)
-    img_patterns = " ".join(f"*{e}" for e in std + raw)
-    parts = [
-        f"{title_all} ({img_patterns}"
-        + (" *.docx *.pdf *.html *.htm" if include_containers else "")
-        + ")",
-        f"{title_images} ({img_patterns})",
-    ]
-    if include_containers:
-        parts.append(f"{title_containers} (*.docx *.pdf *.html *.htm *.xhtml)")
-    return ";;".join(parts)
-
-
-def image_only_dialog_filter(title: str = "Image Files") -> str:
-    """仅图片（含 RAW）的对话框过滤器，供叠加层选图等使用。"""
-    std = sorted(_STANDARD_IMAGE_EXTS)
-    raw = sorted(RAW_EXTS)
-    patterns = " ".join(f"*{e}" for e in std + raw)
-    return f"{title} ({patterns})"

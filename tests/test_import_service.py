@@ -1,8 +1,4 @@
-"""P0 测试：FileImportService 导入计划 / 剪贴板动作链 / 抽图任务执行。
-
-覆盖原 _import_local_paths / _paste_from_clipboard / _start_container_extract
-内的纯逻辑语义（行为等价基线）。
-"""
+"""验证导入计划、剪贴板处理顺序和文档抽图任务。"""
 import base64
 import tempfile
 import unittest

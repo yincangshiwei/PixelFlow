@@ -1,0 +1,27 @@
+[
+  {
+    "name": "旧默认裁边",
+    "options": {},
+    "size": [50, 70],
+    "sha256_rgba": "8c957127e053a7d5cb6874738985319184873f16565cc5f4a7d8bafd0ae17afb"
+  },
+  {
+    "name": "旧版尺寸与透明白画布迁移",
+    "options": {
+      "enable_canvas": true, "enable_resize": true, "resize_w": 50, "resize_h": 50,
+      "canvas_w": 100, "canvas_h": 100, "canvas_color": "#00FFFFFF", "detail_restore": "off"
+    },
+    "size": [100, 100],
+    "sha256_rgba": "639cff896dcfe0252b64ba4a3451bcc1a05ba6eb3e9d9320521bf6f895a6f4c9"
+  },
+  {
+    "name": "右下对齐与顶部预留",
+    "options": {
+      "enable_layout": true, "canvas_w": 160, "canvas_h": 120, "reserve_top_percent": 25,
+      "subject_position": "bottom_right", "subject_percent": 70,
+      "detail_restore": "off", "canvas_color": "#132B59"
+    },
+    "size": [160, 120],
+    "sha256_rgba": "d4b50d25bdbff091b83a34b50cfac2ff0cfd89f484e98c04c94e6c33b809d2f9"
+  }
+]

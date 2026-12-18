@@ -300,16 +300,19 @@ def check_engine(
         reasons.append("需要 64 位操作系统与 64 位 Python 运行时")
     details.append(f"系统: {platform.system()} {win.version_text}"
                    + ("（64 位）" if win.is_64bit else "（非 64 位）"))
-    if win.is_windows and not win.is_win11 and not reasons:
+    if engine.id == "dlss5" and win.is_windows and not win.is_win11 and not reasons:
         warnings.append(
             f"当前为 Windows 10（build {win.build}）。DLSS5 上游要求 64 位 Windows 11 + "
             "Direct3D 12，Windows 10 可能无法初始化渲染入口。"
         )
 
     # ── 2. 显卡 ──
-    gpus = detect_upscale_gpus(force=force)
+    # 独立模型环境由引擎按设备试算结果判断，可在没有独显的机器上运行。
+    gpus = detect_upscale_gpus(force=force) if engine.gpu_vendor else ()
     best = pick_best_gpu(gpus)
-    if not gpus:
+    if not engine.gpu_vendor:
+        details.append("可使用 CPU 和系统内存，设备和依赖以模型环境校验为准")
+    elif not gpus:
         reasons.append(
             "未检测到 NVIDIA 显卡（nvidia-smi 不可用或无 NVIDIA 驱动）。"
             f"{engine.name} 需要 RTX {engine.min_gpu_generation} 系及以上显卡。"

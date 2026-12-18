@@ -1,0 +1,95 @@
+/* Keep switches next to their labels even in a wide inspector. */
+:is(.op-basic,.meta-convert,.meta-row) .group-head,
+:is(.op-basic,.op-upscale,.meta-convert) .spread{justify-content:flex-start}
+:is(.op-basic,.meta-convert,.meta-row) .group-head b{margin-right:0}
+:is(.op-basic,.meta-convert,.meta-row) .reason{order:1;margin:0}
+.op-basic .option-group:nth-child(odd),.op-upscale .option-group:nth-child(2),.meta-actions{
+ border-right:1px solid var(--border)
+}
+
+/* Format, compression and DPI share a row once all three headers fit. */
+.basic-select{gap:7px}
+.basic-select select{width:96px}
+.compression .field.compact{grid-template-columns:4em var(--field-size)}
+.compression .field.size-limit{--field-size:94px}
+.prefix-row,.sequence-row{gap:var(--op-gap);align-items:start}
+.prefix-row{grid-template-columns:114px minmax(0,1fr)}
+.sequence-row{display:flex;gap:clamp(10px,2cqw,24px)}
+.sequence-row .field{width:calc(4em + 7px + var(--field-size))}
+@container (min-width:680px){
+ .op-basic{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .op-basic .compression{border-right:1px solid var(--border)}
+ .op-basic .option-group:nth-child(3){border-right:0}
+ .op-basic .rename{grid-column:1/-1}
+ .rename .fields{flex-direction:row;align-items:flex-start;gap:22px}
+ .prefix-row:has(input){flex:1;max-width:460px}
+}
+@container (min-width:680px) and (max-width:759px){
+ .op-basic .group-head{font-size:13px;gap:4px}
+ .op-basic .group-head .reason{font-size:11.5px;gap:3px}
+}
+@container (min-width:1140px){
+ .compression .fields{flex-direction:row;align-items:flex-start;gap:16px}
+ .compression .field.compact{grid-template-columns:auto var(--field-size)}
+}
+@container (max-width:580px){
+ .prefix-row{grid-template-columns:104px minmax(0,1fr)}
+ .prefix-row :is(input,select){padding-inline:5px}
+ .sequence-row .field.compact{grid-template-columns:minmax(0,var(--field-size));width:auto}
+}
+
+/* Each control stays with its label when a narrower pane wraps the row. */
+.engine-info{grid-column:1/-1;padding:11px var(--op-pad);border-bottom:1px solid var(--border)}
+.engine-info small{margin-left:8px}
+.engine-info,.op-upscale .fields>.row{flex-wrap:wrap;gap:8px clamp(10px,1.9cqw,20px)}
+.op-upscale .row label,.scale-dimensions .row{white-space:nowrap}
+.scale-controls select{width:176px}
+.render-controls select{width:110px}
+.op-upscale .field.compact{width:calc(4em + 7px + var(--field-size))}
+@container (max-width:640px){
+ .render-controls>label:first-child{display:grid;grid-template-columns:4em auto}
+}
+
+/* Source and number columns keep their width. Text and file paths take the rest. */
+.op-metadata{--key-width:144px;--source-width:108px}
+.meta-actions,.meta-convert{
+ display:flex;flex-direction:column;align-items:flex-start;gap:9px
+}
+.meta-actions{padding:12px var(--op-pad) 14px;border-bottom:1px solid var(--border)}
+.meta-actions label{min-height:21px}
+.meta-convert select{width:86px}
+.meta-convert .fields,.meta-row .fields{margin:0}
+.meta-head,.op-grid .meta-row{
+ grid-column:1/-1;display:grid;grid-template-columns:var(--key-width) minmax(0,1fr);
+ gap:var(--op-gap);align-items:start;padding:6px var(--op-pad)
+}
+.meta-head{
+ grid-template-columns:var(--key-width) var(--source-width) minmax(0,1fr);background:var(--soft);
+ border-bottom:1px solid var(--border);color:var(--muted);font-size:12px
+}
+.meta-row .group-head{height:var(--control);font-size:13px}
+.meta-row .fields{
+ display:grid;grid-template-columns:var(--source-width) minmax(0,1fr);
+ gap:var(--op-gap);align-items:center
+}
+.meta-mapping{
+ grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,114px));
+ gap:var(--op-gap);align-items:start
+}
+.meta-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container (min-width:690px){
+ .op-metadata{grid-template-columns:min(46%,350px) minmax(0,1fr)}
+ .meta-actions,.meta-convert{flex-direction:row;align-items:center;flex-wrap:wrap;gap:var(--op-gap)}
+}
+@container (min-width:890px){
+ .meta-row .fields:has(.meta-mapping){grid-template-columns:var(--source-width) minmax(0,1fr) auto}
+ .meta-mapping{grid-column:auto;grid-template-columns:repeat(3,114px)}
+}
+@container (max-width:590px){
+ .op-metadata{--key-width:137px;--source-width:98px}
+ .meta-mapping .field.compact{grid-template-columns:3em minmax(0,var(--field-size))}
+}
+@media (max-height:800px){
+ .meta-actions{padding-block:9px}
+ .op-grid .meta-row{padding-block:5px}
+}

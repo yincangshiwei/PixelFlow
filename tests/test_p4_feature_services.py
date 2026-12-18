@@ -1,4 +1,4 @@
-"""P4：各 FeatureService 校验 / 默认值 / Processor 纯化（无 QWidget）。"""
+"""验证功能参数校验、默认值、图层处理和处理器接口。"""
 import tempfile
 import unittest
 from pathlib import Path

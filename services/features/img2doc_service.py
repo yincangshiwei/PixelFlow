@@ -1,11 +1,10 @@
-"""Img2DocService —— 排版导出功能 Service（无 QWidget / Route 依赖）。"""
+"""Img2DocService —— 排版导出功能 Service。"""
 from __future__ import annotations
 
 import re
 from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 from core.processors.img2doc_processor import default_img2doc_options
 from .validation import ValidationResult
 
@@ -169,9 +168,7 @@ class Img2DocService:
             "custom_fonts": dict(custom_fonts),
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
+    def build_run_options(self, options: dict) -> dict[str, Any]:
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())
         opts["_output_format"] = ""

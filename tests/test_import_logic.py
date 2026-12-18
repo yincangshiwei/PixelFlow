@@ -1,8 +1,4 @@
-"""P-1 基线测试：HTML 引用提取 / 去重键 / 相对路径 / 导入分组。
-
-固化导入逻辑的既有行为；P0 起实现位于 services/common/importing
-（原 ui/main_window.py 模块级函数），本文件仅更新了 import 来源。
-"""
+"""验证 HTML 引用提取、去重键、相对路径和导入分组。"""
 import base64
 import tempfile
 import unittest

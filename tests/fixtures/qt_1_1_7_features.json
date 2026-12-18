@@ -1,0 +1,233 @@
+{
+  "catalog": [
+    {
+      "feature_id": "transparent_image",
+      "name": "透明图处理",
+      "supports_resume": true,
+      "input_kind": "image",
+      "schema_version": 1,
+      "defaults": {
+        "enable_matting": false,
+        "matting_model": "ben2",
+        "matting_refine": false,
+        "keep_matting": false,
+        "enable_trim": true,
+        "alpha_threshold": 0,
+        "enable_layout": false,
+        "canvas_w": 1500,
+        "canvas_h": 1500,
+        "canvas_color": "#FFFFFF",
+        "reserve_left_percent": 0,
+        "reserve_right_percent": 0,
+        "reserve_top_percent": 0,
+        "reserve_bottom_percent": 0,
+        "subject_percent": 80,
+        "subject_position": "center",
+        "detail_restore": "normal",
+        "output_format": "png"
+      }
+    },
+    {
+      "feature_id": "basic_process",
+      "name": "基础处理",
+      "supports_resume": true,
+      "input_kind": "image",
+      "schema_version": 1,
+      "defaults": {
+        "enable_compress": false,
+        "compress_mode": "quality",
+        "quality": 85,
+        "target_size_kb": 500,
+        "enable_format": false,
+        "output_format": "png",
+        "enable_dpi": false,
+        "dpi": 300,
+        "enable_rename": false,
+        "prefix_mode": "custom",
+        "prefix": "",
+        "start_index": 1,
+        "digits": 3
+      }
+    },
+    {
+      "feature_id": "upscale",
+      "name": "高清放大",
+      "supports_resume": true,
+      "input_kind": "image",
+      "schema_version": 1,
+      "defaults": {
+        "engine": "dlss5",
+        "engines": {
+          "dlss5": {
+            "scale_mode": "performance",
+            "use_multi_pass": false,
+            "target_scale": 4.0,
+            "nr_style": "Default",
+            "nr_intensity": 1.0,
+            "nr_preset": "Default",
+            "automatic_mask": false,
+            "local_structure_strength": 1.0,
+            "local_tone_strength": 1.0,
+            "skin_structure_strength": -1.0,
+            "dlss_model_preset": "Default",
+            "warmup_frames": 0,
+            "protect_transparent": false,
+            "ai_gpu": "auto"
+          }
+        },
+        "output_format": "png",
+        "quality": 95
+      }
+    },
+    {
+      "feature_id": "img2doc",
+      "name": "图片排版导出",
+      "supports_resume": false,
+      "input_kind": "batch_merged",
+      "schema_version": 1,
+      "defaults": {
+        "format": "PPTX",
+        "width_cm": 33,
+        "height_cm": 19,
+        "count_per_page": 1,
+        "max_cols": 4,
+        "keep_ratio": true,
+        "row_align": "left",
+        "sort_mode": "default",
+        "group_by_folder": false,
+        "excel_path": "",
+        "col_name": "A",
+        "col_val": "B",
+        "start_row": 2,
+        "compress_enabled": false,
+        "compress_target_kb": 500,
+        "compress_format": "JPEG",
+        "uniform_ratio_enabled": false,
+        "uniform_ratio_mode": "auto",
+        "uniform_ratio_w": 16,
+        "uniform_ratio_h": 9,
+        "uniform_fill_mode": "auto",
+        "uniform_fill_color": "#FFFFFF",
+        "overlay_layers": [],
+        "custom_fonts": {}
+      }
+    },
+    {
+      "feature_id": "image_overlay",
+      "name": "图片叠加",
+      "supports_resume": true,
+      "input_kind": "image",
+      "schema_version": 1,
+      "defaults": {
+        "elements": [],
+        "output_format": "png",
+        "custom_fonts": {}
+      }
+    },
+    {
+      "feature_id": "metadata_edit",
+      "name": "元数据编辑",
+      "supports_resume": false,
+      "input_kind": "batch_merged",
+      "schema_version": 1,
+      "defaults": {
+        "clear_all": false,
+        "enable_convert": true,
+        "target_format": "jpg",
+        "fields": {
+          "title": {
+            "enabled": false,
+            "source": "fixed",
+            "value": "",
+            "excel_file": "",
+            "match_column": 1,
+            "data_column": 2,
+            "excel_row_start": 2
+          },
+          "description": {
+            "enabled": false,
+            "source": "fixed",
+            "value": "",
+            "excel_file": "",
+            "match_column": 1,
+            "data_column": 3,
+            "excel_row_start": 2
+          },
+          "author": {
+            "enabled": false,
+            "source": "fixed",
+            "value": "",
+            "excel_file": "",
+            "match_column": 1,
+            "data_column": 4,
+            "excel_row_start": 2
+          },
+          "copyright": {
+            "enabled": false,
+            "source": "fixed",
+            "value": "",
+            "excel_file": "",
+            "match_column": 1,
+            "data_column": 5,
+            "excel_row_start": 2
+          },
+          "keywords": {
+            "enabled": false,
+            "source": "fixed",
+            "value": "",
+            "excel_file": "",
+            "match_column": 1,
+            "data_column": 6,
+            "excel_row_start": 2
+          }
+        }
+      }
+    }
+  ],
+  "layers": [
+    {
+      "position": [
+        206,
+        98
+      ],
+      "type": "image",
+      "sha256": "ff7e4db2ac4198fff8364c14d8ed92dc74c15cd5bf59b669a6a22aff3f51f544",
+      "size": [
+        76,
+        32
+      ]
+    },
+    {
+      "position": [
+        231,
+        49
+      ],
+      "type": "image",
+      "sha256": "1af360f39d9e3ec26ae71fd8c2365a430b413add7856a6eeeacda4acc2378f40",
+      "size": [
+        8,
+        32
+      ]
+    },
+    {
+      "position": [
+        19,
+        9
+      ],
+      "type": "text",
+      "sha256": "a0d12a30b069dcc310903fda94f995d78d910bae056dbd86438c0b77aa154281",
+      "overflow": false,
+      "font_size": 24
+    },
+    {
+      "position": [
+        7,
+        47
+      ],
+      "type": "text",
+      "sha256": "21eb3166f80381af8977c65f44a7281324d016c44e97df311d22e79e9670a7fe",
+      "overflow": false,
+      "font_size": 17
+    }
+  ]
+}

@@ -1,109 +1,39 @@
-"""契约检查：依赖方向护栏（AST 静态扫描，不执行任何模块）。
-
-规则（TECHNICAL.md §1 分层与依赖规则）：
-- services 不得依赖 ui（Service 不 import 具体 Route / QWidget）
-- services 不得 import PySide6；例外：batch_orchestrator 为 Qt 基础设施
-  （QThread 生命周期 / 信号转发），仅允许 PySide6.QtCore，禁止 Widget/Gui
-- services/contracts 只允许标准库（纯 DTO）
-- core 不得反向依赖 ui
-"""
+"""检查桌面端 Python 代码的导入边界及服务数据类型的标准库依赖。"""
 import ast
-import unittest
 from pathlib import Path
+import sys
+import unittest
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-
-FORBIDDEN_ROOTS_IN_SERVICES = ("ui",)
-FORBIDDEN_IN_CONTRACTS = ("PySide6", "ui", "core", "PIL")
-FORBIDDEN_IN_CORE = ("ui",)
-
-# 允许 import PySide6.QtCore 的 services 模块（相对路径，正斜杠）
-SERVICES_QTCORE_WHITELIST = {
-    "services/common/batch_orchestrator.py",
-}
+ROOT = Path(__file__).resolve().parents[1]
+ARCHIVE_OR_UI = {"ui", "legacy", "PySide2", "PySide6", "PyQt5", "PyQt6", "shiboken6"}
 
 
-def _iter_py_files(root: Path):
-    if not root.is_dir():
-        return
-    for f in sorted(root.rglob("*.py")):
-        yield f
-
-
-def _imported_roots(source: str) -> set:
-    """收集一个模块顶层 import 的根包名。"""
-    tree = ast.parse(source)
+def imported_roots(path):
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     roots = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                roots.add(alias.name.split(".")[0])
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module:
-                roots.add(node.module.split(".")[0])
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            roots.add(node.module.split(".")[0])
     return roots
 
 
-def _pyside6_modules(source: str) -> set:
-    """收集一个模块 import 的 PySide6 完整模块名。"""
-    tree = ast.parse(source)
-    mods = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == "PySide6" or alias.name.startswith("PySide6."):
-                    mods.add(alias.name)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0 and node.module and (
-                node.module == "PySide6" or node.module.startswith("PySide6.")
-            ):
-                mods.add(node.module)
-    return mods
-
-
 class TestDependencyDirection(unittest.TestCase):
-    def assert_no_forbidden_imports(self, package: str, forbidden):
-        violations = []
-        for f in _iter_py_files(PROJECT_ROOT / package):
-            roots = _imported_roots(f.read_text(encoding="utf-8"))
-            bad = roots & set(forbidden)
-            if bad:
-                violations.append(f"{f.relative_to(PROJECT_ROOT)}: {sorted(bad)}")
-        self.assertEqual(
-            violations, [],
-            f"{package} 存在违禁依赖（根包）: {violations}",
-        )
+    def test_desktop_python_code_is_independent_of_the_archive(self):
+        paths = [ROOT / "config.py"]
+        for folder in ("core", "services", "engine", "tools", "tests"):
+            paths.extend((ROOT / folder).rglob("*.py"))
+        for path in paths:
+            with self.subTest(file=path.relative_to(ROOT)):
+                self.assertFalse(imported_roots(path) & ARCHIVE_OR_UI)
 
-    def test_services_does_not_import_ui(self):
-        self.assert_no_forbidden_imports("services", FORBIDDEN_ROOTS_IN_SERVICES)
+    def test_service_data_types_only_use_the_standard_library(self):
+        for path in (ROOT / "services/contracts").glob("*.py"):
+            with self.subTest(file=path.name):
+                self.assertEqual(imported_roots(path) - sys.stdlib_module_names, set())
 
-    def test_services_qt_imports_restricted(self):
-        """services 仅白名单模块可 import PySide6.QtCore，其余一律禁止。"""
-        violations = []
-        for f in _iter_py_files(PROJECT_ROOT / "services"):
-            rel = f.relative_to(PROJECT_ROOT).as_posix()
-            mods = _pyside6_modules(f.read_text(encoding="utf-8"))
-            if not mods:
-                continue
-            if rel in SERVICES_QTCORE_WHITELIST:
-                bad = sorted(m for m in mods if m != "PySide6.QtCore")
-                if bad:
-                    violations.append(f"{rel}: {bad}")
-            else:
-                violations.append(f"{rel}: {sorted(mods)}")
-        self.assertEqual(
-            violations, [],
-            f"services 存在违禁 PySide6 依赖: {violations}",
-        )
-
-    def test_contracts_are_pure_stdlib(self):
-        self.assert_no_forbidden_imports(
-            str(Path("services") / "contracts"), FORBIDDEN_IN_CONTRACTS
-        )
-
-    def test_core_does_not_import_ui(self):
-        self.assert_no_forbidden_imports("core", FORBIDDEN_IN_CORE)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_desktop_requirements_exclude_window_bindings(self):
+        dependencies = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+        for name in ("pyside", "pyqt", "shiboken"):
+            self.assertNotIn(name, dependencies)

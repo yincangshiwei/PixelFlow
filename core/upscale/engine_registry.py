@@ -1,9 +1,7 @@
-"""放大引擎注册表 —— 「选哪个引擎就显示哪个的参数」的唯一权威来源。
+"""放大引擎注册表，保存各引擎的运行条件、默认参数与取值范围。
 
-每个引擎自带一套 ``ParamSpec`` 参数 schema：
-- UI（``UpscaleFeatureRoute``）按 schema 动态生成面板，**不为任何引擎写死控件**
-- Service（``UpscaleService``）按 schema 做校验/规范化，**不为任何引擎写死字段**
-- 新增引擎只需往 ``UPSCALE_ENGINES`` 加一条 + 在 ``core/upscale/<engine>.py`` 实现后端
+UpscaleService 使用 ParamSpec 规范化各引擎参数。桌面参数面板由
+desktop/renderer/features/Upscale.vue 实现，新增参数时需同步检查界面和引擎。
 
 参数取值约定：``combo`` 的 ``choices`` 为 ``(显示文本, 实际值)`` 二元组，
 实际值即写入 options / 预设 JSON 的内容（可跨语言稳定）。
@@ -27,13 +25,13 @@ _VALID_KINDS = frozenset({KIND_COMBO, KIND_FLOAT, KIND_INT, KIND_BOOL})
 
 @dataclass(frozen=True)
 class ParamSpec:
-    """单个参数的完整描述（UI 渲染 + Service 校验共用）。"""
+    """单个放大参数的取值约束、默认值和展示信息。"""
 
     key: str
     label: str
     kind: str = KIND_COMBO
     default: Any = None
-    # 布局：group → 一个 QGroupBox；row 相同者在同一行横排（宽屏优先，单行 ≤4 组）
+    # groups() 按 group 分组，rows() 在组内按 row 聚合参数。
     group: str = ""
     row: int = 0
     # combo
@@ -104,7 +102,7 @@ class UpscaleEngineInfo:
     # 显卡门禁：0 = 不限；40 = 需 RTX 40 系及以上
     min_gpu_generation: int = 0
     gpu_vendor: str = ""            # "nvidia" / ""（不限）
-    # 运行时形态：builtin（纯 Python/Pillow）| external_bundle（外挂二进制目录）
+    # 运行时形态：builtin（纯 Python/Pillow）| external_bundle（外挂二进制）| model_env（独立模型环境）
     runtime_kind: str = "builtin"
     params: tuple[ParamSpec, ...] = ()
     notes: str = ""
@@ -332,14 +330,25 @@ DLSS5_ENGINE = UpscaleEngineInfo(
 )
 
 
-# ── 注册表（菜单/面板顺序以此为准）──
+IMAGESR_ENGINE = UpscaleEngineInfo(
+    id="imagesr", name="Kandinsky ImageSR 2.0 W4A8", platforms=frozenset({"win32"}),
+    runtime_kind="model_env",
+    max_output_width=7680, max_output_height=4320,
+    params=(
+        ParamSpec(key="factor", label="倍率", default="2", choices=(("1×","1"),("2×","2"),("4×","4"))),
+        ParamSpec(key="creativity", label="创造力", kind=KIND_INT, default=2, lo=0, hi=8),
+    ),
+)
+
+# ── 引擎注册表──
 UPSCALE_ENGINES: dict[str, UpscaleEngineInfo] = {
     DLSS5_ENGINE.id: DLSS5_ENGINE,
+    IMAGESR_ENGINE.id: IMAGESR_ENGINE,
 }
 
 DEFAULT_ENGINE_ID = DLSS5_ENGINE.id
 
-# 输出格式（交由 PixelFlow 现有 Worker 保存逻辑处理）
+# 高清放大支持的输出格式及其编码名称
 OUTPUT_FORMATS: tuple[tuple[str, str], ...] = (
     ("PNG（无损，推荐）", "png"),
     ("JPG", "jpg"),

@@ -1,4 +1,4 @@
-"""P2：BasicService 校验 / 联动 / 运行参数（无 QWidget）。"""
+"""验证基础处理的参数校验、选项联动与运行参数。"""
 import unittest
 
 from services.features.basic_service import (
@@ -84,7 +84,7 @@ class TestBasicServiceNormalize(unittest.TestCase):
 
 class TestBasicProcessorPure(unittest.TestCase):
     def test_no_ui_api(self):
-        """P6：处理器不再暴露任何面板 UI 方法。"""
+        """处理器不应暴露参数面板方法。"""
         p = BasicProcessor()
         for attr in (
             "create_panel", "gather_options", "apply_options",

@@ -42,8 +42,8 @@ class MattingError(RuntimeError):
         self.oom = bool(oom)
 
 
-# 本进程内已通过环境校验的模型（批量处理时避免每张图重复 import torch）
-_verified_model_envs: set[str] = set()
+# 本进程内已通过环境校验的模型及 CUDA 算子错误，避免每张图重复探测。
+_verified_model_envs: dict[str, str] = {}
 _verified_lock = threading.Lock()
 
 # 常驻 worker 会话：key -> _PersistentMattingWorker
@@ -138,7 +138,7 @@ def _ensure_model_env_ready(model_id: str) -> Path:
     py = rt.model_python(model_id)
     if py is None:
         with _verified_lock:
-            _verified_model_envs.discard(model_id)
+            _verified_model_envs.pop(model_id, None)
         raise MattingError(
             f"模型 {model_id} 的隔离环境未创建。\n"
             "请打开「配置 → 抠图模型配置」点击「创建/修复环境」。"
@@ -155,7 +155,7 @@ def _ensure_model_env_ready(model_id: str) -> Path:
 
     if st.ready:
         with _verified_lock:
-            _verified_model_envs.add(model_id)
+            _verified_model_envs[model_id] = st.torch_error if st.torch_build == "cuda" else ""
         return py
 
     # 探测瞬时失败，但 env_meta / 路径表明环境曾就绪 → 放行，由 worker 给出真实错误
@@ -163,7 +163,7 @@ def _ensure_model_env_ready(model_id: str) -> Path:
         quick = rt.get_model_env_status(model_id, quick=True)
         if quick.ready or not quick.missing_packages:
             with _verified_lock:
-                _verified_model_envs.add(model_id)
+                _verified_model_envs.setdefault(model_id, "")
             return py
 
     miss = ", ".join(st.missing_packages) if st.missing_packages else st.detail
@@ -171,6 +171,17 @@ def _ensure_model_env_ready(model_id: str) -> Path:
         f"模型 {model_id} 环境未就绪，缺少依赖: {miss}\n"
         "请到「配置 → 抠图模型配置」点击「创建/修复环境」安装完整依赖后再试。"
     )
+
+
+def _worker_device(model_id: str, device: str) -> str:
+    """驱动能枚举显卡，仍可能无法运行当前构建的内核。"""
+    with _verified_lock:
+        error = _verified_model_envs.get(model_id)
+    if not error:
+        return device
+    if device == "cuda":
+        raise MattingError(f"CUDA 运算验证失败 ({model_id})：{error}")
+    return "cpu"
 
 
 def _creationflags() -> int:
@@ -200,7 +211,7 @@ def _mark_import_failure(model_id: str, detail: str) -> None:
         )
     ):
         with _verified_lock:
-            _verified_model_envs.discard(model_id)
+            _verified_model_envs.pop(model_id, None)
         try:
             get_runtime_manager().invalidate_caches(env=model_id)
         except Exception:
@@ -342,6 +353,13 @@ def recommend_matting_batch_size(
     return max(1, min(base, _MAX_BATCH))
 
 
+def _weight_stamp(weights_file: str | None) -> tuple[int, int, int, int] | None:
+    if not weights_file:
+        return None
+    info = Path(weights_file).stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
 class _PersistentMattingWorker:
     """
     常驻抠图子进程：启动时加载一次模型，之后用 stdin JSON 逐张/批量推理。
@@ -359,6 +377,7 @@ class _PersistentMattingWorker:
         self.device = device
         self.weights_dir = weights_dir
         self.weights_file = weights_file
+        self.weight_stamp = _weight_stamp(weights_file)
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
         self._stderr_tail: list[str] = []
@@ -450,7 +469,7 @@ class _PersistentMattingWorker:
             str(py),
             str(script),
             "--serve",
-            "--device", self.device,
+            "--device", _worker_device(self.model_id, self.device),
         ]
         if self.weights_dir:
             cmd.extend(["--weights-dir", self.weights_dir])
@@ -505,7 +524,7 @@ class _PersistentMattingWorker:
         if self._actual_device == "cpu":
             self.recommend_batch = 1
         with _verified_lock:
-            _verified_model_envs.add(self.model_id)
+            _verified_model_envs.setdefault(self.model_id, "")
 
     def _send_and_recv(self, req: dict, timeout: float) -> dict:
         assert self._proc is not None and self._proc.stdin is not None
@@ -652,7 +671,8 @@ def _get_or_create_session(
     key = _session_key(model_id, device, weights_dir, weights_file)
     with _sessions_lock:
         w = _sessions.get(key)
-        if w is not None and w.alive:
+        # 同一路径的权重被替换时，常驻进程中的参数也必须重新加载。
+        if w is not None and w.alive and w.weight_stamp == _weight_stamp(weights_file):
             return w
         if w is not None:
             try:
@@ -689,7 +709,7 @@ def _run_worker_oneshot(
         str(script),
         "--input", str(input_path),
         "--output", str(output_path),
-        "--device", device,
+        "--device", _worker_device(model_id, device),
     ]
     if refine:
         cmd.append("--refine")
@@ -703,6 +723,7 @@ def _run_worker_oneshot(
     try:
         proc = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -739,7 +760,7 @@ def _run_worker_oneshot(
         raise MattingError("抠图子进程未生成输出文件")
 
     with _verified_lock:
-        _verified_model_envs.add(model_id)
+        _verified_model_envs.setdefault(model_id, "")
 
     return meta_out if isinstance(meta_out, dict) else {}
 
@@ -1210,8 +1231,7 @@ def ensure_matting_session_ready(
     device: str | None = None,
 ) -> dict:
     """
-    预热常驻 worker，返回 device / vram_gb / recommend_batch。
-    供 ProcessWorker 在批处理开始时决定 micro-batch 大小。
+    预热常驻推理进程，返回模型、实际设备、显存和建议批量大小。
     """
     mgr = get_matting_manager()
     mid = model_id or mgr.get_default_model_id()

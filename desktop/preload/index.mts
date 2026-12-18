@@ -1,0 +1,48 @@
+import {contextBridge,ipcRenderer,webUtils} from 'electron'
+import {commands,type Host} from '../host.mts'
+
+const subscribe=<T,>(name:string,callback:(data:T)=>void)=>{
+  const handler=(_:unknown,value:T)=>callback(value)
+  ipcRenderer.on(name,handler)
+  return ()=>{ipcRenderer.removeListener(name,handler)}
+}
+const pathOf=(file:File)=>webUtils.getPathForFile(file)
+let paste:ClipboardEvent|undefined
+window.addEventListener('paste',event=>{
+  if(!event.isTrusted)return
+  if(event.target instanceof HTMLElement&&(event.target.isContentEditable||
+     event.target.closest('input:not([type=radio],[type=checkbox]),textarea,dialog')))return
+  paste=event
+  setTimeout(()=>{if(paste===event)paste=undefined},0)
+},true)
+
+const host:Host={
+  engine:Object.fromEntries(commands.map(key=>[
+    key,(params:unknown)=>ipcRenderer.invoke('engine:'+key,params),
+  ])) as Host['engine'],
+  onWorkflow:listener=>subscribe('event:workflow',events=>(events as Parameters<typeof listener>[0][]).forEach(event=>listener(event))),
+  allowWorkflow:flow=>ipcRenderer.invoke('workflow:allow',flow),
+  chooseWorkflowDirectory:()=>ipcRenderer.invoke('path:workflow'),
+  onJob:listener=>subscribe('event:job',events=>(events as Parameters<typeof listener>[0][]).forEach(event=>listener(event))),
+  onJobs:listener=>subscribe('event:job',listener),
+  onFault:listener=>subscribe('event:fault',listener),
+  filePath:pathOf,
+  importDialog:kind=>ipcRenderer.invoke('import:choose',kind),
+  importFiles:files=>ipcRenderer.invoke('import:files',files.map(pathOf).filter(Boolean)),
+  pasteFiles:files=>{
+    if(!paste||paste.eventPhase===Event.NONE)return Promise.reject(Error('请使用粘贴快捷键'))
+    paste=undefined
+    return ipcRenderer.invoke('import:paste',files.map(pathOf).filter(Boolean))
+  },
+  migrate:()=>ipcRenderer.invoke('legacy:import'),
+  undoMigration:id=>ipcRenderer.invoke('legacy:undo',id),
+  desktop:()=>ipcRenderer.invoke('path:desktop'),
+  chooseOutput:()=>ipcRenderer.invoke('path:output'),
+  chooseRuntimeDirectory:()=>ipcRenderer.invoke('path:runtime'),
+  reveal:path=>ipcRenderer.invoke('path:reveal',path),
+  exportHistory:filter=>ipcRenderer.invoke('history:export',filter),
+  saveText:(name,text)=>ipcRenderer.invoke('text:save',name,text),
+  copy:text=>ipcRenderer.invoke('text:copy',text),
+  authorize:(paths,purpose)=>ipcRenderer.invoke('path:authorize',paths,purpose),
+}
+contextBridge.exposeInMainWorld('pixelHost',host)

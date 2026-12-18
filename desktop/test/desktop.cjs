@@ -1,0 +1,116 @@
+const {_electron}=require('playwright-core')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const path=require('node:path')
+const os=require('node:os')
+const {execFileSync}=require('node:child_process')
+
+const results=path.resolve('test-results')
+fs.mkdirSync(results,{recursive:true})
+const tmp=fs.mkdtempSync(path.join(results,'pf-electron-'))
+console.log('隔离测试目录',tmp)
+fs.writeFileSync(path.join(tmp,'.isolated'),'')
+const python=process.env.PF_PYTHON
+const fixture=path.join(tmp,'输入')
+const output=path.join(tmp,'desktop','PixelFlow_output')
+function py(script,...args){
+ return execFileSync(python,['-X','utf8','-c',script,...args],{encoding:'utf8',windowsHide:true})
+}
+py("from PIL import Image; import sys,pathlib; d=pathlib.Path(sys.argv[1]); [(p.mkdir(parents=True),Image.new('RGBA',(87,50),(50+i,90,10,190)).save(p/'同名.png')) for i,p in enumerate([d/'甲',d/'乙'])]",fixture)
+
+async function smoke(restart){
+ const app=await _electron.launch({executablePath:require('electron'),args:[path.resolve('test/fixture.cjs')],
+   env:{...process.env,PF_TEST_HOME:tmp},timeout:25000})
+ let p
+ try{
+   p=await app.firstWindow({timeout:18000})
+   console.log('窗口已启动',restart?'重启':'首次')
+   const errors=[]
+   p.on('pageerror',e=>{errors.push(e.message);console.log('UI',e.message)})
+   p.on('console',m=>{if(m.type()==='error'){errors.push(m.text());console.log('Console',m.text())}})
+   p.setDefaultTimeout(8500)
+   const q=s=>p.locator(s),button=name=>p.getByRole('button',{name,exact:true})
+   const click=async name=>button(name).click()
+   const dialogs=(...args)=>app.evaluate((_,args)=>global.testDialogs.push(...args),args)
+   const label=name=>p.getByLabel(name,{exact:true})
+   const rendered=()=>p.waitForFunction(()=>Array.from(document.querySelectorAll('.paper img.asset')).some(e=>e.naturalWidth))
+   await label('宽').waitFor()
+   assert.deepEqual(await p.evaluate(()=>[typeof process,typeof window.pixelHost?.filePath,typeof window.pixelHost.engine['import.add']]),['undefined','function','undefined'])
+   assert.equal(await q('.file-row').count(),0)
+   if(restart){
+     await click('处理结果')
+     await rendered()
+     assert.equal(await q('.file-row').count(),1)
+     assert.match(await q('.result-info').innerText(),/已提交文件/)
+     console.log('✓ 重启后读回结果，源集合独立')
+   }else{
+     for(const [w,h] of [[940,455],[800,600]]){
+       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[w,h])
+       await p.waitForFunction(([w,h])=>{
+         const scale=Math.min(1,w/1000,h/640)
+         return Math.abs(innerWidth*scale-w)<2&&Math.abs(innerHeight*scale-h)<2
+       },[w,h])
+       const fits=await p.evaluate(()=>{
+         const html=document.documentElement
+         const rect=document.querySelector('.actions .run').getBoundingClientRect()
+         return html.scrollWidth<=innerWidth&&html.scrollHeight<=innerHeight&&
+           rect.right<=innerWidth&&rect.bottom<=innerHeight&&rect.width>0
+       })
+       assert.ok(fits,'小屏幕必须可见开始处理按钮和底栏')
+     }
+     console.log('✓ 小屏窗口完整显示底部操作区，恢复大窗口时还原正常比例')
+     for(const [w,h] of [[1440,900],[1024,695],[1280,760]]){
+       await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[w,h])
+       await p.waitForFunction(n=>innerWidth===n,w)
+       assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth),0)
+     }
+     await dialogs([fixture])
+     await click('文件夹')
+     await q('.file-row').nth(1).waitFor()
+     console.log('已导入两张同名图片')
+     await rendered()
+     assert.equal(await q('.file-row').count(),2)
+     await click('输出清单')
+     await q('tbody tr').nth(1).waitFor()
+     assert.match(await q('tbody').innerText(),/甲[\\/]同名.png/)
+     assert.match(await q('tbody').innerText(),/乙[\\/]同名.png/)
+     await click('返回工作区')
+     await q('.file-row .mark input').first().check()
+     await p.getByText(/仅选中 1/).click()
+     for(const [name,value] of [['宽','300'],['高','150']]){
+       const field=label(name);await field.fill(value);await field.press('Enter')
+     }
+     await p.waitForFunction(()=>document.querySelector('.paper')?.dataset.width==='300')
+     await p.getByRole('button',{name:/开始处理 · 1/}).click()
+     await p.waitForFunction(()=>document.querySelector('.actions .ok')?.textContent.includes('成功 1'))
+     const files=fs.readdirSync(output,{recursive:true}).filter(f=>f.endsWith('.png'))
+     assert.equal(files.length,1)
+     const file=path.join(output,files[0])
+     assert.equal(py("from PIL import Image;import sys;print(Image.open(sys.argv[1]).size)",file).trim(),'(300, 150)')
+     await click('处理结果')
+     await rendered()
+     console.log('已提交并回读 PNG')
+     await q('.file-row').first().dblclick()
+     assert.equal(await q('.view-bottom input[type=checkbox]').isChecked(),true)
+     await click('与原图对比')
+     await p.waitForFunction(()=>document.querySelectorAll('.half img.asset').length===2)
+     assert.deepEqual(await q('.paper').evaluateAll(els=>els.map(e=>e.dataset.width)),['87','300'])
+     await p.keyboard.press('Escape')
+     await click('原始素材')
+     await click('批量操作')
+     await p.evaluate(()=>{window.confirm=text=>text.startsWith('从工作区移出 ')})
+     await p.getByRole('menuitem',{name:'清空工作区'}).click()
+     await p.waitForFunction(()=>document.querySelectorAll('.file-row').length===0)
+     await click('处理结果')
+     await rendered()
+     assert.equal(await q('.file-row').count(),1)
+     console.log('✓ 沙箱与尺寸、多目录同名、仅选中、真实 PNG、对比、清空素材保留成片')
+   }
+   assert.deepEqual(errors,[])
+ }catch(error){
+   console.error('测试目录',tmp)
+   if(p){console.error((await p.locator('body').innerText()).slice(0,1400));await p.screenshot({path:path.join(tmp,'failure.png')})}
+   throw error
+ }finally{await app.close()}
+}
+smoke(false).then(()=>smoke(true)).then(()=>fs.rmSync(tmp,{recursive:true,force:true})).catch(error=>{console.error(error);process.exitCode=1})

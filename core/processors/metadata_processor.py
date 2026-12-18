@@ -1,12 +1,12 @@
 """
 批量元数据编辑处理器（纯处理，无 UI）。
 
-P4：UI 已迁至 ui.routes.process.features.metadata_route.MetadataFeatureRoute；
 参数校验/规范化在 services.features.metadata_service.MetadataService。
 """
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image
@@ -16,9 +16,10 @@ from core.metadata_utils import (
     FIELD_KEYS,
     load_excel_lookup, resolve_field_value,
     write_image_metadata, normalize_keywords,
-    fields_for_format, detect_true_format, ext_of_format,
+    fields_for_format,
     normalize_format_name,
 )
+from engine.application.output_plan import OutputPolicy, OutputSource, OutputTarget, plan_outputs
 
 
 def default_metadata_options() -> dict:
@@ -61,12 +62,40 @@ class MetadataProcessor(BaseProcessor):
     def process(self, img: Image.Image, options: dict) -> tuple[Image.Image, dict]:
         return img, {}
 
+    @staticmethod
+    def plan_image_outputs(sources, policy: OutputPolicy, options: dict) -> tuple[OutputTarget, ...]:
+        # 批量编辑时每个输入对应独立目标。未启用转换时交给规划器按源格式处理。
+        fmt = ""
+        if options.get("enable_convert"):
+            fmt = normalize_format_name(options.get("target_format")) or "jpg"
+        return plan_outputs(sources, policy, {"_output_format": fmt})
+
     def process_batch(
         self,
         file_list: list[str],
         options: dict,
         output_dir: str,
         progress_callback=None,
+        *,
+        confirm_overwrite: bool = False,
+    ) -> list[ProcessResult]:
+        """先规划目标再写入。_overwrite 只选择输出模式，覆盖仍需单独确认。"""
+        if not file_list:
+            return []
+        rel = options.get("_rel_path_map") or {}
+        sources = [OutputSource(path, str(Path(path).absolute()), rel.get(path)) for path in file_list]
+        policy = OutputPolicy(
+            mode="overwrite" if options.get("_overwrite") else "custom",
+            root_dir=str(Path(output_dir).absolute()), auto_subfolder=False,
+        )
+        return self.process_planned_batch(
+            self.plan_image_outputs(sources, policy, options), options, progress_callback,
+            confirm_overwrite=confirm_overwrite,
+        )
+
+    def process_planned_batch(
+        self, targets: tuple[OutputTarget, ...], options: dict, progress_callback=None,
+        *, confirm_overwrite: bool = False, cancelled: Callable[[], bool] | None = None,
     ) -> list[ProcessResult]:
         clear_all = bool(options.get("clear_all", False))
         enable_convert = bool(options.get("enable_convert", False))
@@ -114,46 +143,18 @@ class MetadataProcessor(BaseProcessor):
                 except Exception as e:
                     excel_maps[ck] = {}
                     if progress_callback:
-                        progress_callback(0, len(file_list), f"Excel 读取失败: {e}")
+                        progress_callback(0, len(targets), f"Excel 读取失败: {e}")
 
-        out_dir = Path(output_dir)
-        out_dir.mkdir(parents=True, exist_ok=True)
-        allow_overwrite = bool(options.get("_overwrite", False))
-        rel_path_map = options.get("_rel_path_map") or {}
         results: list[ProcessResult] = []
-        total = len(file_list)
-
-        # 延迟导入，避免与 worker 循环依赖在模块加载期出问题
-        from core.worker import resolve_file_out_dir
-
-        for i, fpath in enumerate(file_list):
+        for i, target in enumerate(targets):
+            if cancelled and cancelled():
+                break
+            fpath = target.source
             if progress_callback:
-                progress_callback(i + 1, total, Path(fpath).name)
-
-            src = Path(fpath)
-            result = ProcessResult(input_path=fpath)
+                progress_callback(i + 1, len(targets), Path(fpath).name)
+            # 处理结果按条目标识关联输入，文件名与 Excel 匹配使用规划后的源路径。
+            result = ProcessResult(input_path=target.entry_id)
             try:
-                true_fmt = detect_true_format(src)
-
-                if enable_convert:
-                    out_ext = ext_of_format(target_format)
-                else:
-                    out_ext = src.suffix if src.suffix else ext_of_format(true_fmt or "png")
-
-                if allow_overwrite:
-                    dst = src.with_suffix(out_ext) if enable_convert else src
-                else:
-                    file_out_dir = resolve_file_out_dir(out_dir, fpath, rel_path_map)
-                    dst = file_out_dir / f"{src.stem}{out_ext}"
-                    if dst.resolve() == src.resolve() or dst.exists():
-                        counter = 1
-                        while True:
-                            cand = file_out_dir / f"{src.stem}_{counter}{out_ext}"
-                            if not cand.exists() and cand.resolve() != src.resolve():
-                                dst = cand
-                                break
-                            counter += 1
-
                 fields: dict[str, str] = {}
                 if not clear_all:
                     for key in FIELD_KEYS:
@@ -177,33 +178,24 @@ class MetadataProcessor(BaseProcessor):
                         fields[key] = value
 
                 details = write_image_metadata(
-                    str(src),
-                    str(dst),
+                    target.source,
+                    target.path,
                     fields,
                     clear_all=clear_all,
                     target_format=target_format if enable_convert else None,
                     enable_convert=enable_convert,
+                    target=target,
+                    confirm_overwrite=confirm_overwrite,
+                    cancelled=cancelled,
                 )
-                if (
-                    allow_overwrite
-                    and enable_convert
-                    and dst.resolve() != src.resolve()
-                    and src.exists()
-                ):
-                    try:
-                        if dst.exists() and details is not None:
-                            src.unlink()
-                            details["removed_source"] = src.name
-                    except OSError:
-                        details["warning"] = (
-                            (details.get("warning") or "")
-                            + f" 已写出 {dst.name}，但未能删除原文件 {src.name}"
-                        ).strip()
-
-                result.output_path = str(dst)
+                if target.warnings:
+                    details["warning"] = "；".join(filter(None, [details.get("warning"), *target.warnings]))
+                result.output_path = target.path
                 result.success = True
                 result.details = details
             except Exception as e:
+                if isinstance(e, InterruptedError) and cancelled and cancelled():
+                    break
                 result.success = False
                 result.error = str(e)
 

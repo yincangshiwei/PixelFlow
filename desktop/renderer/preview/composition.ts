@@ -1,0 +1,46 @@
+import {computed} from 'vue'
+import {drafts,feature} from '../workspace/editor'
+import {focused as current,results} from '../workspace/gallery'
+import {lastBatch} from '../jobs/run'
+import {layersFor} from '../workspace/layerAssets'
+import {type Item,dim,metaNames,stem,type MetaKey} from '../domain/catalog'
+import {geometry,upscale} from '../domain/layout'
+
+const options=computed(()=>results.value&&lastBatch.value?lastBatch.value.options:drafts)
+export const layout=computed(()=>options.value.transparent_image)
+export const page=computed(()=>options.value.img2doc)
+export const layers=computed(()=>layersFor(feature.value,options.value))
+
+export function frame(item:Item,original=false){
+ const w=item.w||1,h=item.h||1
+ if(!original&&feature.value==='img2doc')return {w:page.value.width_cm,h:page.value.height_cm,x:0,y:0,px:100,py:100,color:'#fff'}
+ const process=!original&&feature.value==='transparent_image'
+ const rect=process?geometry(layout.value,w,h):{w,h,x:0,y:0,px:100,py:100}
+ return {...rect,color:process&&layout.value.enable_layout?layout.value.canvas_color:'transparent'}
+}
+export const sizeLabel=computed(()=>{
+ const it=current.value
+ if(!it)return ''
+ if(feature.value==='img2doc')return page.value.width_cm+' × '+page.value.height_cm+' cm'
+ if(!results.value&&feature.value==='upscale'&&options.value.upscale.engine==='imagesr'&&it.w){
+  const {w,h,overLimit}=upscale(it,options.value.upscale)
+  return (overLimit?'超出上限 ':'')+dim(w,h)+' px'
+ }
+ if(it.resultSize)return dim(it.resultSize[0],it.resultSize[1])+' px'
+ if(!it.w)return '尺寸未知'
+ if(feature.value==='upscale'){
+  const {w,h}=upscale(it,options.value.upscale)
+  return '上限 '+dim(w,h)+' px'
+ }
+ if(feature.value==='transparent_image'&&layout.value.enable_trim&&!layout.value.enable_layout)return '按裁边结果'
+ const r=frame(it)
+ return dim(r.w,r.h)+' px'
+})
+export const metadataSummary=computed(()=>{
+ const p=options.value.metadata_edit,it=current.value
+ if(p.clear_all)return '将清空全部元数据'
+ return (Object.keys(metaNames) as MetaKey[]).filter(k=>p.fields[k].enabled).map(k=>{
+  const f=p.fields[k]
+  return metaNames[k]+' · '+(f.source==='filename'&&it?stem(it):f.source==='excel'?'Excel 第 '+f.data_column+' 列':f.value||'空')
+ }).join('　')||'未选择写入字段'
+})

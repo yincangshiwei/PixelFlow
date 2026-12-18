@@ -1,13 +1,4 @@
-"""功能注册基线（P6）：注册入口统一为 services.features.catalog。
-
-不再存在 @register_processor 装饰器注册表；功能的唯一权威注册是
-FeatureDescriptor（catalog.build_feature_registry）。这里校验：
-  1. 六个功能全部在册、preset_id 与处理器类一致；
-  2. 菜单顺序稳定；
-  3. id / preset_id 唯一；
-  4. 处理器类元数据（name/description/icon/preset_id）完整；
-  5. 批量合并 / 续跑 / 选中回读基线（来自 FeatureDescriptor）。
-"""
+"""核对功能目录中的注册顺序、唯一标识、处理器元数据和批处理能力。"""
 import unittest
 
 from services.contracts.feature_descriptor import InputKind
@@ -56,7 +47,7 @@ class TestFeatureRegistry(unittest.TestCase):
         self.assertFalse(basic.supports_selected_load)
 
     def test_processors_pure_no_ui(self):
-        """P6：处理器不暴露任何面板 UI 方法。"""
+        """处理器不应暴露参数面板方法。"""
         ui_attrs = (
             "create_panel", "gather_options", "apply_options",
             "get_output_format", "on_selected_image",

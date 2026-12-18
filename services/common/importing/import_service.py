@@ -1,8 +1,4 @@
-"""文件导入协调服务：本地路径 / 剪贴板载荷 → 普通导入计划。
-
-不依赖 Qt：窗口/Route 只负责执行 ImportPlan / ClipboardAction，
-业务规则（分组、容器判定、粘贴动作链）集中在此。
-"""
+"""本地路径和剪贴板数据的分组、容器判定及导入计划。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -81,7 +77,7 @@ class FileImportService:
         )
 
     def plan_clipboard(self, payload: ClipboardPayload) -> list[ClipboardAction]:
-        """按剪贴板内容产出有序动作链（与原 _paste_from_clipboard 分支语义一致）。
+        """按剪贴板内容生成有序操作列表。
 
         优先级：本地路径（可导入时直接消费）→ 位图 → HTML 图片引用（消费）→ 纯文本路径。
         位图落盘可能失败，因此其后续动作作为回退保留在链中。
@@ -117,7 +113,7 @@ class FileImportService:
         self,
         html_jobs: list[tuple[list[str], str | None | Path, str]] | None,
     ) -> list[tuple[list[str], str | None, str]]:
-        """去重并规范化 HTML 抽图任务（原 _start_container_extract 内逻辑）。"""
+        """跨任务去重 HTML 图片引用，并统一引用文本和目录格式。"""
         norm_jobs: list[tuple[list[str], str | None, str]] = []
         global_keys: set[str] = set()
         for refs, base, page_url in (html_jobs or []):

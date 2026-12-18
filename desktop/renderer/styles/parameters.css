@@ -1,0 +1,64 @@
+.presets{gap:7px}
+.presets select{flex:1}
+.presets b{font-size:14px}
+#parameters{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable}
+.option-group{padding:14px calc(var(--pad) - 5px) 15px var(--pad);border-bottom:1px solid var(--border)}
+.group-head{display:flex;justify-content:space-between;gap:6px;min-height:21px;font-size:14px}
+.group-head b{margin-right:auto}
+.group-head .reason{display:inline-flex;align-items:center;gap:4px;margin-right:4px}
+.fields{display:flex;flex-direction:column;gap:11px;margin-top:11px;color:var(--secondary)}
+.fields>*{min-width:0}
+.fields input,.fields select{color:var(--ink)}
+.field{display:flex;align-items:stretch;flex-direction:column;min-width:0;gap:5px;color:var(--secondary)}
+.field{--field-size:68px;--field-min:calc(var(--field-size) - 10px)}
+.field.short-value{--field-size:54px}
+.field.with-unit{--field-size:84px}
+.field.with-unit.short-value{--field-size:68px}
+.field.with-unit.long-value{--field-size:88px}
+.field.compact{display:grid;grid-template-columns:auto minmax(var(--field-min),var(--field-size));align-items:center;justify-content:start;gap:7px}
+.field .value-box{width:100%;max-width:var(--field-size);justify-self:start}
+.field .value-box small{flex:none}
+.field.compact .invalid-msg{grid-column:1/-1;inline-size:0;min-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+.value-box{display:flex;align-items:center;padding:0 9px 0 0;overflow:hidden;min-width:0}
+.value-box input[type=text]{width:100%;height:100%;box-shadow:none;border:0;background:transparent;color:var(--ink);font-variant-numeric:tabular-nums}
+.value-box.invalid,input:invalid,input.invalid{border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+.value-box.invalid input:invalid{box-shadow:none}
+.sub-label{color:var(--secondary)}
+.color-control{gap:6px;flex:1;max-width:72%;justify-content:flex-end}
+.color-chip,.color-control button{width:25px;height:25px;border:1px solid var(--edge);border-radius:5px;flex:none;padding:0}
+.color-chip{position:relative;justify-content:center;color:#273c42}
+.color-chip svg{filter:drop-shadow(0 0 1px white)}
+.color-chip input{opacity:0;position:absolute;inset:0;width:100%;height:100%;padding:0}
+.color-control button.picked{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.color-chip:focus-within{outline:2px solid var(--accent)}
+.hex{font-family:Consolas,monospace;width:103px}
+.color-control .white-swatch,.color-control .white-swatch:hover:not(:disabled){background:white}
+.checked-bg,.color-control button.checked-bg:hover:not(:disabled){background:repeating-conic-gradient(var(--checker) 0 25%,white 0 50%) 0/16px 16px}
+.subject{gap:16px}
+.anchor-pad{display:grid;grid-template-columns:repeat(3,1fr);width:78px;flex-shrink:0;border:1px solid var(--edge);border-radius:7px;overflow:hidden;gap:1px;background:var(--border)}
+.anchor-pad button{height:24px;border-radius:0;border:0;padding:0}
+.anchor-pad button i{width:5px;height:5px;border-radius:50%;background:var(--low)}
+.anchor-pad button[aria-pressed=true]:not(:disabled){background:#087869}
+.anchor-pad button[aria-pressed=true] i{background:white}
+.off{background:var(--soft)}
+.off .group-head b{font-weight:550;color:var(--secondary)}
+.off .fields,.off .fields :is(label,small,.sub-label,.accent-text),.off .fields input:disabled,.off .fields select:disabled{color:var(--off)}
+.off .fields :is(select,input:not([type]),.value-box,input[type=text]){background:var(--wash);border-color:var(--border);box-shadow:none}
+.off .fields :is(.invalid-msg,.value-box~small.invalid-msg){display:none}
+.off .color-chip,.off .anchor-pad{filter:grayscale(1);opacity:.54}
+.off .fields .value-box input{background:transparent}
+#parameters>fieldset:disabled .option-group{opacity:.63}
+#parameters:is(.img2doc,.image_overlay){overflow:hidden;scrollbar-gutter:auto}
+#parameters:is(.img2doc,.image_overlay)>fieldset{height:100%;display:flex;flex-direction:column;min-height:0}
+.inspector .presets{gap:10px;justify-content:flex-start}
+.inspector .presets b{margin-right:5px}
+.inspector .presets select{min-width:130px;max-width:280px}
+@media(max-width:1200px),(max-height:810px){
+ .option-group{padding-block:11px}
+ .fields{gap:9px;margin-top:8px}
+ .group-head{font-size:13px}
+ .presets{gap:5px}
+ .subject{gap:9px}
+ .anchor-pad{width:70px}
+ .anchor-pad button{height:21px}
+}

@@ -4,7 +4,7 @@
 原生协议参数映射 / 显卡架构门禁 / 运行时布局识别 / Service 契约 / Processor 占位后端 /
 运行时一键安装（zip 条目匹配与选择性提取的纯函数部分）。
 
-不依赖 Qt、不依赖 DLSS5 二进制、不调用 nvidia-smi、不访问网络。
+本组测试可离线运行，无需 DLSS5 二进制文件或 nvidia-smi。
 """
 from __future__ import annotations
 
@@ -505,7 +505,7 @@ class TestUpscaleService(unittest.TestCase):
         self.assertFalse(opts["enable_compress"])
 
     def test_build_run_options_jpg_uses_worker_quality_channel(self):
-        """JPG/WEBP 复用 Worker 既有保存质量通道。"""
+        """JPG 导出使用指定的压缩质量。"""
         state = self.svc.default_state()
         state["output_format"] = "jpg"
         state["quality"] = 80

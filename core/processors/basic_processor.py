@@ -1,10 +1,5 @@
 """
-基础图片处理器 —— 格式转换 + 图片压缩 + 修改 DPI + 批量重命名
-
-P2：UI 已迁至 ui.routes.process.features.basic_route.BasicFeatureRoute；
-参数校验/规范化在 services.features.basic_service.BasicService。
-本类只负责 process() 纯图像变换，不创建或读取控件。
-不依赖 services / ui（保持 core → 无上层反向依赖）。
+基础处理的默认参数与色彩模式转换。参数由 BasicService 校验和规范化。
 """
 from PIL import Image
 
@@ -31,7 +26,7 @@ def default_basic_options() -> dict:
 
 
 class BasicProcessor(BaseProcessor):
-    """基础图片处理：格式转换 / 压缩 / 修改 DPI / 批量重命名（纯处理，无 UI）。"""
+    """按目标格式适配图片的色彩模式和透明通道。"""
 
     name = "基础处理"
     description = "格式转换 / 图片压缩 / 修改 DPI / 批量重命名，可任意组合"
@@ -43,9 +38,8 @@ class BasicProcessor(BaseProcessor):
 
     def process(self, img: Image.Image, options: dict) -> tuple[Image.Image, dict]:
         """
-        格式转换的色彩模式在此处理；压缩与 DPI 在 worker 保存阶段写入。
-        重命名逻辑由 worker 在构建输出文件名时处理。
-        DPI 不改变像素数据，仅在保存时写入 density 元数据。
+        格式转换在这里适配色彩模式。输出规划器负责重命名，编码器负责压缩和写入 DPI。
+        DPI 仅作为密度元数据保存，不改变像素尺寸。
         """
         details = {"original_size": img.size, "original_mode": img.mode}
 

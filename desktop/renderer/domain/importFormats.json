@@ -1,0 +1,6 @@
+{
+  "standard": ["png", "jpg", "jpeg", "webp", "bmp", "tiff", "tif", "gif"],
+  "raw": ["cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "dng", "orf", "rw2", "pef", "ptx", "raf", "srw", "x3f", "raw", "rwl", "3fr", "fff", "mef", "mos", "iiq", "kdc", "dcr", "mrw", "erf"],
+  "containers": ["html", "htm", "xhtml", "docx", "pdf"],
+  "extra": ["avif", "heic", "heif", "jfif", "ico", "svg"]
+}

@@ -1,7 +1,6 @@
 """
 图片叠加处理器 —— 在图片上叠加文本和图片元素（纯处理，无 UI）。
 
-P4：UI 已迁至 ui.routes.process.features.overlay_route.OverlayFeatureRoute；
 参数校验在 services.features.overlay_service.OverlayService。
 """
 from __future__ import annotations
@@ -365,7 +364,7 @@ class OverlayProcessor(BaseProcessor):
 
     def process(self, img: Image.Image, options: dict) -> tuple[Image.Image, dict]:
         """处理单张图片，叠加元素"""
-        # 运行时字体映射来自 options（面板不再持有）
+        # 每次调用都按当前选项重建字体映射。
         self._custom_fonts = dict(options.get("custom_fonts") or {})
         details = {"original_size": img.size, "overlays": []}
         
@@ -373,10 +372,7 @@ class OverlayProcessor(BaseProcessor):
         img = img.convert("RGBA")
         img_width, img_height = img.size
         
-        # 注意：process方法在批量处理时会被多次调用
-        # 我们需要知道当前是第几张图片，以便正确读取Excel数据
-        # 但BaseProcessor的process接口没有提供image_index参数
-        # 这里我们使用一个临时方案：从options中获取（需要在worker中传递）
+        # 文件名和 Excel 文字均按当前图片的源路径取值。
         image_index = options.get('_image_index', 0)
         current_image_path = options.get('_current_image_path', '')
         

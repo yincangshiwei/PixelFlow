@@ -1,0 +1,56 @@
+{
+  "opaque": {
+    "box": [
+      0,
+      0,
+      3840,
+      2160
+    ],
+    "sha256": "c6906dda15d4f1fb1f8a0b90ea1492557bd9edf3d230cbc7c4c18fb4ffb9bd5d"
+  },
+  "subjects": {
+    "box": [
+      274,
+      47,
+      3791,
+      2096
+    ],
+    "sha256": "74076ae3365f007221a91b638b6f3fec02ff8fda7f253a2e474e7824f4aa359d"
+  },
+  "hair": {
+    "box": [
+      274,
+      0,
+      3791,
+      2096
+    ],
+    "sha256": "02cae1fdb614f2bc86d51c30649edcc59031f997c21c38baa698ad8892663b99"
+  },
+  "edge": {
+    "box": [
+      274,
+      59,
+      3791,
+      2096
+    ],
+    "sha256": "e18ad23544c0aa3df7cc970e2e200aeed79a6fb9d9a7b87b6e8f6549bc9a2039"
+  },
+  "dense": {
+    "box": [
+      73,
+      61,
+      975,
+      704
+    ],
+    "sha256": "93251af73d7983963164dbd085e9cce459eaa50e2831e5f0bde2c7393c85aecc"
+  },
+  "camera": {
+    "box": [
+      0,
+      0,
+      4284,
+      2844
+    ],
+    "sha256": "caf87cc7fe56854d4980ca71aa4423a575b33c4aa41624000763f7c035f91409"
+  }
+}

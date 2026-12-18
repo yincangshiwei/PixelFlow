@@ -1,6 +1,4 @@
-"""HTML 图片引用提取（CF_HTML / 钉钉 / srcset / CSS url() 等）。
-
-纯文本输入输出，不依赖 Qt。
+"""从 HTML 文本提取图片引用，支持 CF_HTML、钉钉剪贴板、srcset 和 CSS url()。
 """
 import re
 from html.parser import HTMLParser

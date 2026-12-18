@@ -1,0 +1,111 @@
+import {computed,ref,watch} from 'vue'
+import {type Item,statusText,full} from '../domain/catalog'
+import {running,lastBatch} from '../jobs/run'
+import {active,items,matches,statuses,checked,remove,query,filter,sourceIds} from './materials'
+import {mode,stage,compare,planned} from './editor'
+import {log} from '../jobs/logs'
+import {load,persist,popup} from '../shared/browser'
+
+export const results=computed(()=>stage.value==='results')
+export const resultRows=computed(()=>lastBatch.value?.rows??[])
+export const resultIndex=computed(()=>new Map(resultRows.value.map(row=>[row.item.id,row])))
+export const collection=computed(()=>results.value?resultRows.value.map(row=>row.item):items.value)
+// “已勾选”视图里暂留刚取消的行，防止双击的第二下落到下一张图。
+const heldRow=ref('')
+export const visible=computed(()=>filter.value==='all'&&!query.value.trim()?collection.value:
+ collection.value.filter(it=>it.id===heldRow.value||matches(it,results.value?output(it):'')))
+// 历史结果或合并后的文档可能没有对应的当前源图，仍可双击查看。
+export const selectable=computed(()=>results.value?visible.value.filter(it=>sourceIds.value.has(it.id)):visible.value)
+export const all=computed(()=>!!selectable.value.length&&(checked.value.size===items.value.length||
+ selectable.value.every(x=>checked.value.has(x.id))))
+export const some=computed(()=>!!checked.value.size&&!all.value&&selectable.value.some(x=>checked.value.has(x.id)))
+export const focused=computed(()=>visible.value.find(x=>x.id===active.value))
+export const focusedRow=computed(()=>resultIndex.value.get(active.value))
+export const previousMode=ref<'grid'|'list'>('grid')
+const sizes={small:1,normal:1.4,large:2}
+type GridSize=keyof typeof sizes
+export const gridZoom=ref(sizes[load<GridSize>('gallerySize','small')]??sizes.small)
+export const density=computed<GridSize|'custom'>({
+ get:()=>(Object.keys(sizes) as GridSize[]).find(size=>sizes[size]===gridZoom.value)??'custom',
+ set:size=>{
+  if(size==='custom')return
+  gridZoom.value=sizes[size]
+  persist('gallerySize',size)
+ }
+})
+
+export const output=(it:Item)=>resultIndex.value.get(it.id)?.path||''
+export const target=(it:Item)=>results.value?output(it):planned.value.get(it.id)?.path||''
+export const completed=(it:Item)=>statuses[it.id]==='ok'
+export const label=(it:Item)=>statusText[statuses[it.id]||'waiting']
+export const showImage=(it:Item)=>!results.value||completed(it)
+export const nameOf=(it:Item)=>results.value&&completed(it)?output(it).split(/[\\/]/).at(-1)!:it.name
+export const dirOf=(it:Item)=>results.value&&completed(it)?output(it).replace(/[\\/][^\\/]*$/,''):it.dir
+export const pathOf=(it:Item)=>results.value&&completed(it)?output(it):full(it)
+export function pick(id:string){
+ active.value=id
+ mode.value='single'
+}
+export function inspect(it:Item){active.value=it.id;popup.value='details'}
+let anchor=''
+let holdTimer=0
+function releaseRow(){
+ clearTimeout(holdTimer)
+ heldRow.value=''
+}
+watch([query,filter,stage,mode,items,checked],releaseRow,{flush:'sync'})
+watch([query,filter,stage,items],()=>{anchor=''})
+function setRows(rows:Item[],value:boolean|'invert'){
+ const next=new Set(checked.value)
+ for(const {id} of rows){
+   if(value==='invert'?!next.has(id):value)next.add(id)
+   else next.delete(id)
+ }
+ checked.value=next
+}
+export function selectAll(){
+ if(running.value||!selectable.value.length)return
+ anchor=''
+ if(selectable.value.length===items.value.length)checked.value=all.value?new Set():sourceIds.value
+ else setRows(selectable.value,!all.value)
+}
+export function selectVisible(value:boolean|'invert',directory?:string){
+ if(running.value)return
+ anchor=''
+ setRows(selectable.value.filter(it=>directory===undefined||it.dir===directory),value)
+}
+export function toggle(id:string,shift=false,photo=false){
+ if(running.value||!sourceIds.value.has(id))return
+ const previous=checked.value,priorAnchor=anchor
+ const rows=selectable.value
+ const start=shift&&anchor?rows.findIndex(it=>it.id===anchor):-1
+ const end=rows.findIndex(it=>it.id===id)
+ if(end<0)return
+ if(start>=0){
+   setRows(rows.slice(Math.min(start,end),Math.max(start,end)+1),previous.has(anchor))
+ }else{
+   anchor=id
+   setRows([rows[end]],!previous.has(id))
+ }
+ if(photo&&filter.value==='selected'&&!checked.value.has(id)){
+   heldRow.value=id
+   holdTimer=window.setTimeout(releaseRow,500)
+ }
+ const applied=checked.value
+ // 浏览器在 dblclick 前会先分发两个 click。只撤销本次首击，不覆盖后来的操作。
+ return ()=>{
+   if(!running.value&&checked.value===applied){checked.value=previous;anchor=priorAnchor}
+ }
+}
+export function clearFilter(){query.value='';filter.value='all'}
+export async function dropEntries(ids:string[],ask=false){
+ if(running.value||!ids.length)return
+ if(ask&&!confirm('从工作区移出 '+ids.length+' 张素材？不会删除本地文件。'))return
+ if(!await remove(ids))return
+ log('info','已移出 '+ids.length+' 张素材');popup.value=''
+}
+watch(mode,m=>{if(m!=='single'){previousMode.value=m;compare.value=false}})
+watch(stage,s=>{if(s==='source')compare.value=false})
+watch(visible,list=>{
+ if(list.length&&!list.some(x=>x.id===active.value))active.value=list[0].id
+})

@@ -1,9 +1,8 @@
 # ── 打包产物 ──
 dist/
 build/
-
-# ── 生成文件（由 build.py 从模板生成）──
-installer.iss
+node_modules/
+desktop/test-results/
 
 # ── 运行时日志 ──
 logs/
@@ -18,6 +17,7 @@ models/
 # ── AI 运行时数据（仅项目根目录：uv 工具 + 每模型独立 venv + settings）──
 # 必须用 /runtime/ 锚定根目录，否则会误忽略源码包 core/runtime/
 /runtime/
+/workspace/
 
 # ── IDE / 工具 ──
 .codebuddy/*
@@ -46,3 +46,6 @@ env/
 
 # ── 本地私有配置（勿提交）──
 config_yh.py
+/editions.local.json*
+*.dpapi
+*.pfkey

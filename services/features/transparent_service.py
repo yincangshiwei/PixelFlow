@@ -1,10 +1,9 @@
-"""TransparentService —— 透明图处理功能 Service（无 QWidget / Route 依赖）。"""
+"""TransparentService —— 透明图处理功能 Service。"""
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 from core.processors.transparent_processor import default_transparent_options
 from core.image_processor import rgba_to_hex
 from .validation import ValidationResult
@@ -194,13 +193,11 @@ class TransparentService:
             "output_format": fmt,
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
+    def build_run_options(self, options: dict) -> dict[str, Any]:
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())
         opts["_output_format"] = opts.get("output_format") or "png"
-        # keep_matting 最终由 ActionBar 按输出区复选框覆盖；此处按 enable_matting 约束
+        # 保留透明副本还需启用抠图。
         if not opts.get("enable_matting"):
             opts["keep_matting"] = False
         return opts

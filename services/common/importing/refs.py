@@ -11,10 +11,9 @@ from .constants import _IMAGE_PATH_EXTS
 
 
 def _file_uri_to_local_path(ref: str) -> str | None:
-    """file: URI → 本地文件路径（纯标准库实现，等价 QUrl.toLocalFile 语义）。
+    """仅将主机名为空或 localhost 的 file URI 转换为本机路径。
 
-    仅当 host 为空或 localhost 时转换（等价 QUrl.isLocalFile 判定）；
-    其余（UNC 等）返回 None，由调用方按原逻辑降级处理。
+    远程主机、其他协议和无法解析的引用返回 None。
     """
     if not ref:
         return None

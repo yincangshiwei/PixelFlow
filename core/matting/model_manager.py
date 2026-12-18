@@ -4,13 +4,15 @@
 from __future__ import annotations
 
 import json
-import shutil
+import sys
 import threading
 from pathlib import Path
 from typing import Callable
 
 import config
+from core.diagnostics import describe_error, safe_text
 from core.matting.model_registry import (
+    DEFAULT_MATTING_MODEL,
     MATTING_MODELS,
     MattingModelInfo,
     get_model_info,
@@ -28,7 +30,37 @@ def _models_root() -> Path:
 
 
 def _settings_path() -> Path:
-    return _models_root() / "matting_settings.json"
+    return getattr(config, "MATTING_SETTINGS_PATH", None) or _models_root() / "matting_settings.json"
+
+
+def find_weight_file(model_id: str, location: Path) -> Path | None:
+    """设置页和推理使用相同的查找顺序。读取明确选定的文件时不替换为同目录其他权重。"""
+    meta = get_model_info(model_id)
+    if meta is None:
+        return None
+
+    def usable(file: Path) -> bool:
+        try:
+            return file.is_file() and file.stat().st_size > 0
+        except OSError:
+            return False
+
+    try:
+        if not location.is_dir():
+            if location.suffix.lower() in (".safetensors", ".pth", ".pt", ".bin", ".ckpt"):
+                return location if usable(location) else None
+            return None
+        for name in (*meta.weight_files, *meta.extra.get("alt_weight_files", ())):
+            if usable(location / name):
+                return location / name
+        # 旧版允许在目录中存放重命名后的检查点。存在多个候选时保持扩展名优先级。
+        for pattern in ("*.safetensors", "*.pth", "*.pt"):
+            for file in location.glob(pattern):
+                if usable(file):
+                    return file
+    except OSError:
+        return None
+    return None
 
 
 class MattingModelManager:
@@ -37,8 +69,8 @@ class MattingModelManager:
     目录结构：
         models/matting/
             matting_settings.json
-            ben2/                  ← 模型本地目录
-                model.safetensors
+            ben3/                  ← 模型本地目录
+                ben3.safetensors
                 ...
     """
 
@@ -56,7 +88,7 @@ class MattingModelManager:
             except Exception:
                 pass
         return {
-            "default_model": "ben2",
+            "default_model": DEFAULT_MATTING_MODEL,
             "device": "auto",          # auto / cuda / cpu
             "models": {},             # model_id -> {custom_path, ...}
         }
@@ -70,8 +102,8 @@ class MattingModelManager:
         )
 
     def get_default_model_id(self) -> str:
-        mid = self._settings.get("default_model", "ben2")
-        return mid if mid in MATTING_MODELS else "ben2"
+        mid = self._settings.get("default_model")
+        return mid if mid in MATTING_MODELS else DEFAULT_MATTING_MODEL
 
     def set_default_model_id(self, model_id: str):
         if model_id in MATTING_MODELS:
@@ -122,49 +154,12 @@ class MattingModelManager:
     def resolve_weight_file(self, model_id: str) -> Path | None:
         """若用户指定了单个权重文件则返回该文件，否则在模型目录中查找。"""
         custom = self.get_custom_path(model_id)
-        if custom:
-            p = Path(custom)
-            if p.is_file() and p.suffix.lower() in (
-                ".safetensors", ".pth", ".pt", ".bin", ".ckpt",
-            ):
-                return p
-        model_dir = self.resolve_model_dir(model_id)
-        if model_dir is None:
-            return None
-        meta = get_model_info(model_id)
-        if meta is None:
-            return None
-        candidates = list(meta.weight_files) + list(
-            meta.extra.get("alt_weight_files", ())
-        )
-        for name in candidates:
-            fp = model_dir / name
-            if fp.is_file():
-                return fp
-        # 兜底：目录内任意权重
-        for pat in ("*.safetensors", "*.pth", "*.pt", "*.bin"):
-            found = list(model_dir.glob(pat))
-            if found:
-                return found[0]
-        return None
+        if custom and (weight := find_weight_file(model_id, Path(custom))):
+            return weight
+        return find_weight_file(model_id, self.default_local_dir(model_id))
 
     def _dir_has_weights(self, model_id: str, directory: Path) -> bool:
-        if not directory.is_dir():
-            return False
-        meta = get_model_info(model_id)
-        if meta is None:
-            return False
-        for name in meta.weight_files:
-            if (directory / name).is_file():
-                return True
-        for name in meta.extra.get("alt_weight_files", ()):
-            if (directory / name).is_file():
-                return True
-        # 任意 safetensors / pth
-        for pat in ("*.safetensors", "*.pth", "*.pt"):
-            if any(directory.glob(pat)):
-                return True
-        return False
+        return directory.is_dir() and find_weight_file(model_id, directory) is not None
 
     def is_ready(self, model_id: str) -> bool:
         if self.resolve_weight_file(model_id) is not None:
@@ -206,6 +201,7 @@ class MattingModelManager:
             "torch": False,
             "torch_version": "",
             "torchvision": False,
+            "ben3": False,
             "ben2": False,
             "modelscope": False,
             "safetensors": False,
@@ -216,7 +212,7 @@ class MattingModelManager:
             return result
 
         result["env_python"] = str(py)
-        check = list(meta.env_check_packages) if meta else ["torch", "ben2"]
+        check = list(meta.env_check_packages) if meta else ["torch", mid]
         # status 用包名
         pkg_names = []
         for p in check:
@@ -232,8 +228,8 @@ class MattingModelManager:
         missing_set = {m.lower() for m in st.missing_packages}
         result["torch"] = "torch" not in missing_set
         result["torchvision"] = "torchvision" not in missing_set
-        result["ben2"] = "ben2" not in missing_set
-        result["modelscope"] = "modelscope" not in missing_set
+        for package in ("ben3", "ben2", "modelscope"):
+            result[package] = package in check and package not in missing_set
         result["safetensors"] = "safetensors" not in missing_set
 
         if result["torch"] and py:
@@ -271,9 +267,9 @@ class MattingModelManager:
                 msg = "下载完成"
             except Exception as e:
                 ok = False
-                msg = str(e)
+                msg = describe_error(e, action="下载失败")
                 if progress:
-                    progress(model_id, -1, f"下载失败: {e}")
+                    progress(model_id, -1, msg)
             finally:
                 with self._lock:
                     self._download_threads.pop(model_id, None)
@@ -296,10 +292,10 @@ class MattingModelManager:
         if progress:
             progress(model_id, 0, f"开始下载 {meta.name} …")
 
-        if meta.source == "modelscope":
-            self._download_modelscope(meta, target, progress)
+        if meta.extra.get("sha256"):
+            self._download_verified(meta, target, progress)
         else:
-            self._download_huggingface(meta, target, progress)
+            self._download_modelscope(meta, target, progress)
 
         if not self._dir_has_weights(model_id, target):
             raise RuntimeError(
@@ -314,7 +310,7 @@ class MattingModelManager:
         target: Path,
         progress: ProgressCallback | None,
     ):
-        """优先在模型隔离环境中调用 modelscope；否则尝试主进程（开发便利）。"""
+        """使用隔离子进程下载模型快照，不读取用户帐号和缓存。"""
         if progress:
             progress(meta.id, 5, f"连接 ModelScope: {meta.repo_id}")
 
@@ -345,85 +341,51 @@ class MattingModelManager:
 
         rt = get_runtime_manager()
         py = rt.model_python(meta.id)
-        if py is not None:
-            if progress:
-                progress(meta.id, 15, "通过模型隔离环境下载…")
-            r = _run([str(py), "-c", code], timeout=None)
-            if r.returncode != 0:
-                raise RuntimeError(
-                    f"隔离环境下载失败:\n{(r.stderr or r.stdout or '')[-1500:]}\n"
-                    "请先「创建/修复环境」确保 modelscope 已安装。"
-                )
-        else:
-            # 回退：主进程（若用户碰巧装了）
-            try:
-                from modelscope.hub.snapshot_download import snapshot_download
-            except ImportError as e:
-                raise ImportError(
-                    "模型隔离环境未创建，且主程序也无 modelscope。\n"
-                    "请先到「配置 → 抠图模型配置」点击「创建/修复环境」，再下载权重。"
-                ) from e
-            if progress:
-                progress(meta.id, 15, "通过主进程 modelscope 下载…")
-            kwargs = {"model_id": meta.repo_id, "local_dir": local_dir}
-            if ignore:
-                kwargs["ignore_file_pattern"] = ignore
-            try:
-                snapshot_download(**kwargs)
-            except TypeError:
-                kwargs.pop("ignore_file_pattern", None)
-                try:
-                    snapshot_download(**kwargs)
-                except TypeError:
-                    path = snapshot_download(
-                        meta.repo_id, cache_dir=str(target.parent)
-                    )
-                    src = Path(path)
-                    if src.resolve() != target.resolve() and src.is_dir():
-                        for name in meta.weight_files:
-                            sp = src / name
-                            if sp.is_file():
-                                shutil.copy2(sp, target / name)
-                        for name in meta.extra.get("alt_weight_files", ()):
-                            sp = src / name
-                            if sp.is_file() and not (target / name).exists():
-                                shutil.copy2(sp, target / name)
-
+        if py is None:
+            if getattr(sys, "frozen", False):
+                raise RuntimeError("请先创建模型隔离环境，再下载权重。")
+            py = sys.executable
+        if progress:
+            progress(meta.id, 15, "通过 ModelScope 下载…")
+        home = Path(config.RUNTIME_DIR) / "cache" / "modelscope"
+        r = _run([str(py), "-c", code], timeout=None, env={
+            "MODELSCOPE_HOME": str(home),
+            "MODELSCOPE_CACHE": str(home / "hub"),
+            "MODELSCOPE_ENDPOINT": "https://www.modelscope.cn",
+            "MODELSCOPE_DOMAIN": "www.modelscope.cn",
+            "MODELSCOPE_API_TOKEN": "",
+            "MODELSCOPE_CREDENTIALS_PATH": str(home),
+        })
+        if r.returncode != 0:
+            detail = safe_text(r.stderr or r.stdout or "", limit=1500)
+            raise RuntimeError(describe_error(detail, path=target, action=f"ModelScope 下载 {meta.name} 失败"))
         if progress:
             progress(meta.id, 90, f"文件已保存到 {local_dir}")
 
-    def _download_huggingface(
+    def _download_verified(
         self,
         meta: MattingModelInfo,
         target: Path,
         progress: ProgressCallback | None,
     ):
-        if progress:
-            progress(meta.id, 5, f"连接 HuggingFace: {meta.repo_id}")
-        local_dir = str(target)
-        code = (
-            "from huggingface_hub import snapshot_download\n"
-            f"snapshot_download(repo_id={meta.repo_id!r}, local_dir={local_dir!r})\n"
-            "print('OK')\n"
-        )
-        from core.runtime.env_manager import get_runtime_manager, _run
+        """不同平台的版本号独立。只在锁定同一权重的情况下跨源续传。"""
+        from core.runtime.model_download import download_file
 
-        rt = get_runtime_manager()
-        py = rt.model_python(meta.id)
-        if py is not None:
-            r = _run([str(py), "-c", code], timeout=None)
-            if r.returncode != 0:
-                raise RuntimeError((r.stderr or r.stdout or "")[-1500:])
-        else:
-            try:
-                from huggingface_hub import snapshot_download
-            except ImportError as e:
-                raise ImportError(
-                    "请先创建模型隔离环境（含 huggingface_hub），再下载权重。"
-                ) from e
-            snapshot_download(repo_id=meta.repo_id, local_dir=local_dir)
-        if progress:
-            progress(meta.id, 90, "下载完成")
+        filename = meta.weight_files[0]
+        size = meta.extra["size_bytes"]
+        hf_path = f"{meta.repo_id}/resolve/{meta.extra['huggingface_revision']}/{filename}"
+        sources = [
+            ("ModelScope", f"{meta.page_url}/resolve/{meta.extra['modelscope_revision']}/{filename}"),
+            ("HF 镜像", f"https://hf-mirror.com/{hf_path}"),
+            ("Hugging Face", f"https://huggingface.co/{hf_path}"),
+        ]
+
+        def notify(message, downloaded):
+            if progress:
+                progress(meta.id, min(99, downloaded * 100 // size), message)
+
+        download_file(target / filename, sources, size, meta.extra["sha256"], notify,
+                      part_dir=target.parent / f".{meta.id}-parts")
 
     def open_model_folder(self, model_id: str) -> Path:
         """确保目录存在并返回路径（供 UI 打开资源管理器）"""

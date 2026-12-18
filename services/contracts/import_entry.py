@@ -1,11 +1,4 @@
-"""ImportEntry —— 文件列表的唯一业务真相 DTO。
-
-现状（重构前）列表状态散落在 QListWidgetItem 的 data role 中：
-- ROLE_PATH      完整路径
-- ROLE_REL_PATH  相对导入根目录的路径（保留目录结构用）
-
-P1 起由 ImportCollection 以 ImportEntry 为真相，控件只是它的投影。
-"""
+"""导入条目标识、来源和相对路径。"""
 from __future__ import annotations
 
 import uuid

@@ -1,19 +1,6 @@
-"""ImportCollection —— 无 QWidget 的文件列表状态模型测试。
-
-覆盖：
-- 增删 / 去重
-- 相对路径保持（不依赖 item role 即可恢复）
-- 无 UI 模型：增删、按范围生成输入快照
-- 排序回写（reorder）与任务状态（批处理投影）语义
-"""
+"""素材集合的显示名、去重、排序、选中范围和状态回归测试。"""
 import unittest
 
-from core.batch_session import (
-    STATUS_PENDING,
-    STATUS_RUNNING,
-    STATUS_SUCCESS,
-    STATUS_FAILED,
-)
 from services.common.file_list import ImportCollection, compute_display_name
 from services.contracts.import_entry import ImportSource
 
@@ -161,40 +148,40 @@ class TestJobStatus(unittest.TestCase):
     def test_default_pending(self):
         col = ImportCollection()
         col.add("C:/img/a.png")
-        self.assertEqual(col.job_status("C:/img/a.png"), STATUS_PENDING)
+        self.assertEqual(col.job_status("C:/img/a.png"), 'pending')
 
     def test_set_and_reset(self):
         col = ImportCollection()
         col.add("C:/img/a.png")
         col.add("C:/img/b.jpg")
-        self.assertTrue(col.set_job_status("C:/img/a.png", STATUS_RUNNING))
+        self.assertTrue(col.set_job_status("C:/img/a.png", 'running'))
         self.assertTrue(
-            col.set_job_status("C:/img/b.jpg", STATUS_FAILED, error="boom\nx")
+            col.set_job_status("C:/img/b.jpg", 'failed', error="boom\nx")
         )
-        self.assertEqual(col.job_status("C:/img/a.png"), STATUS_RUNNING)
+        self.assertEqual(col.job_status("C:/img/a.png"), 'running')
         st = col.state_by_path("C:/img/b.jpg")
-        self.assertEqual(st.job_status, STATUS_FAILED)
+        self.assertEqual(st.job_status, 'failed')
         self.assertEqual(st.job_error, "boom\nx")
 
         col.reset_job_status()
-        self.assertEqual(col.job_status("C:/img/a.png"), STATUS_PENDING)
-        self.assertEqual(col.job_status("C:/img/b.jpg"), STATUS_PENDING)
+        self.assertEqual(col.job_status("C:/img/a.png"), 'pending')
+        self.assertEqual(col.job_status("C:/img/b.jpg"), 'pending')
         self.assertEqual(col.state_by_path("C:/img/b.jpg").job_error, "")
 
     def test_set_status_unknown_path(self):
         col = ImportCollection()
-        self.assertFalse(col.set_job_status("C:/none.png", STATUS_SUCCESS))
-        self.assertEqual(col.job_status("C:/none.png"), STATUS_PENDING)
+        self.assertFalse(col.set_job_status("C:/none.png", 'success'))
+        self.assertEqual(col.job_status("C:/none.png"), 'pending')
 
     def test_remove_entry_drops_status(self):
         col = ImportCollection()
         col.add("C:/img/a.png")
-        col.set_job_status("C:/img/a.png", STATUS_SUCCESS)
+        col.set_job_status("C:/img/a.png", 'success')
         col.remove_paths(["C:/img/a.png"])
-        self.assertEqual(col.job_status("C:/img/a.png"), STATUS_PENDING)
+        self.assertEqual(col.job_status("C:/img/a.png"), 'pending')
         # 重新导入后状态回到 pending（新条目）
         col.add("C:/img/a.png")
-        self.assertEqual(col.job_status("C:/img/a.png"), STATUS_PENDING)
+        self.assertEqual(col.job_status("C:/img/a.png"), 'pending')
 
 
 class TestSource(unittest.TestCase):

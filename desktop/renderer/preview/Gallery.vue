@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import {ref,watch} from 'vue'
+import {useVirtualGallery} from './virtualGallery'
+import {Check,Ellipsis,AlertCircle,LoaderCircle,Clock3,Pause,ImageOff} from '@lucide/vue'
+import MaterialMenu from './MaterialMenu.vue'
+import {full,dim} from '../domain/catalog'
+import {mode} from '../workspace/editor'
+import {active,checked,statuses,isDupe,errors,sourceIds} from '../workspace/materials'
+import {gridZoom,density,results,visible,label,pick,toggle,showImage,nameOf,dirOf,target,pathOf} from '../workspace/gallery'
+import {running} from '../jobs/run'
+import {wheelScale,zoomAt} from './zoom'
+import Scene from './Scene.vue'
+defineProps<{original:boolean}>()
+const menu=ref<InstanceType<typeof MaterialMenu>>()
+const gallery=ref<HTMLElement>()
+const {rows,range,virtual,scroll,reveal,showActive,setAnchor}=useVirtualGallery(gallery)
+watch(density,size=>{if(size!=='custom')showActive()},{flush:'post'})
+function navigate(index:number){
+ const it=visible.value[index]
+ if(!it)return
+ active.value=it.id
+ reveal(index,true)
+}
+let firstClick:{id:string,undo:()=>void}|undefined
+function clickRow(event:MouseEvent,id:string){
+ active.value=id
+ if(event.detail===2&&firstClick?.id===id){
+   firstClick.undo()
+   firstClick=undefined
+   return
+ }
+ if(document.getSelection()?.type==='Range'&&!event.shiftKey&&event.detail)return
+ const undo=toggle(id,event.shiftKey,event.detail===1)
+ firstClick=undo&&event.detail===1?{id,undo}:undefined
+}
+function clickMark(event:MouseEvent,id:string){
+ toggle(id,event.shiftKey)
+ // Shift 区间与原生 checkbox 预设的翻转方向可能不同。
+ const input=event.currentTarget as HTMLInputElement
+ input.checked=checked.value.has(id)
+}
+
+// Keep one material as the anchor for a wheel gesture, even when changing the
+// number of columns shifts another material underneath the stationary pointer.
+let anchor:Element|null=null
+let gesture={x:0,y:0,time:-Infinity}
+function wheel(event:WheelEvent){
+ const view=gallery.value
+ if(mode.value!=='grid'||!view)return
+ const scale=wheelScale(event,gridZoom.value,.7,5)
+ if(scale===undefined||scale===gridZoom.value)return
+ const {clientX:x,clientY:y,timeStamp:time}=event
+ if(!anchor||!view.contains(anchor)||time-gesture.time>400||Math.hypot(x-gesture.x,y-gesture.y)>5){
+  anchor=event.target instanceof Element?event.target.closest('.tile,.item-info,.file-row'):null
+ }
+ gesture={x,y,time}
+ setAnchor(anchor)
+ zoomAt(view,anchor,gridZoom,scale,event)
+}
+</script>
+<template>
+ <div ref="gallery" @wheel="wheel" @scroll.passive="scroll" :style="{'--grid-zoom':gridZoom}"
+      :class="[mode==='grid'?'grid-preview':'path-list',gridZoom<=1.2?'small':gridZoom<1.8?'normal':'large',{virtual,'showing-results':results}]">
+  <div class="table-head" v-if="mode==='list'">
+   <span></span><span>源文件 / 目录</span><span>原图尺寸</span><span>{{results?'本批输出路径':'预计输出路径'}}</span><span>状态</span><span></span>
+  </div>
+  <div v-if="range.before" aria-hidden="true" class="spacer" :style="{height:range.before+'px'}"/>
+  <article v-for="(it,index) in rows" :key="it.id" class="file-row" :data-index="range.start+index"
+           :aria-posinset="range.start+index+1" :aria-setsize="visible.length" @click="clickRow($event,it.id)" @dblclick="pick(it.id)"
+           @mousedown.left.shift.prevent
+           @contextmenu="menu?.open($event,it)" @keydown.shift.f10.prevent="menu?.open($event,it)"
+           :class="{chosen:it.id===active,selected:checked.has(it.id),bad:statuses[it.id]==='error'}">
+   <label class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="'勾选 '+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
+   <button class="file-open" :title="pathOf(it)+(sourceIds.has(it.id)?' · 单击勾选 · Shift 连选':'')+' · 双击或按 Enter 单张查看'" :aria-current="it.id===active"
+           @keydown.enter.prevent="pick(it.id)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
+           @keydown.home.prevent="navigate(0)" @keydown.end.prevent="navigate(visible.length-1)">
+    <span class="tile">
+     <Scene v-if="showImage(it)" :item="it" :original="original"/>
+     <span v-else class="no-preview"><ImageOff/><span>{{statuses[it.id]==='error'?'未生成结果':label(it)}}</span></span>
+    </span>
+    <span class="item-info">
+     <span class="name"><b>{{mode==='list'?it.name:nameOf(it)}}</b><small v-if="isDupe(it)&&(!results||mode==='list')">同名</small></span>
+     <span class="directory">{{mode==='list'?it.dir:dirOf(it)}}</span>
+     <span v-if="errors[it.id]||it.problem" class="error reason-text" :title="errors[it.id]||it.problem">{{errors[it.id]||it.problem}}</span>
+     <span v-else-if="it.previewWarning" class="reason-text">{{it.previewWarning}}</span>
+    </span>
+   </button>
+   <template v-if="mode==='list'">
+    <span class="resolution">{{it.w?dim(it.w,it.h):'—'}}</span>
+    <span class="target-path" :title="target(it)">{{target(it)||'不在处理范围'}}</span>
+   </template>
+   <span v-if="mode==='list'||results||statuses[it.id]" class="status" :class="statuses[it.id]">
+    <Check v-if="statuses[it.id]==='ok'"/><AlertCircle v-else-if="statuses[it.id]==='error'"/>
+    <LoaderCircle class="spin" v-else-if="statuses[it.id]==='busy'"/><Pause v-else-if="statuses[it.id]==='stopped'"/><Clock3 v-else/>
+    {{label(it)}}
+   </span>
+   <button class="icon quiet show-detail" @click.stop="menu?.open($event,it)" @dblclick.stop title="更多操作 · 也可右键单击图片" aria-label="素材操作" aria-haspopup="menu"><Ellipsis/></button>
+  </article>
+  <div v-if="range.after" aria-hidden="true" class="spacer" :style="{height:range.after+'px'}"/>
+ </div>
+ <MaterialMenu ref="menu"/>
+</template>

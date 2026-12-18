@@ -1,8 +1,4 @@
-"""FeatureRegistry —— 功能描述符统一注册表（纯逻辑，无 Qt）。
-
-壳、处理 Tab、预设与编排均读取同一注册表；注册只能有一个权威入口，
-禁止在多处各自遍历处理器再拼菜单。
-"""
+"""按稳定 ID 和菜单顺序保存功能描述。"""
 from __future__ import annotations
 
 from typing import Iterable, Iterator, Optional

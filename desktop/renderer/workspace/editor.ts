@@ -1,0 +1,132 @@
+import {ref,reactive,computed,nextTick,watch,shallowRef} from 'vue'
+import {defaults,type Feature,clone,full,type Item} from '../domain/catalog'
+import {policyDefaults,atSource,rootPath,type Target} from '../domain/plan'
+import {marginError} from '../domain/layout'
+import {current,items,selected,itemFromPath,refresh,entryScope} from './materials'
+import {layersFor,layerIssue,assetFor,fonts,resources} from './layerAssets'
+import {load,inform,message} from '../shared/browser'
+
+import type {Requests,Policy} from '../../../contracts/requests.mts'
+import type {Responses} from '../../../contracts/responses.mts'
+
+export const feature=ref<Feature>('transparent_image')
+export const drafts=reactive(defaults())
+export const policy=reactive(policyDefaults())
+export const ready=ref(false)
+export const fault=ref('')
+export const available=reactive<Partial<Record<Feature,string>>>({})
+export async function initialize(){
+  policy.desktop=await window.pixelHost.desktop()
+  fonts.value=(await window.pixelHost.engine['font.list']({})).families
+  const list=await window.pixelHost.engine['feature.list']({})
+  for(const f of list.features)available[f.feature_id as Feature]=f.available?'':f.reason
+}
+// 保留输入顺序供相同排序键使用。预览、输出清单和工作流统一由引擎排版。
+export const scope=computed(()=>policy.selected?selected.value:items.value)
+export const scopeParams=computed(()=>entryScope(scope.value))
+
+type Plan=Responses['output.plan']
+const result=shallowRef<Plan>()
+export const planning=ref('')
+export const epoch=ref(0)
+export const recalculate=()=>epoch.value++
+export async function refreshSource(item:Item){
+  // import.refresh 会使引擎中的清单失效。排版预览也可能用到同页的其他素材。
+  await refresh(item)
+  recalculate()
+}
+export const planId=computed(()=>result.value?.plan_id)
+export const confirmRequired=computed(()=>result.value?.confirm_required)
+export function outputPolicy():Policy{
+  return {mode:policy.mode,auto_subfolder:policy.sub,keep_structure:policy.keep,file_overwrite:policy.replace,
+    ...(atSource(policy)?{}:{root_dir:rootPath(policy)})}
+}
+export function optionsFor(f:Feature){
+  const values:Record<string,unknown>=clone(drafts[f])
+  if(f==='transparent_image')values.keep_matting=!!values.enable_matting&&policy.matting
+  if(f==='img2doc'||f==='image_overlay'){
+    values[f==='img2doc'?'overlay_layers':'elements']=layersFor(f,drafts).map(l=>{
+      const source=assetFor(l)
+      return l.type==='image'&&source?{...clone(l),asset:full(source)}:clone(l)
+    })
+  }
+  return values
+}
+export const options=computed(()=>optionsFor(feature.value))
+export function toRows(plan:Plan,sources:Item[]):Target[]{
+  const byId=new Map(sources.map(item=>[item.id,item]))
+  return plan.targets.map(t=>({
+    item:byId.get(t.entry_id)??itemFromPath(t.entry_id,t.source),order:t.order,path:t.path,
+    extra:t.extra??'',note:t.warnings.join(' · '),conflict:false,inputs:t.inputs,sources:t.sources,
+  }))
+}
+export const targets=computed(()=>result.value?toRows(result.value,scope.value):[])
+export const planned=computed(()=>{
+  const index=new Map<string,Target>()
+  for(const target of targets.value){
+    index.set(target.item.id,target)
+    for(const id of target.inputs??[])index.set(id,target)
+  }
+  return index
+})
+export const currentTarget=computed(()=>planned.value.get(current.value?.id??''))
+export const parameterIssue=computed(()=>{
+  if(feature.value==='transparent_image')return marginError(drafts.transparent_image)
+  if(feature.value==='basic_process'){
+    const p=drafts.basic_process
+    if(p.enable_rename&&p.prefix_mode==='custom'&&/[\\/:*?"<>|]/.test(p.prefix))return '文件名前缀中包含路径符号'
+  }
+  return layerIssue(layersFor(feature.value,drafts))
+})
+const blocked=computed(()=>fault.value||(!ready.value?'正在载入本机服务…':available[feature.value])||parameterIssue.value||
+  (!scope.value.length?(policy.selected?'请先勾选需要处理的素材':'请先添加素材'):
+    !atSource(policy)&&!rootPath(policy)?'请填写输出目录':''))
+export const issue=computed(()=>blocked.value||planning.value||(!result.value?'正在核对清单…':''))
+export const planArgs=computed<Requests['output.plan']>(()=>({
+  feature_id:feature.value,schema_version:1,...scopeParams.value,
+  policy:outputPolicy(),options:options.value,
+}))
+// 大批清单可能仍在分页读取。等待时只保留最新的一次改动。
+let inFlight:Promise<Plan>|undefined
+watch([planArgs,blocked,epoch],([args,error],_,cleanup)=>{
+  result.value=undefined;planning.value=''
+  if(error)return
+  let current=true
+  const timer=window.setTimeout(async()=>{
+    try{
+      if(inFlight)await inFlight.catch(()=>{})
+      if(!current)return
+      inFlight=window.pixelHost.engine['output.plan'](clone(args))
+      const reply=await inFlight.finally(()=>{inFlight=undefined})
+      if(current)result.value=reply
+    }catch(error){if(current)planning.value=message(error)}
+  },120)
+  cleanup(()=>{current=false;clearTimeout(timer)})
+},{immediate:true,flush:'sync'})
+export async function authorizeAssets(){
+  try{
+    if(await window.pixelHost.authorize(resources(feature.value,drafts),'assets'))recalculate()
+  }catch(error){inform(message(error))}
+}
+export async function authorizeOutput(){
+  try{
+    if(await window.pixelHost.authorize([rootPath(policy)],'output'))recalculate()
+  }catch(error){inform(message(error))}
+}
+export const dark=ref(load('dark',false))
+export const mode=ref<'single'|'grid'|'list'>('grid')
+export const stage=ref<'source'|'draft'|'results'>('draft')
+export const compare=ref(false)
+export const inspectorHidden=ref(false)
+export function formOK(){
+  if(parameterIssue.value){inform(parameterIssue.value);return false}
+  const form=document.getElementById('parameters') as HTMLFormElement|null
+  if((stage.value==='results'||inspectorHidden.value)&&form&&!form.checkValidity()){
+    inspectorHidden.value=false
+    stage.value='draft'
+    nextTick(()=>form.reportValidity())
+    return false
+  }
+  return form?.reportValidity()??true
+}
+export const layerIndex=ref(0)

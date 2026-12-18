@@ -1,4 +1,4 @@
-"""本地路径扫描与导入分组（纯逻辑，无 Qt 依赖）。"""
+"""递归扫描本地路径，按图片与可抽图文档分组。"""
 import os
 from pathlib import Path
 

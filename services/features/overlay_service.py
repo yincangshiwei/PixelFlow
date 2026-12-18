@@ -1,10 +1,9 @@
-"""OverlayService —— 图片叠加功能 Service（无 QWidget / Route 依赖）。"""
+"""OverlayService —— 图片叠加功能 Service。"""
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 from core.processors.overlay_processor import default_overlay_options
 from .validation import ValidationResult
 
@@ -186,9 +185,7 @@ class OverlayService:
             "custom_fonts": dict(custom_fonts),
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
+    def build_run_options(self, options: dict) -> dict[str, Any]:
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())
         opts["_output_format"] = opts.get("output_format") or "png"

@@ -1,7 +1,6 @@
 """
 透明图处理器 —— AI 抠图 + 裁剪透明边缘 + 画布主体布局（纯处理，无 UI）。
 
-P4：UI 已迁至 ui.routes.process.features.transparent_route.TransparentFeatureRoute；
 参数校验在 services.features.transparent_service.TransparentService。
 """
 from __future__ import annotations
@@ -31,8 +30,8 @@ def default_transparent_options() -> dict:
         "enable_trim": True,
         "alpha_threshold": 0,
         "enable_layout": False,
-        "canvas_w": 1500,
-        "canvas_h": 1500,
+        "canvas_w": 3000,
+        "canvas_h": 3000,
         "canvas_color": "#FFFFFF",
         "reserve_left_percent": 0,
         "reserve_right_percent": 0,
@@ -58,8 +57,7 @@ class TransparentImageProcessor(BaseProcessor):
 
     def preferred_matting_batch_size(self, options: dict) -> int:
         """
-        ProcessWorker micro-batch 大小。
-        未开 AI 抠图 / 开边缘精炼 → 1；否则按 GPU 显存自适应 1~3。
+        未启用抠图或开启边缘精炼时逐张处理，其他情况按推理会话建议确定批量大小。
         """
         if not options.get("enable_matting"):
             return 1

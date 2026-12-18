@@ -1,0 +1,65 @@
+dialog:has(.settings-pages) .dialog-inner{display:flex;flex-direction:column;max-height:calc(90dvh - 3px)}
+dialog:has(.settings-pages) .dialog-content{padding:12px 18px 16px;gap:13px;min-height:0;overflow:auto}
+.settings-pages{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:10px}
+.settings-pages button.quiet[aria-pressed=true]{color:var(--accent);border-color:transparent;background:var(--active)}
+dialog:has(.workspace-settings){width:min(756px,92vw)}
+.workspace-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.workspace-settings>section{display:flex;flex-direction:column;gap:10px;min-width:0}
+.workspace-settings>section>h2{min-height:var(--control)}
+.workspace-settings p:not(.danger),.settings-note{font-size:12px;color:var(--muted)}
+.settings-note{border-top:1px solid var(--border);padding-top:12px}
+.workspace-settings>section+section{border-left:1px solid var(--border);padding-left:20px}
+.workspace-settings>section>label{min-height:var(--control)}
+.workspace-settings>section>button{align-self:flex-start}
+.workspace-settings>section.migration{border-top:0;margin-top:0;padding-top:0}
+.workspace-settings>.migration p{margin:0}
+.workspace-settings>.migration .row{flex-wrap:wrap}
+@media(max-width:670px){
+ .workspace-settings{grid-template-columns:minmax(0,1fr)}
+ .workspace-settings>section+section{border-left:0;padding-left:0;border-top:1px solid var(--border);padding-top:12px}
+}
+.runtime-banner{flex-wrap:wrap}
+.runtime-banner p{font-size:12px;color:var(--muted)}
+.runtime-banner b{color:var(--accent)}
+.runtime-problem{width:100%;padding:8px 12px;background:var(--soft);border-radius:7px}
+.runtime-problem p.error{color:var(--danger);white-space:pre-wrap;overflow-wrap:anywhere;max-height:16vh;overflow:auto;flex:1;user-select:text}
+.runtime-progress span{min-width:0;max-width:75%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.runtime-progress{padding:8px 12px;background:var(--active);border-radius:7px;color:var(--accent)}
+.runtime-progress progress{min-width:36px;height:7px;accent-color:var(--accent)}
+.runtime-panel{min-height:0;overflow:auto;scrollbar-gutter:stable;padding-right:5px}
+.runtime-panel a,.runtime-panel summary{display:inline-flex;gap:5px;align-items:center;color:var(--accent);cursor:pointer;text-decoration:none}
+.runtime-panel summary{list-style:none}
+.runtime-panel summary:after{content:'';width:6px;height:6px;transform:rotate(-45deg);border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor}
+.runtime-panel details[open]>summary:after{transform:rotate(45deg)}
+.runtime-panel :is(a,summary):hover{text-decoration:underline}
+.runtime-panel .runtime-actions{flex-wrap:wrap}
+.runtime-panel .row button{flex:none}
+.runtime-actions label.flex{min-width:220px}
+.runtime-panel code,.runtime-panel pre{font:12px/1.7 Consolas,monospace;white-space:pre-wrap;user-select:text;overflow-wrap:anywhere}
+.runtime-panel pre,.runtime-confirm,.runtime-location[open] .row{padding:10px 12px;border-radius:7px;background:var(--soft);margin:0}
+.runtime-confirm{background:var(--warn-bg)}
+.runtime-confirm p{color:var(--warn);margin-bottom:7px}
+.runtime-panel pre{max-height:160px;overflow:auto}
+.runtime-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.runtime-grid .full{grid-column:1/-1}
+.runtime-block{display:flex;flex-direction:column;gap:9px;min-width:0;border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.runtime-block h2{line-height:1.7}
+.runtime-block p{font-size:12.5px}
+.runtime-panel .runtime-dependency{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.runtime-dependency+.runtime-dependency,.runtime-help{border-top:1px solid var(--border);padding-top:8px}
+.runtime-panel .runtime-location[open] .row{margin-top:5px}
+.runtime-location[open]{max-width:100%}
+.runtime-help[open]>*+*{margin-top:7px;display:block}
+.runtime-help[open]>.row{display:flex}
+.runtime-help[open]>.runtime-file{display:grid;grid-template-columns:220px minmax(0,1fr);gap:8px}
+@media(max-width:860px){
+ .runtime-grid{grid-template-columns:minmax(0,1fr)}
+ .runtime-help[open]>.runtime-file{grid-template-columns:minmax(0,1fr);gap:0}
+ .runtime-actions label.flex{min-width:160px}
+}
+@media(max-height:760px){
+ dialog:has(.settings-pages) .dialog-content{gap:9px;padding:9px 14px 12px}
+ .settings-pages{padding-bottom:8px}
+ .runtime-grid{gap:8px}
+ .runtime-block{gap:7px;padding:10px 12px}
+}

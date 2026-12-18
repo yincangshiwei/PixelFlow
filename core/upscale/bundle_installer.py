@@ -16,14 +16,17 @@
 from __future__ import annotations
 
 import json
+from http.client import HTTPException
 import tempfile
 import urllib.request
+from urllib.parse import urlsplit
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
 import config
+from core.diagnostics import describe_error, safe_text
 from core.upscale.runtime_bundle import (
     REQUIRED_FILES,
     BundleStatus,
@@ -44,6 +47,22 @@ _DOWNLOAD_TIMEOUT = 600          # 459 MB 慢网络下给足时间
 
 class BundleInstallError(RuntimeError):
     """运行时安装失败（网络 / Release 内容 / zip 结构）。"""
+
+
+class _TransferError(BundleInstallError):
+    """仅网络与源内容问题可以换站；取消或本机读写失败立即停止。"""
+
+
+def _receive(call, *args, **kwargs):
+    try:
+        return call(*args, **kwargs)
+    except InterruptedError:
+        raise
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise _TransferError(f"HTTP {exc.code}") from None
+    except (OSError, HTTPException) as exc:
+        raise _TransferError(safe_text(exc, 360)) from None
 
 
 @dataclass(frozen=True)
@@ -219,15 +238,22 @@ def _download_to(url, dest: Path, *, progress=None,
     req = urllib.request.Request(
         url, headers={"User-Agent": _API_HEADERS["User-Agent"]}
     )
-    with urllib.request.urlopen(req, timeout=_DOWNLOAD_TIMEOUT) as resp:
-        total = int(resp.headers.get("Content-Length") or 0)
+    with _receive(urllib.request.urlopen, req, timeout=_DOWNLOAD_TIMEOUT) as resp:
+        if "text/html" in resp.headers.get("Content-Type", "").lower():
+            raise _TransferError("收到网页，请检查网络登录或加速站")
+        try:
+            total = int(resp.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise _TransferError("服务器返回的文件长度无效") from None
         seen = 0
         lo, hi = stage_pct
         with open(dest, "wb") as f:
             while True:
-                chunk = resp.read(1024 * 1024)
+                chunk = _receive(resp.read, 1024 * 1024)
                 if not chunk:
                     break
+                if not seen and not chunk.startswith(b"PK"):
+                    raise _TransferError("响应不是 ZIP 压缩包")
                 f.write(chunk)
                 seen += len(chunk)
                 if progress and total > 0:
@@ -235,6 +261,8 @@ def _download_to(url, dest: Path, *, progress=None,
                     progress("download", min(pct, hi),
                              f"下载中 {seen / (1024 * 1024):.0f}/"
                              f"{total / (1024 * 1024):.0f} MB")
+        if total and total != seen:
+            raise _TransferError(f"下载不完整，收到 {seen} 字节，预期 {total} 字节")
 
 
 def _candidate_urls(asset_url: str) -> list:
@@ -273,28 +301,42 @@ def install_bundle(
                  + (f"（{asset.size_mb:.0f} MB）" if asset.size_mb else "")
                  + (f" @ {asset.release_tag}" if asset.release_tag else ""))
 
-    last_err: Optional[Exception] = None
+    errors = []
     with tempfile.TemporaryDirectory(prefix="pf_dlss5_") as td:
-        zpath = Path(td) / asset.name
+        zpath = Path(td) / "runtime.zip"
         for url in _candidate_urls(asset.url):
+            host = urlsplit(url).hostname
             try:
                 if progress:
-                    progress("download", 6, f"开始下载…\n{url}")
+                    progress("download", 6, f"从 {host} 下载 DLSS 运行时")
                 _download_to(url, zpath, progress=progress)
-                last_err = None
+                with zipfile.ZipFile(zpath) as archive:
+                    if len(match_entries(archive.namelist())) != len(REQUIRED_FILES):
+                        raise _TransferError("返回的压缩包缺少 DLSS 运行时文件")
                 break
-            except Exception as e:
-                last_err = e
-        if last_err is not None or not zpath.is_file():
+            except (_TransferError, zipfile.BadZipFile) as exc:
+                errors.append(f"{host} · {safe_text(exc, 400)}")
+                if progress:
+                    progress("download", 6, errors[-1])
+            except InterruptedError:
+                raise
+            except OSError as exc:
+                raise BundleInstallError(describe_error(exc, path=zpath, action="读写 DLSS 临时包失败")) from exc
+        else:
             raise BundleInstallError(
-                f"下载运行时包失败: {last_err or '未产生文件'}\n"
+                "下载 DLSS 运行时失败。"+ "。".join(errors) + "\n"
                 "可尝试在「开发环境」更换 GitHub 代理后重试，"
                 "或手动下载后在配置页指定目录。"
             )
 
         if progress:
             progress("extract", 58, "提取必需文件…")
-        extract_required(zpath, root, progress=progress)
+        try:
+            extract_required(zpath, root, progress=progress)
+        except InterruptedError:
+            raise
+        except (OSError, zipfile.BadZipFile) as exc:
+            raise BundleInstallError(describe_error(exc, path=root, action="解压 DLSS 运行时失败")) from exc
 
     if progress:
         progress("verify", 92, "校验安装结果…")

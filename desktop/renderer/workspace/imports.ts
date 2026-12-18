@@ -1,0 +1,41 @@
+import {ref} from 'vue'
+import type {ImportResult,Pick} from '../../host.mts'
+import {append,duplicates} from './materials'
+import {running} from '../jobs/run'
+import {workflowRunning} from '../workflow/session'
+import {log} from '../jobs/logs'
+import {inform,message,popup} from '../shared/browser'
+import {stage,recalculate} from './editor'
+import {plannedPage} from './navigation'
+
+export const importing=ref(false)
+export const importLocked=()=>!!(running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value)
+async function receive(get:()=>Promise<ImportResult>){
+  if(importLocked())return
+  importing.value=true
+  try{
+    const {entries,skipped,collection}=await get()
+    append(entries,collection)
+    // 引擎在导入开始时作废旧计划，即便所有输入都重复或被跳过。
+    if(!entries.length&&skipped.length)recalculate()
+    if(entries.length&&stage.value==='results')stage.value='draft'
+    if(entries.length||skipped.length){
+      const summary='添加 '+entries.length+' 张素材'+(skipped.length?' · 跳过 '+skipped.length+' 项':'')
+      log(skipped.length?'warn':'info',summary,[...entries.filter(e=>e.origin).map(e=>e.origin+' → '+e.path),...skipped.map(s=>s.path+' · '+s.reason)].join('\n'))
+      if(duplicates.value.size)log('warn','存在同名图片，请核对清单',[...duplicates.value].join('、'))
+      inform(summary)
+    }
+  }catch(error){recalculate();inform(message(error));log('error','素材导入失败',message(error))}
+  finally{importing.value=false}
+}
+export function choose(kind:Pick){return receive(()=>window.pixelHost.importDialog(kind))}
+export function picked(e:Event){
+  const el=e.target as HTMLInputElement
+  const files=Array.from(el.files??[])
+  el.value=''
+  if(files.length)return receive(()=>window.pixelHost.importFiles(files))
+}
+export function receiveTransfer(data:DataTransfer,paste=false){
+  const files=Array.from(data.files).filter(f=>window.pixelHost.filePath(f))
+  return receive(()=>paste?window.pixelHost.pasteFiles(files):window.pixelHost.importFiles(files))
+}

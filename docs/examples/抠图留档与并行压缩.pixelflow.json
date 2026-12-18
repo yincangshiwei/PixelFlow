@@ -1,0 +1,160 @@
+{
+  "version": 2,
+  "name": "抠图留档与并行压缩",
+  "nodes": [
+    {
+      "id": "065f9e65-2852-4b1c-a7bb-6056ba750380",
+      "kind": "path",
+      "x": 0,
+      "y": 90,
+      "params": {
+        "path": "D:\\拍摄素材\\相机系列"
+      },
+      "preset": "",
+      "output": {
+        "enabled": false,
+        "path": "",
+        "name": "目录路径"
+      }
+    },
+    {
+      "id": "009152b7-ef80-4de3-a8f3-d7b4f8f30c5e",
+      "kind": "transparent_image",
+      "x": 260,
+      "y": 0,
+      "params": {
+        "enable_matting": true,
+        "matting_model": "ben2",
+        "matting_refine": false,
+        "enable_trim": true,
+        "alpha_threshold": 0,
+        "enable_layout": false,
+        "canvas_w": 3000,
+        "canvas_h": 3000,
+        "canvas_color": "#FFFFFF",
+        "subject_position": "center",
+        "subject_percent": 80,
+        "reserve_left_percent": 0,
+        "reserve_right_percent": 0,
+        "reserve_top_percent": 0,
+        "reserve_bottom_percent": 0,
+        "detail_restore": "normal",
+        "output_format": "png"
+      },
+      "preset": "",
+      "output": {
+        "enabled": true,
+        "path": "",
+        "name": "抠图",
+        "options": {
+          "mode": "desktop",
+          "sub": true,
+          "keep": true,
+          "replace": false,
+          "matting": false,
+          "routing": "auto"
+        }
+      }
+    },
+    {
+      "id": "95058f63-1dfe-4480-9de5-229ffe5c1a69",
+      "kind": "img2doc",
+      "x": 520,
+      "y": 0,
+      "params": {
+        "format": "PDF",
+        "width_cm": 21,
+        "height_cm": 29.7,
+        "count_per_page": 4,
+        "max_cols": 2,
+        "keep_ratio": true,
+        "row_align": "left",
+        "sort_mode": "default",
+        "group_by_folder": false,
+        "compress_enabled": false,
+        "excel_path": "",
+        "col_name": "A",
+        "col_val": "B",
+        "start_row": 2,
+        "compress_target_kb": 500,
+        "compress_format": "JPEG",
+        "uniform_ratio_enabled": false,
+        "uniform_ratio_mode": "auto",
+        "uniform_ratio_w": 16,
+        "uniform_ratio_h": 9,
+        "uniform_fill_mode": "auto",
+        "uniform_fill_color": "#FFFFFF",
+        "overlay_layers": []
+      },
+      "preset": "",
+      "output": {
+        "enabled": true,
+        "path": "",
+        "name": "相机系列",
+        "options": {
+          "mode": "desktop",
+          "sub": true,
+          "keep": true,
+          "replace": false,
+          "matting": false,
+          "routing": "auto"
+        }
+      }
+    },
+    {
+      "id": "25b7d9dc-4267-4306-9034-563e46ed79a7",
+      "kind": "basic_process",
+      "x": 260,
+      "y": 190,
+      "params": {
+        "enable_format": true,
+        "output_format": "jpg",
+        "enable_compress": true,
+        "compress_mode": "quality",
+        "quality": 85,
+        "target_size_kb": 500,
+        "enable_dpi": false,
+        "dpi": 300,
+        "enable_rename": false,
+        "prefix_mode": "custom",
+        "prefix": "",
+        "start_index": 1,
+        "digits": 3
+      },
+      "preset": "",
+      "output": {
+        "enabled": true,
+        "path": "",
+        "name": "预览",
+        "options": {
+          "mode": "desktop",
+          "sub": true,
+          "keep": true,
+          "replace": false,
+          "matting": false,
+          "routing": "auto"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "065f9e65-2852-4b1c-a7bb-6056ba750380",
+      "port": "result",
+      "to": "009152b7-ef80-4de3-a8f3-d7b4f8f30c5e",
+      "input": "images"
+    },
+    {
+      "from": "009152b7-ef80-4de3-a8f3-d7b4f8f30c5e",
+      "port": "saved",
+      "to": "95058f63-1dfe-4480-9de5-229ffe5c1a69",
+      "input": "images"
+    },
+    {
+      "from": "065f9e65-2852-4b1c-a7bb-6056ba750380",
+      "port": "result",
+      "to": "25b7d9dc-4267-4306-9034-563e46ed79a7",
+      "input": "images"
+    }
+  ]
+}

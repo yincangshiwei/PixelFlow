@@ -36,6 +36,39 @@ class MattingModelInfo:
 # ── 已注册模型 ──
 # 说明：依赖装在 runtime/envs/<id>/.venv，不进入主程序/打包体积
 MATTING_MODELS: dict[str, MattingModelInfo] = {
+    "ben3": MattingModelInfo(
+        id="ben3",
+        name="BEN3",
+        description="Background Erase Network v3，使用 DINOv3 对多个候选遮罩评分并选出前景。",
+        source="modelscope",
+        repo_id="PramaLLC/BEN3",
+        page_url="https://www.modelscope.cn/models/PramaLLC/BEN3",
+        weight_files=("ben3.safetensors",),
+        approx_size_mb=464,
+        recommend_vram_gb=4.0,
+        notes="公开版不含商业融合网络。CUDA 使用半精度，CPU 使用单精度。",
+        env_packages=(
+            "torch", "torchvision", "numpy", "Pillow", "opencv-python",
+            "transformers>=4.56,<5", "huggingface_hub", "safetensors",
+            "git+https://github.com/PramaLLC/BEN3.git@4187bdda0c63b1d294a1d695f226b1ef683c4c8f",
+        ),
+        env_check_packages=(
+            "torch", "torchvision", "numpy", "pillow", "cv2",
+            "transformers", "huggingface_hub", "safetensors", "ben3",
+        ),
+        worker_script="ben3_worker.py",
+        extra={
+            "alt_weight_files": ("ben3.pth",),
+            "package": "ben3",
+            "class_name": "BEN3",
+            "supports_refine": False,
+            "infer_size": 1024,
+            "modelscope_revision": "1f64c58b9b4d8ef834e2efd4dadf2653f9f9d7f5",
+            "huggingface_revision": "65375e59851e9ce58ca5033bfa44f4ff75aa00d5",
+            "size_bytes": 464466072,
+            "sha256": "07f3d2081eed076edc66ee9fd70531f507f6b9ee6d56e9ebc0627889b6d5dc9e",
+        },
+    ),
     "ben2": MattingModelInfo(
         id="ben2",
         name="BEN2",
@@ -73,7 +106,7 @@ MATTING_MODELS: dict[str, MattingModelInfo] = {
             "safetensors",
             "modelscope",
             # 使用 fork 仓库，避免上游删库导致安装失败
-            "git+https://github.com/yincangshiwei/BEN2.git",
+            "git+https://github.com/yincangshiwei/BEN2.git@2c99a5da477b5523585bfa5c893888a6e818a8f6",
         ),
         env_check_packages=(
             "torch",
@@ -165,6 +198,9 @@ MATTING_MODELS: dict[str, MattingModelInfo] = {
         },
     ),
 }
+
+
+DEFAULT_MATTING_MODEL = "ben3"
 
 
 def list_models() -> list[MattingModelInfo]:

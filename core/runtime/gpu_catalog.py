@@ -9,7 +9,7 @@
 说明：
 - PyTorch wheel 自带 CUDA 运行时，一般无需本机安装 CUDA Toolkit
 - 关键的是「驱动支持的最高 CUDA」与「wheel 内含的 GPU 架构 (sm_xx)」
-- RTX 50 系 (Blackwell, sm_120) 必须用 cu129+，否则 no kernel image
+- RTX 50 系 (Blackwell, sm_120) 从 PyTorch 2.7 的 cu128 构建开始支持
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ TORCH_CUDA_TAGS: tuple[str, ...] = (
     "cu132",
     "cu130",
     "cu129",
+    "cu128",
     "cu126",
     "cu124",
     "cu121",
@@ -36,26 +37,16 @@ TAG_MIN_DRIVER_CUDA: dict[str, tuple[int, int]] = {
     "cu132": (13, 2),
     "cu130": (13, 0),
     "cu129": (12, 9),
+    "cu128": (12, 8),
     "cu126": (12, 6),
     "cu124": (12, 4),
     "cu121": (12, 1),
     "cu118": (11, 8),
 }
 
-# Windows 参考最低驱动版本（展示用，非硬校验）
-TAG_MIN_DRIVER_WIN: dict[str, str] = {
-    "cu132": "570+",
-    "cu130": "570+",
-    "cu129": "560+",
-    "cu126": "560+",
-    "cu124": "550+",
-    "cu121": "530+",
-    "cu118": "520+",
-}
-
 DEFAULT_CUDA_TAG = "cu126"
 # Blackwell 及更新架构的最低标签
-BLACKWELL_MIN_TAG = "cu129"
+BLACKWELL_MIN_TAG = "cu128"
 
 
 @dataclass(frozen=True)
@@ -83,28 +74,37 @@ GPU_SERIES: tuple[GpuSeriesProfile, ...] = (
     GpuSeriesProfile(
         id="blackwell",
         name="RTX 50 系 (Blackwell)",
-        cc_min=(12, 0),
+        cc_min=(10, 0),
         cc_max=None,
         name_keywords=(
             "rtx 50", "rtx50", "geforce rtx 50",
             "5060", "5070", "5080", "5090",
             "blackwell",
         ),
-        preferred_tags=("cu132", "cu130", "cu129"),
+        preferred_tags=("cu132", "cu130", "cu129", "cu128"),
         min_tag=BLACKWELL_MIN_TAG,
         arch="Blackwell",
-        sm_examples=("sm_120",),
+        sm_examples=("sm_100", "sm_120"),
         notes=(
-            "必须使用 cu129 及以上构建，否则会出现 "
-            "「CUDA error: no kernel image is available」。"
+            "Blackwell 使用 PyTorch 2.7 或更新版本的 cu128 及以上构建。"
             "cu126/cu124 不含 sm_120 内核。"
         ),
+    ),
+    GpuSeriesProfile(
+        id="hopper",
+        name="Hopper",
+        cc_min=(9, 0),
+        cc_max=(10, 0),
+        name_keywords=("h100", "h200", "hopper"),
+        preferred_tags=("cu126", "cu124", "cu121", "cu118"),
+        arch="Hopper",
+        sm_examples=("sm_90",),
     ),
     GpuSeriesProfile(
         id="ada",
         name="RTX 40 系 (Ada Lovelace)",
         cc_min=(8, 9),
-        cc_max=(12, 0),
+        cc_max=(9, 0),
         name_keywords=(
             "rtx 40", "rtx40", "geforce rtx 40",
             "4060", "4070", "4080", "4090",
@@ -250,8 +250,7 @@ def driver_supports_tag(
     if not need:
         return True
     if driver_major <= 0:
-        # 未知驱动版本时不阻断，交给安装与运行时校验
-        return True
+        return False
     return (driver_major, driver_minor) >= need
 
 
@@ -320,18 +319,14 @@ def filter_tags_for_series(
     """
     if series is None:
         # 未知系列：按驱动给通用列表
-        base = list(TORCH_CUDA_TAGS)
+        base = [DEFAULT_CUDA_TAG, "cu124", "cu121", "cu118"]
         min_rank = tag_rank("cu118")
     else:
-        # 系列优选在前，再补全不低于 min_tag 的其它标签
-        base = []
-        for t in series.preferred_tags:
-            if t not in base:
-                base.append(t)
+        # 只考虑本系列已列出的构建。新索引可能已移除旧显卡的内核。
+        base = list(series.preferred_tags)
         min_rank = tag_rank(series.min_tag)
-        for t in TORCH_CUDA_TAGS:
-            if tag_rank(t) >= min_rank and t not in base:
-                base.append(t)
+        if series.min_tag not in base:
+            base.append(series.min_tag)
 
     usable: list[str] = []
     blocked: list[str] = []
@@ -344,14 +339,7 @@ def filter_tags_for_series(
             blocked.append(t)
 
     if not usable:
-        # 驱动过旧：仍给出系列 min 作为「目标标签」，由上层提示升级驱动后再装
-        fallback = series.min_tag if series else DEFAULT_CUDA_TAG
-        # blocked 去重且不把 fallback 重复算进「更优被挡」的误导文案
-        blocked_unique = []
-        for t in blocked:
-            if t not in blocked_unique:
-                blocked_unique.append(t)
-        return [fallback], blocked_unique, fallback
+        return [], blocked, ""
 
     primary = usable[0]
     return usable, blocked, primary
@@ -409,9 +397,9 @@ def match_gpu(
 
     r.driver_ok_for_primary = driver_supports_tag(
         driver_cuda_major, driver_cuda_minor, primary
-    ) if primary else True
+    ) if primary else False
 
-    min_tag = series.min_tag if series else DEFAULT_CUDA_TAG
+    min_tag = series.min_tag if series else "cu118"
     r.driver_ok_for_series = driver_supports_tag(
         driver_cuda_major, driver_cuda_minor, min_tag
     )
@@ -423,37 +411,18 @@ def match_gpu(
         parts.append(r.sm_tag)
     if r.driver_cuda:
         parts.append(f"驱动 CUDA≤{r.driver_cuda}")
-    parts.append(f"优选 {primary}")
-    if len(candidates) > 1:
-        parts.append("备选 " + " → ".join(candidates[1:4]))
+    if primary:
+        parts.append(f"推荐 {primary}")
     r.summary = " · ".join(parts)
 
     # 驱动提示
-    if blocked and not r.driver_ok_for_series:
+    if driver_cuda_major <= 0:
+        r.driver_hint = "无法读取驱动支持的 CUDA 版本，请运行 nvidia-smi 检查驱动。"
+    elif blocked and not r.driver_ok_for_series:
         need = TAG_MIN_DRIVER_CUDA.get(min_tag, (12, 0))
-        win_drv = TAG_MIN_DRIVER_WIN.get(min_tag, "")
         r.driver_hint = (
-            f"当前驱动 CUDA 最高约 {r.driver_cuda or '未知'}，"
-            f"低于本系列最低要求 {min_tag}（需驱动 CUDA≥{need[0]}.{need[1]}"
-            + (f"，Windows 驱动建议 {win_drv}" if win_drv else "")
-            + "）。请先升级 NVIDIA 驱动，再点「创建/修复环境」。"
-        )
-        r.driver_ok_for_primary = False
-        r.driver_ok_for_series = False
-    elif blocked:
-        best_blocked = blocked[0]
-        need = TAG_MIN_DRIVER_CUDA.get(best_blocked, (0, 0))
-        win_drv = TAG_MIN_DRIVER_WIN.get(best_blocked, "")
-        r.driver_hint = (
-            f"驱动暂不支持更优标签 {best_blocked}"
-            f"（需 CUDA≥{need[0]}.{need[1]}"
-            + (f" / 驱动 {win_drv}" if win_drv else "")
-            + f"）。将使用 {primary}；升级驱动后可重装以获得更新构建。"
-        )
-    elif series and series.id == "blackwell":
-        r.driver_hint = (
-            "RTX 50 系需 cu129+。若推理报 no kernel image，"
-            "请确认已装 cu129/cu130/cu132，并升级到最新 Game Ready / Studio 驱动。"
+            f"驱动报告 CUDA {driver_cuda_major}.{driver_cuda_minor}，"
+            f"低于自动安装门槛 {need[0]}.{need[1]}。请先升级 NVIDIA 驱动。"
         )
 
     return r
@@ -483,11 +452,7 @@ def catalog_markdown() -> str:
     )
     for tag in TORCH_CUDA_TAGS:
         need = TAG_MIN_DRIVER_CUDA.get(tag, (0, 0))
-        win = TAG_MIN_DRIVER_WIN.get(tag, "")
-        lines.append(
-            f"- `{tag}`: 驱动 CUDA ≥ {need[0]}.{need[1]}"
-            + (f"，Windows 驱动建议 {win}" if win else "")
-        )
+        lines.append(f"- `{tag}`: 自动安装要求驱动报告 CUDA ≥ {need[0]}.{need[1]}")
     lines.extend(
         [
             "",

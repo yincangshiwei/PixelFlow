@@ -1,15 +1,9 @@
-"""BasicService —— 基础处理功能 Service（无 QWidget / Route 依赖）。
-
-数据流：
-  Route.collect_raw_state() → validate_and_normalize → 普通 options
-  Preset JSON → normalize_preset → Route.apply_state()
-"""
+"""BasicService —— 基础处理功能 Service。"""
 from __future__ import annotations
 
 from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 from core.processors.basic_processor import default_basic_options
 from .validation import ValidationResult
 
@@ -23,7 +17,7 @@ _COMPRESS_FORMATS = frozenset({"jpg", "webp"})
 _VALID_COMPRESS_MODES = frozenset({"quality", "size"})
 _VALID_PREFIX_MODES = frozenset({"custom", "keep"})
 
-# 再导出，供 Route / 测试使用
+# 供调用方与测试使用
 __all__ = [
     "FEATURE_ID",
     "FEATURE_NAME",
@@ -189,18 +183,13 @@ class BasicService:
             "digits": digits,
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
-        """构建批处理运行参数（补跨层字段；P3 将完整接入 OutputPolicy）。"""
+    def build_run_options(self, options: dict) -> dict[str, Any]:
+        """构建批处理运行参数。"""
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())
         opts["_output_format"] = output_format_from_options(opts)
         # keep_matting 等与 Basic 无关，显式关闭避免脏数据
         opts.setdefault("keep_matting", False)
-        if output_policy is not None:
-            # 预留：跨层输出语义由编排层消费，此处不写入魔法键以外的内容
-            pass
         return opts
 
     def load_selected(self, path: str | None) -> dict | None:

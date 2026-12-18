@@ -1,11 +1,5 @@
-"""services.common.importing —— 导入纯逻辑层。
-
-分层约定（见 TECHNICAL.md §1 分层与依赖规则）：
-- 纯解析 / 抽取 / 去重 / 临时存储 / 导入计划：本子包（无 Qt 依赖）
-- Qt Clipboard / QImage / QUrl 适配：ui/adapters/clipboard_adapter.py
-  （唯一允许触碰 QClipboard / QMimeData / QImage 的模块）
-"""
-from .clipboard import ClipboardPayload, _read_windows_html_clipboard, parse_text_paths
+"""文件、剪贴板内容和文档素材的导入规则。"""
+from .clipboard import ClipboardPayload, parse_text_paths
 from .constants import (
     DOC_EXTS,
     EXTRACT_EXTS,
@@ -17,8 +11,6 @@ from .constants import (
     _IMAGE_PATH_EXTS,
     _IMG_MAGIC,
     _MIN_EXTRACTED_IMAGE_BYTES,
-    image_dialog_filter,
-    image_only_dialog_filter,
 )
 from .container import _extract_images_from_container, run_extract_jobs
 from .docx_extractor import _extract_images_from_docx
@@ -70,7 +62,6 @@ __all__ = [
     # constants
     "IMAGE_EXTS", "RAW_EXTS", "DOC_EXTS", "HTML_EXTS", "EXTRACT_EXTS", "VALID_EXTS",
     "IMPORT_EXTS", "_IMAGE_PATH_EXTS", "_MIN_EXTRACTED_IMAGE_BYTES", "_IMG_MAGIC",
-    "image_dialog_filter", "image_only_dialog_filter",
     # scanner
     "_normalize_local_path", "_scan_folder_images", "_scan_folder_extract_files",
     "_collect_import_groups", "_collect_extract_files",
@@ -89,7 +80,7 @@ __all__ = [
     "_extract_images_from_docx", "_extract_images_from_pdf",
     "_extract_images_from_container", "run_extract_jobs",
     # clipboard
-    "ClipboardPayload", "parse_text_paths", "_read_windows_html_clipboard",
+    "ClipboardPayload", "parse_text_paths",
     # import service
     "FileImportService", "ImportPlan", "ClipboardAction",
     "ACTION_IMPORT_PATHS", "ACTION_SAVE_IMAGE", "ACTION_EXTRACT_HTML",

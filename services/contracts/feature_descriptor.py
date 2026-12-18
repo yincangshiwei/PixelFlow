@@ -1,8 +1,4 @@
-"""FeatureDescriptor —— 功能统一描述符。
-
-壳、处理 Tab、预设与编排均读取同一描述符，不维护多份功能顺序。
-描述符本身只承载元数据与工厂，不 import 任何 QWidget。
-"""
+"""引擎的功能描述，包括稳定 ID、输入类型、处理器和预设版本。"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -11,17 +7,11 @@ from typing import Callable, Optional
 
 
 class InputKind(Enum):
-    """功能输入/执行形态，决定 Worker 分派与续跑能力。"""
+    """功能输入类型及续跑能力。"""
 
     IMAGE = "image"
-    # 逐张 process(img, options)（ProcessWorker）
-
     FILE = "file"
-    # 逐文件 process_file(path, out_dir, options, index)（FileProcessWorker）
-
     BATCH_MERGED = "batch_merged"
-    # process_batch(file_list, options, output_dir) 合并执行；
-    # 与现状一致：is_batch_processor 功能不支持按文件续跑/重试
 
 
 @dataclass(frozen=True)
@@ -36,8 +26,7 @@ class FeatureDescriptor:
 
     # 工厂：均为可空 callable，按需注入；描述符不持有实例
     processor_factory: Optional[Callable[[], object]] = None
-    route_factory: Optional[Callable] = None      # P2 起：FeatureRoute 工厂
-    service_factory: Optional[Callable] = None    # P2 起：FeatureService 工厂
+    service_factory: Optional[Callable] = None
 
     # 能力声明
     supports_resume: bool = True            # 逐文件处理器才可为 True
@@ -58,8 +47,7 @@ class FeatureDescriptor:
             )
 
     def create_processor(self):
-        """通过工厂创建处理器实例（image/file 功能分别返回
-        BaseProcessor / BaseFileProcessor 子类实例）。"""
+        """通过工厂创建处理器实例。"""
         if self.processor_factory is None:
             raise RuntimeError(f"功能 {self.id} 未注册 processor_factory")
         return self.processor_factory()

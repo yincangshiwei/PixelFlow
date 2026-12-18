@@ -1,0 +1,31 @@
+{
+  "name": "pixelflow-desktop",
+  "version": "2.0.0-rc.1",
+  "private": true,
+  "license": "SEE LICENSE IN ../LICENSE",
+  "description": "PixelFlow 图像处理工作台",
+  "main": "dist/main.mjs",
+  "type": "module",
+  "scripts": {
+    "typecheck": "vue-tsc --noEmit",
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "prestart": "node scripts/init-editions.mjs",
+    "start": "electron .",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "test:ui": "node test/desktop.cjs",
+    "test:templates": "node test/templates.cjs"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.92.0",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.3",
+    "electron": "45.7.0",
+    "playwright-core": "1.62.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1",
+    "vue-tsc": "^3.2.5",
+    "esbuild": "0.28.2"
+  }
+}

@@ -46,7 +46,7 @@ RAW_FORMAT_NAMES: frozenset[str] = frozenset(
 # RAW 源在未指定输出格式时的默认可写格式
 DEFAULT_RAW_OUTPUT_FORMAT = "png"
 
-# Pillow 可写、且本项目 worker 主路径认识的短名
+# 输出格式规划支持的 Pillow 可写格式短名
 _WRITABLE_FORMATS: frozenset[str] = frozenset({
     "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif",
 })

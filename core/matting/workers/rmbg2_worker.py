@@ -36,6 +36,11 @@ import sys
 import traceback
 from pathlib import Path
 
+if __package__:
+    from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
+else:  # 使用模型独立环境直接运行本脚本
+    from pixelflow_checkpoint import load_checkpoint, require_checkpoint
+
 # 与官方 README / BEN2 业务侧预缩放一致
 _INFER_SIZE = (1024, 1024)
 _IMAGENET_MEAN = [0.485, 0.456, 0.406]
@@ -53,14 +58,24 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
 
     candidates: list[Path] = []
     wdir = Path(weights_dir) if weights_dir else None
-    wfile = Path(weights_file) if weights_file else None
-
-    if wdir and wdir.is_dir():
-        candidates.append(wdir)
-    if wfile and wfile.is_file():
-        candidates.append(wfile.parent)
-
+    wfile = require_checkpoint(weights_file) if weights_file else None
     model = None
+    options = {}
+    if wfile is not None:
+        if wfile.name in ("model.safetensors", "pytorch_model.bin"):
+            # 同目录可能同时包含两种格式，不能让 transformers 自行改选。
+            candidates.append(wfile.parent)
+            options["use_safetensors"] = wfile.name == "model.safetensors"
+        else:
+            from transformers import AutoConfig
+            config = AutoConfig.from_pretrained(
+                str(wfile.parent), trust_remote_code=True, local_files_only=True
+            )
+            model = load_checkpoint(
+                AutoModelForImageSegmentation.from_config(config, trust_remote_code=True), wfile
+            )
+    elif wdir and wdir.is_dir():
+        candidates.append(wdir)
     last_err: Exception | None = None
     for path in candidates:
         # 目录内需有 config + 权重，供 trust_remote_code 本地加载
@@ -72,6 +87,7 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
                 str(path),
                 trust_remote_code=True,
                 local_files_only=True,
+                **options,
             )
             break
         except Exception as e:
@@ -82,6 +98,7 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
                 model = AutoModelForImageSegmentation.from_pretrained(
                     str(path),
                     trust_remote_code=True,
+                    **options,
                 )
                 break
             except Exception as e2:

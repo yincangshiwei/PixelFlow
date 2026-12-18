@@ -1,6 +1,7 @@
 """RAW 加载与可写格式收敛测试。"""
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ from core.image_io import (
     is_raw_path,
     load_image,
 )
-from services.common.importing import IMAGE_EXTS, image_dialog_filter, image_only_dialog_filter
+from services.common.importing import IMAGE_EXTS, EXTRACT_EXTS
 
 
 class TestRawExts(unittest.TestCase):
@@ -32,14 +33,12 @@ class TestRawExts(unittest.TestCase):
         self.assertFalse(is_raw_path("a.jpg"))
         self.assertIn(".png", IMAGE_EXTS)
 
-    def test_dialog_filter_includes_raw(self):
-        f = image_dialog_filter()
-        self.assertIn("*.cr2", f)
-        self.assertIn("*.dng", f)
-        self.assertIn("*.docx", f)
-        f2 = image_only_dialog_filter()
-        self.assertIn("*.arw", f2)
-        self.assertNotIn("*.docx", f2)
+    def test_desktop_import_formats_match_the_engine(self):
+        source = Path(__file__).resolve().parents[1] / "desktop/renderer/domain/importFormats.json"
+        formats = json.loads(source.read_text(encoding="utf-8"))
+        self.assertEqual({"." + ext for ext in formats["raw"]}, set(RAW_EXTS))
+        self.assertEqual({"." + ext for ext in formats["standard"] + formats["raw"]}, IMAGE_EXTS)
+        self.assertEqual({"." + ext for ext in formats["containers"]}, EXTRACT_EXTS)
 
 
 class TestCoerceWritableFormat(unittest.TestCase):

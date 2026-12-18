@@ -1,0 +1,96 @@
+import type {Component} from 'vue'
+import {
+  ScanLine,SlidersHorizontal,ScanSearch,LayoutTemplate,Layers,Tags,Workflow,
+  FileType,FileDown,Printer,Scissors,Scan,Hash,Crop,Scaling,RotateCw,FileImage,
+  Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
+  MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
+  AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn
+} from '@lucide/vue'
+import {catalog,type Feature} from '../domain/catalog.ts'
+
+export const groups=['基础处理','文件管理','图片制作','智能工具','文档工具','工作流'] as const
+type Category=typeof groups[number]
+export type Tool={
+  id:string, name:string, description:string, group:Category, icon:Component, keywords?:string,
+  task?:string, feature?:Feature, target?:string, layout?:'files'|'inspect'|'compose'|'image'|'flow', examples?:string[]
+}
+
+function page(id:Feature,group:Category,icon:Component,description:string,keywords:string):Tool{
+  return {id,name:catalog[id].name,feature:id,group,icon,description,keywords}
+}
+function shortcut(id:string,name:string,icon:Component,description:string,keywords:string,feature:Feature='basic_process'):Tool{
+  return {id,name,icon,description,keywords,feature,target:name,group:feature==='basic_process'?'基础处理':'图片制作'}
+}
+const available:Tool[]=[
+  page('basic_process','基础处理',SlidersHorizontal,'转换、压缩、DPI 和编号','格式 大小 改名'),
+  shortcut('format','格式转换',FileType,'转为 JPG、PNG、WebP 或 BMP','转格式 JPEG'),
+  shortcut('compress','图片压缩',FileDown,'按质量或目标大小压缩','KB MB 体积 压缩率'),
+  shortcut('dpi','修改 DPI',Printer,'设置打印分辨率','打印 像素密度'),
+  {...shortcut('sequence','批量重命名',Hash,'基础处理中的前缀与编号','序号 补零 改名'),name:'批量编号'},
+  page('metadata_edit','文件管理',Tags,'读取、填写或清空图片信息','EXIF 作者 版权 标题'),
+  page('transparent_image','图片制作',ScanLine,'去背景、裁边与画布布局','抠图 透明 PNG 主体'),
+  page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel'),
+  shortcut('matting','AI 抠图',Scissors,'分离主体与背景','去背 去背景 BEN3 BEN2 RMBG','transparent_image'),
+  shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
+  page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率'),
+  page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT'),
+  {id:'extract',name:'文档抽图',group:'文档工具',icon:FileSearch,description:'导入 PDF、DOCX 或 HTML 内嵌图',keywords:'提取图片'},
+  {id:'workflow',name:'工作流',group:'工作流',icon:Workflow,description:'串联处理步骤与并行输出',keywords:'节点 自动化'}
+]
+
+// Planned entries deliberately have no Feature or graph kind. A preview can never become a runnable job.
+type Entry=[task:string,id:string,name:string,icon:Component,layout:NonNullable<Tool['layout']>,description:string,examples:string[],keywords?:string]
+function planned(group:Category,rows:Entry[]):Tool[]{
+  return rows.map(([task,id,name,icon,layout,description,examples,keywords])=>({group,task,id,name,icon,layout,description,examples,keywords}))
+}
+export const plannedTools:Tool[]=[
+  ...planned('基础处理',[
+    ['A03','crop','图片裁剪',Crop,'image','固定尺寸、按比例或去黑白边',['裁剪比例','九宫格定位','自动去边'],'剪裁 截取'],
+    ['A03','resize','尺寸调整',Scaling,'image','等比缩放并输出多套规格',['限制长短边','自定义宽高','多规格输出'],'分辨率 改大小 像素'],
+    ['A05','rotate','旋转翻转',RotateCw,'image','纠正方向、旋转与镜像',['自动纠正方向','旋转角度','水平或垂直翻转'],'EXIF'],
+    ['A06','compressPlus','精准压缩',FileImage,'image','同时检查尺寸和文件大小',['体积范围','允许缩小尺寸','超限检查'],'KB 报名照 达标'],
+    ['A08','phone','手机照片转换',Smartphone,'image','扩展 HEIC、HEIF 等格式支持',['检查真实格式','校正拍摄方向','转换为常用格式'],'iPhone AVIF 兼容性'],
+    ['E02','enhance','图片调色',Sun,'image','调整明暗、色彩与锐度',['亮度与对比度','饱和度与灰度','锐化与反色'],'滤镜 黑白']
+  ]),
+  ...planned('文件管理',[
+    ['A01','rename','高级批量重命名',TextCursorInput,'files','按规则或 Excel 生成新文件名',['查找替换','分组编号','Excel 映射'],'改名 文件名 正则 撤销 货号 SKU 重命名'],
+    ['A02','dedupe','图片查重',CopyCheck,'inspect','查找重复图片和相似照片',['相同文件','相似度阈值','择优保留'],'去重 重图 连拍'],
+    ['A07','archive','分类归档',Folders,'files','按日期、大小或格式整理图片',['拍摄日期','分辨率与横竖版','目标目录'],'自动分类 文件夹 整理'],
+    ['B04','check','图片质检',ClipboardCheck,'inspect','排查损坏、空白和规格异常',['损坏与空白','尺寸与体积','透明通道'],'检查 模糊度'],
+    ['B07','info','图片信息导出',FileSpreadsheet,'files','整理文件属性并导出 Excel',['文件名与路径','宽高与大小','拍摄信息'],'表格 xlsx'],
+    ['E01','privacy','隐私清理',MapPinOff,'files','选择性移除拍摄信息',['GPS 位置','拍摄时间','设备型号'],'元数据 EXIF 定位']
+  ]),
+  ...planned('图片制作',[
+    ['A04','stitch','图片拼接',GalleryHorizontalEnd,'compose','拼长图、宫格或重叠截图',['横竖拼接','宫格布局','识别截图重叠'],'拼图 合并 聊天记录'],
+    ['A04','split','图片切割',Grid2x2,'compose','等分、九宫格或长图分页',['按行列等分','固定尺寸切图','按空白分页'],'分割 切片'],
+    ['B02','idphoto','证件照制作',IdCard,'compose','按报名或打印规格排版',['证件规格','纯色画布','冲印排版'],'一寸 二寸 报名照'],
+    ['B05','gif','GIF 动图',Film,'compose','拆分帧、合成与调整速度',['拆帧与合成','播放速度','压缩与倒放'],'动图处理'],
+    ['B06','qr','二维码工具',QrCode,'compose','从表格生成或识别二维码',['批量生成','批量识别','表格导出'],'QR Excel 扫码'],
+    ['B08','sprites','透明素材拆分',Shapes,'compose','分离同一张图中的多个元素',['识别独立区域','合并相邻元素','过滤杂点'],'PNG 自动拆图'],
+    ['E06','icon','图标制作',AppWindow,'compose','将图片导出为多尺寸图标',['图标尺寸','透明留白','ICO 输出'],'favicon 网站图标']
+  ]),
+  ...planned('智能工具',[
+    ['C01','ocr','OCR 文字识别',ScanText,'inspect','从图片提取文字和表格',['本地文字识别','逐图校对','导出文本或表格'],'截图 TXT Excel 提取文字'],
+    ['C02','redact','隐私打码',ScanFace,'inspect','标记人脸、车牌和敏感文字',['选择识别类型','人工复核','遮挡方式'],'马赛克 手机号 脱敏'],
+    ['C03','smartcrop','智能裁剪',Focus,'image','围绕人脸或主体自动取景',['人脸定位','主体定位','安全留白'],'居中'],
+    ['C04','culling','照片质量筛选',BadgeCheck,'inspect','筛查失焦、闭眼和曝光异常',['清晰度','闭眼与曝光','连拍择优'],'选片 模糊'],
+    ['E04','classify','智能分类',FolderSearch,'files','按图片内容建议分类',['内容识别','分类复核','按类别归档'],'风景 人物 动物 截图'],
+    ['E05','faces','人脸相册',Contact,'files','按相同人物整理照片',['人脸分组','人工合并','分组归档'],'人物 整理']
+  ]),
+  ...planned('文档工具',[
+    ['B01','pdf','PDF 转图片',FileStack,'compose','将完整页面渲染为图片',['指定页码','输出分辨率','逐页编号'],'整页导出 PDF转图片'],
+    ['B03','scan','扫描件处理',ScanBarcode,'image','自动纠偏、去灰底与增强文字',['校正倾斜','净化背景','黑白增强'],'文档 透视'],
+    ['E03','edges','文档边缘识别',ScanQrCode,'image','定位纸张边缘并校正透视',['定位四角','手动校准','透视校正'],'扫描']
+  ]),
+  ...planned('工作流',[
+    ['D01','condition','条件判断',Split,'flow','根据图片属性选择处理分支',['判断条件','符合时','不符合时'],'分流'],
+    ['D02','filter','图片筛选',Filter,'flow','只传递符合条件的素材',['筛选属性','匹配规则','保留或排除']],
+    ['D02','group','图片分组',Group,'flow','按目录、名称或日期分组',['分组依据','组内排序','缺失值处理']],
+    ['D03','autoArchive','自动分类归档',FolderTree,'flow','将不同分组保存到对应目录',['分组字段','目录模板','冲突策略']],
+    ['D04','watch','文件夹监控',FolderSync,'flow','新图片到达后触发工作流',['监控目录','稳定写入检测','排除输出目录'],'监听 自动执行'],
+    ['D05','report','批量处理报告',ChartColumn,'flow','汇总成功、失败与异常项',['批次统计','异常明细','报告导出'],'日志 报表']
+  ])
+]
+export const tools=[...available,...plannedTools]
+export const pages:Record<string,Tool>=Object.fromEntries(tools.map(t=>[t.id,t]))

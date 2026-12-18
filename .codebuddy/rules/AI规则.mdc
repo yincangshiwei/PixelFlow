@@ -14,11 +14,11 @@ provider:
 
 - AI **禁止主动**执行 `pip install`、`uv pip install`、`npm install`、`conda install` 等任何依赖安装命令；安装必须由用户本人执行
 - 需要安装时，AI 只以文字形式给出安装命令与目标环境说明，不得代为执行
-- **严禁**自主启动、运行项目（如 `python app.py`、`npm run dev` 等），项目运行由用户自行负责
+- **严禁**自主启动、运行项目（如 `npm.cmd --prefix desktop start` 等），项目运行由用户自行负责
 
 ### 项目依赖（项目已声明，如 requirements.txt 中的包）
 
-- 发现缺失时，提示用户安装到**项目虚拟环境**（本项目为 `I:\dev_works\python_venv\PixelFlow`），不得代为执行
+- 发现缺失时，提示用户安装到**项目虚拟环境**（见 README 开发环境），不得代为执行
 
 ### 非项目依赖（项目未声明的辅助工具，如 lint / 检查脚本等）
 

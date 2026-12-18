@@ -1,11 +1,10 @@
-"""MetadataService —— 元数据编辑功能 Service（无 QWidget / Route 依赖）。"""
+"""MetadataService —— 元数据编辑功能 Service。"""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
-from services.contracts.output_policy import OutputPolicy
 from core.processors.metadata_processor import default_metadata_options
 from core.metadata_utils import (
     FIELD_KEYS, CONVERT_TARGETS, normalize_format_name, normalize_keywords,
@@ -161,9 +160,7 @@ class MetadataService:
             "fields": fields_out,
         })
 
-    def build_run_options(
-        self, options: dict, output_policy: OutputPolicy | None = None
-    ) -> dict[str, Any]:
+    def build_run_options(self, options: dict) -> dict[str, Any]:
         result = self.validate_and_normalize(options, strict=False)
         opts = dict(result.value or self.default_state())
         opts["_output_format"] = ""
@@ -171,7 +168,7 @@ class MetadataService:
         return opts
 
     def load_selected(self, path: str | None) -> dict | None:
-        """读取图片元数据，返回 Route.apply_load_result 可消费的数据。"""
+        """读取图片元数据，返回选中图片的字段及格式。"""
         import os
 
         if not path:

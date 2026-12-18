@@ -28,8 +28,10 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 运行下载的程序前，可用可信仓库中的[离线核验工具](tools/release/README.md#离线核验)检查 Windows 安装包或 ZIP。作者签名版启动时也会核对发行文件。进入 **关于 → 版本信息** 可查看发行标识及完整许可协议。自行构建标准版无需作者私钥。
 
-- **安装版**　运行 `*-win-x64-Setup.exe`，首次选择空间充足、可写的父目录，程序安装在其中的 `PixelFlow Desktop`。从开始菜单启动，同名升级沿用登记的安装位置。
+- **安装版**　运行 `*-win-x64-Setup.exe`，阅读并同意许可协议后即可为当前用户安装。首次安装默认使用 `%LOCALAPPDATA%\Programs\PixelFlow Desktop`，同时创建桌面和开始菜单快捷方式。首页可直接取消桌面快捷方式，展开 **自定义安装** 可更改位置和开始菜单选项。安装完成可直接启动，以后也可运行安装目录中的 `Launch.exe`。
 - **免安装版**　完整解压 `*-win-x64.zip` 到独立目录，运行其中的 `PixelFlow.exe`。保留与程序同级的资源和依赖文件。
+
+**更换安装位置**　输入完整目录时保留末尾的 `PixelFlow Desktop`，例如 `H:\Software\PixelFlow Desktop`。点击 **浏览** 时选父目录 `H:\Software`。模型和运行环境会按需保存在安装目录下，请选择可写且空间充足的位置。升级沿用原安装位置。需要补建桌面快捷方式时，在升级或重新运行同一安装包时勾选对应选项。[安装界面](docs/installer/README.md) · [升级、回退与卸载](docs/settings.md#升级与回退)
 
 首次使用可先[导入图片并导出副本](docs/README.md#第一次处理图片)。导入旧预设时，打开 **设置 → 工作区 → 旧版预设 → 备份并导入**，选择包含 `presets` 的旧版根目录。[查看迁移与撤销方法](docs/settings.md#导入旧版预设)
 
@@ -47,7 +49,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 | [engine/](engine/) · [contracts/](contracts/) | 本机服务、处理流程、消息定义与类型生成 |
 | [services/](services/) | 引擎使用的功能目录、素材集合、导入与参数规则 |
 | [core/](core/) · [native/](native/) | 图像算法、模型与放大引擎、可选原生加速 |
-| [resources/](resources/) · [config.py](config.py) | 图标、版本日志、应用名称和版本配置 |
+| [resources/](resources/) · [config.py](config.py) | 图标、安装器主图、版本日志、应用名称和版本配置 |
 | [editions.example.json](editions.example.json) | 经作者授权的定制发行配置示例。真实信息只写入本机的 `editions.local.json` |
 | [requirements.txt](requirements.txt) · [desktop/package.json](desktop/package.json) | Python 引擎和 Electron 桌面端的依赖清单 |
 | [tests/](tests/) · [desktop/test/](desktop/test/) | Python 回归、桌面交互与成包测试 |
@@ -64,7 +66,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 | DLSS 高清放大 | 当前程序要求 NVIDIA RTX 40 系或更新架构，另需适用的驱动和[独立运行时](docs/settings.md#高清放大引擎) |
 | ImageSR 高清放大 | Windows x64、独立 Python 3.12 环境和约 2.45 GB 权重。优先使用支持原生 BF16 的 NVIDIA 显卡，显存紧张时分层加载，也可仅用 CPU 和系统内存。[查看设备实测与使用说明](docs/features/upscale.md#imagesr-放大) |
 | 源码开发 | x64 Python 3.12、Node.js 22.12 或更高版本及 npm。依赖见 [Python 清单](requirements.txt)和 [desktop/package.json](desktop/package.json) |
-| 构建 Windows 安装包 | 另需 .NET Framework 4.x x64 编译器。Rust 仅在启用可选加速时需要 |
+| 构建 Windows 安装包 | 另需 .NET Framework 4.8 的 x64 编译器和 WPF 程序集。Rust 仅在启用可选加速时需要 |
 
 ## 开发环境
 
@@ -108,7 +110,7 @@ npm.cmd --prefix desktop start
 
 如需读取其他位置的配置文件，先将环境变量 `PF_EDITIONS_FILE` 设为该文件的绝对路径，再用 `--edition` 选择其中的条目。详见[多企业发行](tools/release/README.md#多企业发行)。
 
-Windows 产物位于 `dist/desktop/<产品名>-<版本>-win-x64/`，标准版的产品名为 `PixelFlow`。目录中包含安装包、免安装 ZIP、可直接运行的目录和 `SHA256SUMS.txt`。重复构建同一版本时可加 `--tag local2` 保留前一份产物。
+Windows 产物位于 `dist/desktop/<产品名>-<版本>-win-x64/`，标准版的产品名为 `PixelFlow`。目录中包含安装包、免安装 ZIP、可直接运行的目录和 `SHA256SUMS.txt`。再次执行同一命令会在构建成功后[自动覆盖同名产物](tools/release/README.md#同名构建覆盖)。想保留上一份时，可加 `--tag local2`。
 
 Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上校验摘要。带[作者签名](tools/release/README.md#作者签名与交付)的发行版还须保留配套的 `artifacts.origin` 和 `artifacts.origin.sig`，方便接收者核验。模型权重、模型环境及 DLSS 运行时由用户另行配置。参阅 [Windows 构建与验收](tools/release/README.md)和[升级与回退](docs/settings.md#升级与回退)。
 

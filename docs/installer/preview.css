@@ -1,0 +1,249 @@
+/* 演示页。窗口里的颜色、排版和图片随所选设计一起切换。 */
+:root {
+  font: 14px/1.5 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  font-variant-numeric: tabular-nums;
+  --ink: #172c30; --muted: #56696d; --soft: #edf4f3; --border: #d7e2e1;
+  --accent: #087869; --button: #087869; --on-button: #fff; --surface: #fff;
+  --warn: #ac422c; --review: #29423f; --dim: #586f6b;
+  --rail: #ffffff6b; --tab: #fff; --line: #1d463c19; --art-ink: #254e49;
+}
+:root[data-theme=b] {
+  color-scheme: dark;
+  --ink: #f4f8fa; --muted: #afc0c6; --soft: #19282fd9; --border: #33454e;
+  --accent: #67e8d1; --button: #69ecd4; --on-button: #082824; --surface: #0d191e;
+  --warn: #ffae94; --review: #e1e9ec; --dim: #a4b5bd;
+  --rail: #18272dad; --tab: #304047; --line: #c0edff1f; --art-ink: #aabbc2;
+}
+:root[data-theme=c] {
+  --ink: #122a3d; --muted: #43596b; --soft: #ffffff7a; --border: #30495e30;
+  --button: #13374a; --accent: #086d66; --review: #253e52; --dim: #56697c; --art-ink: #fff;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body,h1,h2,p,ol { margin: 0 }
+body { color: var(--review); background: radial-gradient(ellipse at 30% 23%,#e5f2ef,transparent 62%),#eaf0f2 }
+[data-theme=b] body { background: radial-gradient(ellipse at 34% 33%,#1f363b,transparent 70%),#10171e }
+[data-theme=c] body { background: linear-gradient(145deg,#e6effa,#eef1f2 65%,#f6eae5) }
+button,input { font: inherit; color: inherit }
+button,label,button span,.brand,.features span,.meter,.keep,#versions,.path-line,.edit-line,.choices,
+.review,nav,.scenarios,[role=group],.controls,.imprint,#agreement,dialog form {
+  display: flex; align-items: center;
+}
+button {
+  justify-content: center; gap: 6px; cursor: pointer; padding: 0;
+  background: none; border: none; border-radius: 7px; white-space: nowrap;
+  transition: background-color .16s, color .16s, filter .16s, box-shadow .16s;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+button:disabled { opacity: .48; cursor: default }
+button:active:not(:disabled) { scale: .985 }
+svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none }
+main {
+  width: min(888px, 100% - 48px); margin: auto; min-height: 100vh; min-height: 100svh;
+  display: flex; flex-direction: column; justify-content: center; gap: clamp(18px,4.3vh,44px); padding: 24px 0;
+}
+.review,.imprint,.meter { justify-content: space-between }
+h1 { font-size: 19px; letter-spacing: .02em; font-weight: 650 }
+.heading span { font-size: 12px; color: var(--dim) }
+nav,.scenarios [role=group]:first-child { background: var(--rail); border: 1px solid var(--line); padding: 4px; border-radius: 13px; gap: 2px }
+nav button { padding: 6px 14px 6px 7px; gap: 9px; border-radius: 9px; font-weight: 550 }
+nav img { width: 34px; height: 29px; border-radius: 6px; object-fit: cover }
+nav button:last-child img { object-position: 18% 50% }
+.scenarios { gap: 18px; justify-content: center; font-size: 13px; color: var(--dim) }
+.scenarios button { padding: 7px 14px; border-radius: 8px }
+.scenarios [role=group]:last-child { gap: 4px }
+.scenarios [role=group]:last-child::before { content: ''; height: 18px; width: 1px; background: var(--line); margin-right: 6px }
+:is(.scenarios,nav) button:enabled:hover { background: var(--rail); color: var(--review) }
+:is(.scenarios,nav) button[aria-pressed=true] {
+  color: var(--review); background: var(--tab); box-shadow: 0 1px 4px #0d243b15,0 1px 1px #1725290a;
+}
+#fault[aria-pressed=true] { background: var(--tab); color: var(--warn) }
+.stage { display: grid; min-height: 524px; place-items: center }
+#shelf { text-align: center; color: var(--dim) }
+#restore { margin: 18px auto; padding: 12px 24px; background: var(--tab); color: var(--review); box-shadow: 0 8px 28px #0001 }
+#restore svg { color: var(--accent); width: 22px; height: 22px }
+
+/* 安装器窗口 */
+#window {
+  width: 100%; min-width: 0; min-height: 524px; position: relative; isolation: isolate;
+  display: grid; grid-template-columns: 47% 53%; align-items: center;
+  overflow: hidden; border-radius: 20px; color: var(--ink); background: var(--surface);
+  box-shadow: 0 28px 70px -22px #182e3a36, 0 6px 18px -6px #182e3a16, 0 0 0 1px #1d333b09;
+}
+.art,.art::after,.art img,.scan,.imprint,.controls { position: absolute }
+.art { inset: 0 53% 0 0; overflow: hidden; z-index: -1; background: #c2ded6 }
+.art img { inset: 0; width: 100%; height: 100%; object-fit: cover; animation: reveal .5s ease-out }
+.art::after { content: ''; inset: 0; background: linear-gradient(0deg,#b5d8ce90,transparent 13%) }
+[data-theme=a] [data-step=home] .art img { animation: float 7s ease-in-out infinite; scale: 1.018 }
+.imprint { left: 25px; bottom: 20px; width: calc(47% - 50px); font-size: 12px; color: var(--art-ink) }
+.imprint i { font-style: normal; padding: 0 4px }
+.imprint button:hover,#license:hover { text-decoration: underline }
+.controls { z-index: 2; top: 10px; right: 10px; color: var(--muted) }
+.controls button { width: 36px; height: 32px }
+.controls button:hover,#browse:hover { background: var(--soft); color: var(--ink) }
+#close:hover { background: #c54137; color: white }
+.panel { grid-column: 2; min-width: 0; padding: 56px clamp(32px,5vw,61px) 43px; text-align: center }
+.brand { font: 700 44px/1.2 'Segoe UI Variable','Segoe UI',Arial,sans-serif; letter-spacing: -.045em; justify-content: center; gap: 9px }
+.brand svg { width: 50px; height: 50px; color: var(--accent) }
+.tagline { font-size: 17px; letter-spacing: .29em; text-indent: .29em; margin: 10px 0 31px; color: var(--muted) }
+.features { display: flex; align-items: center; justify-content: center; font-size: 13px; gap: clamp(12px,1.7vw,23px); margin-bottom: 53px }
+.features span { gap: 6px; white-space: nowrap }
+.features svg,.keep svg { color: var(--accent) }
+.path-line { font-size: 13px; min-height: 28px; color: var(--muted); gap: 7px }
+.path-line > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+#custom { height: 28px; color: var(--accent); margin-left: auto; gap: 3px }
+#custom svg { width: 14px; transition: transform .2s }
+#custom[aria-expanded=true] svg { transform: rotate(180deg) }
+#primary,.confirm {
+  font-size: 16px; font-weight: 600; background: var(--button); color: var(--on-button);
+  width: 100%; height: 49px; border-radius: 10px; margin: 15px 0 0; position: relative;
+}
+#primary svg { position: absolute; right: 20px; width: 20px; height: 20px; transition: transform .2s }
+#primary:enabled:hover svg { transform: translateX(3px) }
+#primary:enabled:hover,.confirm:hover { filter: brightness(1.08); box-shadow: 0 4px 14px color-mix(in srgb,var(--button) 18%,transparent) }
+#agreement { margin-top: 19px; justify-content: space-between; gap: 10px 5px; flex-wrap: wrap; font-size: 12px; color: var(--muted) }
+#agreement > div { display: flex; align-items: center }
+@media (max-width: 900px) { #agreement { justify-content: center; column-gap: 12px } }
+label { gap: 7px; cursor: pointer }
+input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--accent); cursor: pointer; margin: 0 }
+#license { color: var(--accent) }
+#secondary { color: var(--muted); margin: 15px auto 0; padding: 4px 12px; font-size: 13px }
+#secondary:enabled:hover { color: var(--accent); background: var(--soft) }
+#options { text-align: left; animation: reveal .23s ease-out }
+.edit-line { border: 1px solid var(--border); border-radius: 8px; margin: 5px 0 7px; background: var(--soft) }
+.edit-line:focus-within { border-color: var(--accent) }
+#path { flex: 1; min-width: 0; padding: 0 10px; border: 0; background: transparent; outline: none; height: 36px; font-size: 13px }
+#browse { width: 37px; height: 35px; color: var(--muted) }
+#space,#pathError,.note { font-size: 12px; color: var(--muted); line-height: 1.7 }
+#pathError { color: var(--warn) }
+.choices { margin: 16px 0 7px; flex-wrap: wrap; gap: 6px 21px; font-size: 13px }
+#window.expanded .path-line > svg,#window.expanded #installHome,.expanded #currentPath { display: none }
+.expanded .path-line::before { content: '安装位置'; color: var(--ink); font-weight: 600 }
+#window.expanded .brand,#window:not([data-step=home]) .brand,#window:not([data-mode=install]) .brand {
+  font-size: 25px; gap: 5px; margin-bottom: 25px;
+}
+#window:is(.expanded,:not([data-step=home]),:not([data-mode=install])) .brand svg { width: 29px; height: 29px }
+h2 { font-size: 24px; line-height: 1.4; font-weight: 650 }
+#versions { justify-content: center; gap: 10px; margin-top: 14px; color: var(--muted) }
+#versions b { color: var(--accent); font-weight: 600 }
+#maintenance p,#result p,dialog p { color: var(--muted); font-size: 14px; line-height: 1.8; margin: 14px 0 }
+#maintenance p.keep { justify-content: center; font-size: 13px; color: var(--ink); gap: 6px; margin-bottom: 24px }
+#window:not([data-mode=install]) .path-line { justify-content: center }
+#window[data-mode=uninstall][data-step=home] #primary { background: #b43833; color: white }
+#progressView,#result,#maintenance { animation: reveal .3s ease-out }
+.meter { margin: 25px 0 8px; color: var(--muted); font-size: 13px }
+#percent { color: var(--accent); font-size: 16px }
+progress { display: block; width: 100%; height: 7px; border: none; background: var(--soft); border-radius: 6px; overflow: hidden; accent-color: var(--accent) }
+progress::-webkit-progress-bar { background: var(--soft) }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 6px; transition: width .15s linear }
+#stages { list-style: none; text-align: left; padding: 0; color: var(--muted); margin-top: 20px }
+#stages li { display: flex; gap: 10px; align-items: center; font-size: 13px; padding: 5px 0 }
+#stages li::before { content: ''; border: 1px solid var(--border); width: 11px; height: 11px; border-radius: 50% }
+#stages .current { color: var(--ink); font-weight: 600 }
+#stages .current::before { border: 2px solid var(--accent); width: 9px; height: 9px; border-top-color: transparent; animation: spin .8s linear infinite }
+#stages .done::before { content: '✓'; border-color: transparent; color: var(--accent); font-weight: 600; line-height: 10px }
+#result { margin: 36px 0 24px }
+.badge { display: grid; place-items: center; margin: 0 auto 19px; width: 62px; height: 62px; color: var(--accent); border-radius: 50%; background: color-mix(in srgb,currentColor 11%,transparent) }
+.badge svg { width: 32px; height: 32px; stroke-width: 2 }
+[data-step=error] .badge { color: var(--warn) }
+#resultText { overflow-wrap: anywhere }
+.scan { display: none; inset: 0 0 auto; height: 24%; border-bottom: 1px solid #e8fff9e6; background: linear-gradient(transparent,#9fffe333); box-shadow: 0 6px 15px -9px white }
+[data-step=progress] .scan { display: block; animation: scan 3s ease-in-out infinite alternate }
+
+/* 光圈的画面延伸到右侧，花海使用全幅摄影和悬浮面板。 */
+[data-theme=b] #window {
+  background: radial-gradient(ellipse at 45% 55%,#0e2125,transparent 70%),#050b0f;
+  box-shadow: 0 30px 70px -10px #0006,0 0 0 1px #b5e4ef20;
+}
+[data-theme=b] .art { right: 45%; background: transparent; mask-image: linear-gradient(90deg,#000 78%,transparent) }
+[data-theme=b] .art::after { background: linear-gradient(0deg,#050b0f,transparent 18%) }
+[data-theme=b] .brand,[data-theme=b] .features { justify-content: flex-start }
+[data-theme=b] #installHome { text-align: left }
+[data-theme=b] .tagline { text-indent: 0; letter-spacing: .19em; color: var(--accent); font-size: 15px; margin-top: 13px }
+[data-theme=b] #primary { box-shadow: 0 3px 30px #46f6d21a }
+[data-theme=b] #window:is(.expanded,:not([data-step=home]),:not([data-mode=install])) .brand { justify-content: center }
+[data-theme=c] #window { grid-template-columns: 1fr 46%; padding: 40px 32px 32px }
+[data-theme=c] .art { inset: 0; background: #97bbd8 }
+[data-theme=c] .art img { object-position: 20% center }
+[data-theme=c] .art::after { background: linear-gradient(15deg,#101d26b3,transparent 25%) }
+[data-theme=c] .panel {
+  padding: 36px 30px; border-radius: 18px; border: 1px solid #ffffff96;
+  background: linear-gradient(160deg,#ffffffed,#edf5fbda); backdrop-filter: blur(23px) saturate(1.3);
+  box-shadow: 0 14px 40px #10243329; margin-top: 8px;
+}
+[data-theme=c] .features { margin-bottom: 40px; gap: 15px }
+[data-theme=c] .imprint { text-shadow: 0 1px 4px #08202ab8 }
+[data-theme=c] .controls { color: #213e5a }
+[data-theme=c] .scan { right: 50%; mask-image: linear-gradient(90deg,#000 60%,transparent) }
+
+dialog { width: min(410px,100% - 28px); padding: 26px; border: 1px solid var(--border); border-radius: 17px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 70px #0002 }
+dialog::backdrop { background: #0b182066; backdrop-filter: blur(4px) }
+dialog h2 { font-size: 20px }
+dialog form { justify-content: flex-end; gap: 12px; margin-top: 22px }
+dialog form button { width: auto; min-width: 80px; padding: 0 15px; height: 36px; font-size: 14px; margin: 0; background: var(--soft) }
+#terms { width: min(630px,100% - 28px); overflow: auto }
+#licenseText { max-height: 60vh; padding: 3px 14px 3px 3px; overflow: auto; white-space: pre-wrap; line-height: 1.8; overflow-wrap: anywhere }
+#licenseText::first-line { font-size: 19px; font-weight: 650 }
+#locations button { width: 100%; display: block; text-align: left; border: 1px solid var(--border); margin-top: 9px; padding: 12px 14px; white-space: normal; overflow-wrap: anywhere }
+#locations button:hover { border-color: var(--accent); background: var(--soft) }
+
+@keyframes reveal { from { opacity: 0; translate: 0 4px } }
+@keyframes float { 0%,100% { translate: 0 3px } 50% { translate: 0 -3px } }
+@keyframes spin { to { transform: rotate(360deg) } }
+@keyframes scan { from { top: -24% } to { top: 100% } }
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation: none !important; transition: none !important }
+  .scan { visibility: hidden }
+}
+@media (max-height:720px) {
+  main { padding: 12px 0; gap: 14px }
+}
+@media (min-width:761px) and (max-width:900px) {
+  main { width: calc(100% - 32px) }
+  .panel { padding-inline: 26px }
+  [data-theme=c] #window { padding-inline: 18px; grid-template-columns: 1fr 49% }
+  [data-theme=c] .panel { padding-inline: 18px }
+  .features,[data-theme=c] .features { font-size: 12px; gap: 12px }
+  .imprint { width: calc(47% - 34px); left: 17px }
+}
+@media (max-width:760px) {
+  main { width: min(100% - 28px,475px); gap: 20px; padding-block: 18px }
+  .review,.scenarios { flex-direction: column; gap: 12px; text-align: center }
+  h1 { font-size: 17px }
+  nav { width: 100%; font-size: 13px }
+  nav button { flex: 1; padding: 5px 3px; gap: 6px }
+  nav img { width: 28px; height: 25px }
+  .scenarios [role=group]:last-child::before { content: none }
+  .scenarios { gap: 4px }
+  .stage { min-width: 0; min-height: 470px }
+  #window,[data-theme=c] #window { display: block; min-height: 0; padding: 0; border-radius: 16px }
+  .art,[data-theme=b] .art { position: relative; width: 100%; height: 182px; mask-image: none }
+  .art img { object-position: 50% 46% }
+  [data-theme=b] .art img { object-position: 40% 50% }
+  [data-theme=b] .art::after { background: linear-gradient(0deg,#061015,transparent 20%) }
+  .controls { top: 6px; right: 6px; background: #ffffffb3; color: #162e38; border-radius: 8px }
+  .controls button { height: 29px; width: 32px }
+  .panel { padding: 24px 21px 55px }
+  .imprint,[data-theme=c] .imprint { color: var(--muted); left: 20px; width: calc(100% - 40px); bottom: 14px; font-size: 11px; text-shadow: none }
+  .brand { font-size: 32px; gap: 6px }
+  .brand svg { width: 36px; height: 36px }
+  .tagline,[data-theme=b] .tagline { font-size: 14px; margin: 6px 0 16px }
+  .features,[data-theme=c] .features { gap: 13px; font-size: 12px; margin-bottom: 23px }
+  .features span { gap: 4px }
+  .features svg { width: 15px }
+  .choices { font-size: 12px; gap: 7px 12px }
+  #primary { height: 45px; margin-top: 12px }
+  #agreement { margin-top: 13px }
+  [data-theme=c] .art { position: absolute; height: 100% }
+  [data-theme=c] .art img { object-position: 7% 50% }
+  [data-theme=c] .panel { margin: 167px 10px 41px; padding: 22px 16px }
+  [data-theme=c] .imprint { color: #fff; text-shadow: 0 1px 4px #000 }
+  [data-theme=c] .art::after { background: linear-gradient(0deg,#0009,transparent 20%) }
+  [data-theme=c] .scan { right: 0; mask-image: none }
+}
+@media (max-width:380px) {
+  nav img,.features svg { display: none }
+  .features,[data-theme=c] .features { gap: 9px }
+  .path-line { font-size: 12px }
+  .panel { padding-inline: 15px }
+}

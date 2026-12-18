@@ -22,7 +22,15 @@ static class WindowsHost {
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + Title;
     static string Root, Versions, Active, Launcher;
     static bool Testing;
+    static InstallerWindow Ui;
+    static int lastPercent;
     static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+
+    static void Report(int percent, string label, bool cancellable=true) {
+        if (Ui==null || percent==lastPercent) return;
+        Ui.Report(percent,label,cancellable);
+        lastPercent=percent;
+    }
 
     static string Hash(Stream stream) {
         using (var algo = SHA256.Create()) {
@@ -103,10 +111,14 @@ static class WindowsHost {
         return lines;
     }
 
-    static void Verify(string folder, string key) {
-        foreach (string line in Manifest(folder,key)) {
+    static void Verify(string folder, string key, int start=12) {
+        var lines = Manifest(folder,key);
+        int count=0;
+        foreach (string line in lines) {
+            Report(start+(93-start)*count/lines.Length,"正在校验程序文件");
             string file = Child(PayloadRoot(folder),line.Substring(66));
             Require(Digest(file)==line.Substring(0,64),"文件校验未通过 " + file);
+            count++;
         }
         Require(File.Exists(Entry(folder)) &&
             File.Exists(Child(folder,"resources/engine/pixelflow-engine.exe")),"缺少程序文件");
@@ -127,8 +139,11 @@ static class WindowsHost {
     }
 
     // 只移除有清单、摘要相符的程序文件。用户文件及已被修改的内容留在原处。
-    static void RemoveSlot(string folder, string key, bool staged) {
-        foreach (string line in Manifest(folder,key)) {
+    static void RemoveSlot(string folder, string key, bool staged, int index, int total) {
+        var lines = Manifest(folder,key);
+        int count=0;
+        foreach (string line in lines) {
+            Report(12+(81*index+81*count++/lines.Length)/total,"正在移除程序文件",false);
             var path = Child(PayloadRoot(folder),line.Substring(66));
             if (File.Exists(path) && (staged || Digest(path)==line.Substring(0,64))) File.Delete(path);
             TrimEmpty(Path.GetDirectoryName(path),PayloadRoot(folder));
@@ -137,21 +152,19 @@ static class WindowsHost {
         TrimEmpty(folder,Versions);
     }
 
-    static bool Confirm(string message) {
-        return Testing || MessageBox.Show(message,Title,MessageBoxButtons.OKCancel,
-            MessageBoxIcon.Information,MessageBoxDefaultButton.Button2)==DialogResult.OK;
-    }
-
     static WindowsIntegration Integration() {
         Require(!Testing,"隔离安装不可访问开始菜单与系统卸载项");
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-        Require(!String.IsNullOrEmpty(programs),"找不到当前用户的开始菜单");
-        return new WindowsIntegration(Title, Root, Launcher, Path.Combine(programs,Title+".lnk"),
-                                      Registry.CurrentUser, UninstallKey);
+        var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        return new WindowsIntegration(Title, Root, Launcher,
+            String.IsNullOrEmpty(programs) ? null : Path.Combine(programs,Title+".lnk"),
+            Registry.CurrentUser, UninstallKey, RegistryOptions.None,
+            String.IsNullOrEmpty(desktop) ? null : Path.Combine(desktop,Title+".lnk"));
     }
 
 #if SETUP
     static void Extract(string folder) {
+        Report(3,"正在校验安装包");
         using (var data = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")) {
             Require(Hash(data)==Build.Archive, "安装文件校验失败，请重新获取安装包");
             data.Position=0;
@@ -159,24 +172,33 @@ static class WindowsHost {
                 Directory.CreateDirectory(folder);
                 var index = Child(folder,Index);
                 using (var src = archive.GetEntry(Index).Open()) Atomic(index,src);
+                long total=archive.Entries.Sum(e=>e.Length), bytes=0;
                 foreach (string line in Manifest(folder,Build.Manifest)) {
+                    Report(12+(int)(60*bytes/total),"正在解压应用及图像处理引擎");
                     string entry = line.Substring(66);
+                    var payload = archive.GetEntry(entry);
+                    bytes+=payload.Length;
                     string file = Child(PayloadRoot(folder),entry);
                     Directory.CreateDirectory(Path.GetDirectoryName(file));
                     if (File.Exists(file)) {
                         if (Digest(file)==line.Substring(0,64)) continue;
                         File.Delete(file);  // 同一临时槽内上次解包中断的文件
                     }
-                    using (var src = archive.GetEntry(entry).Open())
+                    using (var src = payload.Open())
                     using (var dest = new FileStream(file,FileMode.CreateNew)) src.CopyTo(dest);
                 }
             }
         }
-        Verify(folder,Build.Manifest);
+        Verify(folder,Build.Manifest,72);
     }
 
     static void Install() {
-        if (!Testing) Integration().Check();
+        bool menu=false, desktop=false;
+        if (!Testing) {
+            menu=Ui.Menu;
+            desktop=Ui.Desktop;
+            Integration().Check(menu,desktop);
+        }
         var old = State();
         var final = Slot(Build.Manifest);
         // Windows 上防病毒扫描可能短时锁住子目录。解包和校验在同一槽内完成，
@@ -199,29 +221,33 @@ static class WindowsHost {
         if (File.Exists(pending)) {
             Require(!old.Contains(Build.Manifest) && File.ReadAllText(pending)==Build.Manifest,"暂存记录无效");
             Extract(final);
+            Report(94,"正在启用新版本",false);
             File.Delete(pending);
-        } else Verify(final,Build.Manifest);
+        } else {
+            Verify(final,Build.Manifest);
+            Report(94,"正在更新启动入口",false);
+        }
         using (var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("Launch.exe"))
             Atomic(Launcher,file);
         if (old.Length==0 || old[0]!=Build.Manifest) Switch(Build.Manifest,old.Length==0?"":old[0]);
-        if (!Testing) Integration().Register(Build.Version);
-        if (!Testing) MessageBox.Show("安装完成，请从开始菜单启动。\n如需回退，可运行 Launch.exe --rollback。\n"+Root,Title);
+        Report(98,"正在保存安装信息",false);
+        if (!Testing) Integration().Register(Build.Version,menu,desktop);
     }
 #else
     static void Rollback() {
         string[] pair = State();
         Require(pair.Length==2,"未找到可回退的版本");
         Verify(Slot(pair[1]),pair[1]);
-        if (!Confirm("将切换到上一次安装的版本。请先关闭工作台。设置、历史与输出文件会保留。")) return;
         if (!Testing) Integration().Check();
+        Report(94,"正在切换版本",false);
         Switch(pair[1],pair[0]);
         if (!Testing) Integration().Register(FileVersionInfo.GetVersionInfo(Entry(Slot(pair[1]))).ProductVersion);
-        if (!Testing) MessageBox.Show("已切换版本，请重新打开工作台。",Title);
     }
 
     static void Uninstall() {
-        if (!Confirm("请先关闭工作台。卸载此用户安装的所有桌面版本？\n保留模型、预设、工作流、历史和输出文件。\n"+Root)) return;
-        foreach (var dir in Directory.GetDirectories(Versions)) {
+        string[] dirs=Directory.Exists(Versions) ? Directory.GetDirectories(Versions) : new string[0];
+        for (int i=0;i<dirs.Length;i++) {
+            var dir=dirs[i];
             string name = Path.GetFileName(dir);
             if (!Regex.IsMatch(name,@"\A[a-f0-9]{16}\z")) continue;
             Physical(dir);
@@ -232,16 +258,16 @@ static class WindowsHost {
                 string pending = Child(dir,Pending);
                 bool staged = File.Exists(pending) && File.ReadAllText(pending)==key;
                 if (staged) File.Delete(pending);
-                RemoveSlot(dir,key,staged);
+                RemoveSlot(dir,key,staged,i,dirs.Length);
             }
         }
+        Report(94,"正在清理安装记录",false);
         if (!Testing) Integration().Unregister();
         File.Delete(Active);
         File.Delete(Launcher);
         TrimEmpty(Versions,Root);
         ForgetIfEmpty(Root,Owner);
         TrimEmpty(Root,Path.GetDirectoryName(Root));
-        if (!Testing) MessageBox.Show("已卸载。用户数据仍保留在原位置。",Title);
     }
 
     static void Run(string action) {
@@ -266,6 +292,58 @@ static class WindowsHost {
     }
 #endif
 
+    static string RegisteredRoot;
+
+    static string Registration(out string version) {
+        using (var key = Registry.CurrentUser.OpenSubKey(UninstallKey)) {
+            version = key==null ? null : key.GetValue("DisplayVersion") as string;
+            string installed = key==null ? null : key.GetValue("InstallLocation") as string;
+            if (String.IsNullOrEmpty(installed)) return null;
+            Require(Path.IsPathRooted(installed) && Path.GetFileName(installed)==Title,
+                    "已注册的安装目录无效，请先检查 "+Title);
+            return Path.GetFullPath(installed);
+        }
+    }
+
+    static void SetRoot(string parent) {
+        Physical(parent);
+        Root=Child(parent,Title);
+        Versions=Child(Root,"versions");
+        Launcher=Child(Root,"Launch.exe");
+        Active=Child(Root,"active.txt");
+    }
+
+    // 只在真正开始安装/维护时获取锁，避免把整个预览或完成页面计入互斥区间。
+    static void Execute(string parent,string action) {
+        lastPercent=-1;
+        using (var mutex = new Mutex(false, @"Local\"+Build.Product+"-desktop-installer")) {
+            try { Require(mutex.WaitOne(12000),"另一安装任务仍在运行"); }
+            catch (AbandonedMutexException) { }
+            try {
+                if (!Testing) {
+                    string version;
+                    Require(String.Equals(Registration(out version),RegisteredRoot,StringComparison.OrdinalIgnoreCase),
+                        "安装位置已改变，请关闭窗口后重试。");
+                }
+                SetRoot(parent);
+                string marker=Child(Root,Owner);
+#if SETUP
+                Report(1,"正在检查安装目录");
+                Directory.CreateDirectory(Root);
+                if (!Directory.EnumerateFileSystemEntries(Root).Any()) File.WriteAllText(marker,Title,Utf8);
+#endif
+                Require(File.Exists(marker) && File.ReadAllText(marker)==Title,"此文件夹不属于本程序，请检查安装目录。");
+#if SETUP
+                Directory.CreateDirectory(Versions);
+                Install();
+#else
+                Run(action);
+#endif
+                Report(100,"操作完成",false);
+            } finally { mutex.ReleaseMutex(); }
+        }
+    }
+
     [STAThread]
     static int Main(string[] args) {
         AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
@@ -273,56 +351,39 @@ static class WindowsHost {
         try {
             string test = args.FirstOrDefault(a=>a.StartsWith("--test-dir="));
             Testing = test!=null;
-            string parent = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs");
+            string action=args.FirstOrDefault(a=>a!=test)??"";
             if (Testing) {
-                parent = Path.GetFullPath(test.Substring("--test-dir=".Length));
-                Require(File.ReadAllText(Child(parent,".pf-install-test"))=="isolated","需要隔离的测试目录");
-            } else {
-                // 更新、回退、从临时副本卸载时均沿用此前注册的安装位置。
-                using (var key = Registry.CurrentUser.OpenSubKey(UninstallKey)) {
-                    string installed = key==null ? null : key.GetValue("InstallLocation") as string;
-                    if (!String.IsNullOrEmpty(installed)) {
-                        Require(Path.IsPathRooted(installed) && Path.GetFileName(installed)==Title,
-                                "已注册的安装目录无效，请先检查 "+Title);
-                        parent = Path.GetDirectoryName(Path.GetFullPath(installed));
-                    }
-#if SETUP
-                    else {
-                        using (var picker = new FolderBrowserDialog()) {
-                            picker.Description = "选择安装位置。程序、runtime 环境和 models 权重将保存在所选目录下的 "+Title+" 文件夹。";
-                            picker.SelectedPath = parent;
-                            if (picker.ShowDialog()!=DialogResult.OK) return 0;
-                            parent = picker.SelectedPath;
-                        }
-                    }
-#endif
-                }
+                string home = Path.GetFullPath(test.Substring("--test-dir=".Length));
+                Require(File.ReadAllText(Child(home,".pf-install-test"))=="isolated","需要隔离的测试目录");
+                Execute(home,action);
+                return 0;
             }
-            Physical(parent);
-            Root=Child(parent,Title);
-            Versions=Child(Root,"versions");
-            Launcher=Child(Root,"Launch.exe");
-            Active=Child(Root,"active.txt");
-            using (var mutex = new Mutex(false, @"Local\"+Build.Product+"-desktop-installer")) {
-                try { Require(mutex.WaitOne(12000),"另一安装任务仍在运行"); }
-                catch (AbandonedMutexException) { }
-                try {
-                    string marker=Child(Root,Owner);
+            string installed;
+            RegisteredRoot=Registration(out installed);
+            string parent=RegisteredRoot==null ?
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs") :
+                Path.GetDirectoryName(RegisteredRoot);
+            SetRoot(parent);
 #if SETUP
-                    if (!Confirm("为当前用户安装 "+Title+" "+Build.Version+"？\n请先退出工作台。安装时会保留用户数据。\n"+Root)) return 0;
-                    Directory.CreateDirectory(Root);
-                    if (!Directory.EnumerateFileSystemEntries(Root).Any()) File.WriteAllText(marker,Title,Utf8);
-#endif
-                    Require(File.ReadAllText(marker)==Title,"此文件夹属于其他程序，已停止");
-#if SETUP
-                    Directory.CreateDirectory(Versions);
-                    Install();
+            string page=RegisteredRoot==null ? "install" :
+                State().FirstOrDefault()==Build.Manifest ? "verify" : "update";
 #else
-                    Run(args.FirstOrDefault(a=>a!=test)??"");
-#endif
-                } finally { mutex.ReleaseMutex(); }
+            if (action!="--remove" && action!="--rollback") {
+                Execute(parent,action);
+                return 0;
             }
-            return 0;
+            string page=action=="--remove" ? "uninstall" : "rollback";
+#endif
+            Ui=new InstallerWindow(page,Root,installed,window=>Execute(Path.GetDirectoryName(window.Target),action));
+#if SETUP
+            if (RegisteredRoot!=null) {
+                bool menu,desktop;
+                Integration().ReadShortcuts(out menu,out desktop);
+                Ui.SetShortcuts(menu,desktop);
+            }
+#endif
+            Ui.View.ShowDialog();
+            return Ui.ExitCode;
         } catch (Exception ex) {
             if (!Testing) MessageBox.Show(ex.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
             else {

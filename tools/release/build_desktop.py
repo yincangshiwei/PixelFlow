@@ -1,4 +1,4 @@
-"""在目标系统本机组装 Electron、只读页面与独立引擎。每次创建新目录。"""
+"""在本机组装 Electron、只读页面与独立引擎，成功后覆盖同名构建。"""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from contextlib import contextmanager
 from importlib.metadata import distribution
 from pathlib import Path
 
@@ -217,6 +219,136 @@ def ensure_electron(version):
         raise ValueError("请核对本机 Electron 和工程版本")
 
 
+def has_local_files(previous: Path, staged: Path, app_name: str) -> bool:
+    """外置构建目录可能已被直接运行过，不能随旧程序删除其本地数据。"""
+    if not previous.is_dir():
+        return True
+    generated = {file.name for file in staged.iterdir()} | {"artifacts.origin", "artifacts.origin.sig"}
+    if any(file.name not in generated for file in previous.iterdir()):
+        return True
+    app = previous/app_name
+    if app.suffix == ".app":
+        app = app/"Contents/MacOS"
+    return any((app/name).exists() for name in ("workspace", "runtime", "models"))
+
+
+def windows_file_busy(error: OSError) -> bool:
+    return getattr(error, "winerror", None) in (5, 32, 33)
+
+
+def rename_output(source: Path, dest: Path) -> None:
+    # Windows 可能在编译结束后短时占用新生成的 EXE。仅重试访问/共享冲突。
+    for delay in (.15, .3, .6, 1, 2, 3):
+        try:
+            source.rename(dest)
+            return
+        except OSError as error:
+            if not windows_file_busy(error):
+                raise
+            time.sleep(delay)
+    source.rename(dest)
+
+
+def cleanup_output(folder: Path) -> None:
+    """只清理本次暂存内容。单个文件被占用时继续处理其余文件。"""
+    def record_error(_function, _path, error):
+        nonlocal first_error
+        if first_error is None and not isinstance(error, FileNotFoundError):
+            first_error = error
+
+    first_error = None
+    for delay in (0, .5, 1):
+        if delay:
+            time.sleep(delay)
+            first_error = None
+        shutil.rmtree(io_path(folder, tree=True), onexc=record_error)
+        if first_error is None:
+            return
+        if not windows_file_busy(first_error):
+            break
+    print(f"提示：部分临时文件未清理，请稍后检查 {folder}（{first_error}）", file=sys.stderr)
+
+
+def copy_verified(source: Path | str, dest: Path | str) -> Path | str:
+    """只复制已经构建的字节，包含随包清单、签名和收据。"""
+    copied = shutil.copy2(source, dest)
+    if digest(Path(source)) != digest(Path(copied)):
+        raise OSError(f"复制后的文件校验失败：{copied}")
+    return copied
+
+
+def publish_output(staged: Path, target: Path) -> None:
+    try:
+        rename_output(staged, target)
+        return
+    except OSError as error:
+        if not windows_file_busy(error):
+            raise
+        print(f"新目录无法重命名（WinError {error.winerror}），正在复制并校验成品…", flush=True)
+
+    # 文件的共享模式可能允许读，但禁止改名其父目录。仅写入本次独占新建的空目录。
+    target.mkdir()
+    try:
+        source = io_path(staged, tree=True)
+        dest = io_path(target, tree=True)
+        for item in sorted(source.iterdir(), key=lambda p: p.name == "SHA256SUMS.txt"):
+            if item.is_dir():
+                shutil.copytree(item, dest/item.name, symlinks=True, copy_function=copy_verified)
+            else:
+                copy_verified(item, dest/item.name)
+    except BaseException:
+        # 先隔离残缺副本，不能将原包合并到半成品中。
+        rename_output(target, staged.with_name("incomplete"))
+        raise
+
+
+@contextmanager
+def build_output(target: Path, app_name: str):
+    """同盘换入整套产物，避免残留旧文件或把半成品交给分发步骤。"""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=".pf-build-", dir=target.parent)).resolve()
+    if work.parent != target.parent.resolve():
+        raise ValueError(f"暂存目录超出输出位置：{work}")
+    staged, previous = work/"new", work/"previous"
+    cleanup = work
+    try:
+        staged.mkdir()
+        yield staged
+        # 此时签名、校验清单和发行记录都已完成。发布失败也要保留这份可恢复的成品。
+        cleanup = None
+        if target.is_symlink() or (os.name == "nt" and target.is_junction()):
+            raise ValueError(f"构建目标指向其他位置，无法安全覆盖：{target}")
+        replace = target.exists()
+        preserve = replace and has_local_files(target, staged, app_name)
+        if replace:
+            try:
+                rename_output(target, previous)
+            except OSError as error:
+                if windows_file_busy(error):
+                    error.add_note("旧目录无法移动，请关闭占用旧包的程序并检查目录权限。")
+                raise
+        try:
+            publish_output(staged, target)
+        except BaseException:
+            if replace:
+                try:
+                    rename_output(previous, target)
+                except OSError as error:
+                    raise OSError(f"无法恢复原构建，旧文件保留在 {previous}") from error
+            raise
+        # 复制完成后，暂存区可能还有一份新包。保留旧数据时也要清理这份副本。
+        cleanup = staged if preserve else work
+        if preserve:
+            print("原构建含额外文件或用户数据，已单独保留在", previous, flush=True)
+    except BaseException as error:
+        if cleanup is None:
+            error.add_note(f"新包已生成，发布未完成。完整新包保留在 {staged}")
+        raise
+    finally:
+        if cleanup is not None:
+            cleanup_output(cleanup)
+
+
 def build(args):
     system = NATIVE[sys.platform]
     arch = {"amd64":"x64","x86_64":"x64","arm64":"arm64","aarch64":"arm64"}.get(platform.machine().lower())
@@ -248,43 +380,43 @@ def build(args):
     temp = Path(tempfile.mkdtemp(prefix="native-",dir=work))
     print("本机构建目录",temp,flush=True)
     engine = args.engine.resolve() if args.engine else build_engine(temp,args.rustc)
-    out = args.dest.resolve()/tag
-    if out.exists():
-        raise FileExistsError(f"目标已存在，请使用新的 --tag 保存构建 {out}")
-    out.mkdir(parents=True)
-    app = out/(name+".app" if system=="mac" else name)
-    if system=="mac":
-        shutil.copytree(ELECTRON/"Electron.app",app,symlinks=True,ignore=shutil.ignore_patterns("default_app.asar"))
-        dest = app/"Contents/Resources"
-        for file in ("LICENSE","LICENSES.chromium.html"):
-            if (ELECTRON/file).is_file():
-                shutil.copyfile(ELECTRON/file,dest/file)
-    else:
-        shutil.copytree(io_path(ELECTRON,tree=True),io_path(app,tree=True),symlinks=True,
-                        ignore=shutil.ignore_patterns("default_app.asar"))
-        dest = app/"resources"
-        exe = app/(name+(".exe" if system=="win" else ""))
-        (app/("electron.exe" if system=="win" else "electron")).rename(exe)
+    target = args.dest.resolve()/tag
+    app_name = name+".app" if system=="mac" else name
+    with build_output(target, app_name) as out:
+        app = out/app_name
+        if system=="mac":
+            shutil.copytree(ELECTRON/"Electron.app",app,symlinks=True,ignore=shutil.ignore_patterns("default_app.asar"))
+            dest = app/"Contents/Resources"
+            for file in ("LICENSE","LICENSES.chromium.html"):
+                if (ELECTRON/file).is_file():
+                    shutil.copyfile(ELECTRON/file,dest/file)
+        else:
+            shutil.copytree(io_path(ELECTRON,tree=True),io_path(app,tree=True),symlinks=True,
+                            ignore=shutil.ignore_patterns("default_app.asar"))
+            dest = app/"resources"
+            exe = app/(name+(".exe" if system=="win" else ""))
+            (app/("electron.exe" if system=="win" else "electron")).rename(exe)
+            if system=="win":
+                icon_and_version(exe,product)
+        resources(dest,engine,product,pkg,tag)
         if system=="win":
-            icon_and_version(exe,product)
-    resources(dest,engine,product,pkg,tag)
-    if system=="win":
-        from windows import package
-        package(io_path(app,tree=True),out,temp,tag,product,args.windows_certificate,author)
-    elif system=="mac":
-        from unix import mac
-        mac(app,out,temp,tag,product,arch,args.identity,args.notary_profile)
-    else:
-        from unix import linux
-        linux(app,out,temp,tag,product)
-    artifacts = [p for p in out.iterdir() if p.is_file()]
-    (out/"SHA256SUMS.txt").write_text(sha256_manifest(out,artifacts),encoding="utf-8")
-    if author:
-        author.sign(product, out, artifacts, "artifacts")
-        author.archive(io_path(app,tree=True), out)
-    print("构建完成",out,flush=True)
-    for file in artifacts:
-        print(file.name,file.stat().st_size,flush=True)
+            from windows import package
+            package(io_path(app,tree=True),out,temp,tag,product,args.windows_certificate,author)
+        elif system=="mac":
+            from unix import mac
+            mac(app,out,temp,tag,product,arch,args.identity,args.notary_profile)
+        else:
+            from unix import linux
+            linux(app,out,temp,tag,product)
+        artifacts = [p for p in out.iterdir() if p.is_file()]
+        sizes = {file.name: file.stat().st_size for file in artifacts}
+        (out/"SHA256SUMS.txt").write_text(sha256_manifest(out,artifacts),encoding="utf-8")
+        if author:
+            author.sign(product, out, artifacts, "artifacts")
+            author.archive(io_path(app,tree=True), out)
+    print("构建完成",target,flush=True)
+    for filename, size in sizes.items():
+        print(filename,size,flush=True)
 
 
 if __name__=="__main__":

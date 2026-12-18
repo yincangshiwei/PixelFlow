@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [版本更新配置](../../README.md#版本更新配置) · [作者签名与交付](#作者签名与交付) · [离线核验](#离线核验) · [密钥管理](密钥管理.md) · [多企业发行](#多企业发行) · [运行目录](#运行目录) · [技术文档](../../TECHNICAL.md) · [Python 依赖](../../requirements.txt)
 
-在仓库根目录打开 PowerShell，使用已激活的 x64 Python 3.12 虚拟环境。另需 Node.js 22.12 或更高版本、npm 和 Windows 自带的 .NET Framework 4.x x64 编译器。构建时 Electron 版本须与 [package.json](../../desktop/package.json) 中的版本一致。使用独立虚拟环境可以避免意外打入本机开发依赖。
+在仓库根目录打开 PowerShell，使用已激活的 x64 Python 3.12 虚拟环境。另需 Node.js 22.12 或更高版本、npm、.NET Framework 4.8 的 x64 编译器和 WPF 程序集。构建时 Electron 版本须与 [package.json](../../desktop/package.json) 中的版本一致。使用独立虚拟环境可以避免意外打入本机开发依赖。
 
 ## 构建
 
@@ -13,12 +13,30 @@ $env:PF_PYTHON = (Get-Command python.exe).Source
 python -B tools/release/build_desktop.py
 ```
 
-[构建脚本](build_desktop.py)在首次直接打包时检查 Electron 运行文件，缺少时由已安装的 Electron 包获取并校验。随后核对协议、运行类型检查、构建界面，用 PyInstaller 冻结本机引擎，最后生成未签名的 Setup、免安装 ZIP、SHA-256 摘要和可直接启动的完整程序目录。默认位置为 `dist/desktop/PixelFlow-2.0.0-rc.1-win-x64/`。脚本拒绝覆盖已有输出。再次构建可以传 `--tag local2` 或指定新的 `--dest`。
+[构建脚本](build_desktop.py)在首次直接打包时检查 Electron 运行文件，缺少时由已安装的 Electron 包获取并校验。随后核对协议、运行类型检查、构建界面，用 PyInstaller 冻结本机引擎，最后生成未签名的 Setup、免安装 ZIP、SHA-256 摘要和可直接启动的完整程序目录。默认位置为 `dist/desktop/PixelFlow-2.0.0-rc.1-win-x64/`。重复执行会[覆盖同名构建](#同名构建覆盖)。
 
 - 默认使用 NumPy。需要加速透明缩放时，**改用** `python -B tools/release/build_desktop.py --rustc rustc.exe`，也可给出编译器的绝对路径。Windows x64 可使用带标准库和配套链接器的 [Rust 官方独立工具链](https://forge.rust-lang.org/infra/other-installation-methods.html)。具体实现见[像素处理](../../native/README.md)。
 - `--engine <目录>` 可复用同平台、相同源码版本的独立引擎。传入包含 `pixelflow-engine.exe` 的目录。构建脚本校验协议摘要，不检查其余源码版本。引擎改动后须重新冻结。`--engine` 和 `--rustc` 二选一。
 - 默认使用 `--edition standard`，只读取 [config.py](../../config.py) 的公开产品信息。所有发行版共用其中的 `APP_VERSION`，构建时与 npm 工程版本核对。
 - 安装包内的 `resources/app/LICENSE` 和「关于 → 版本信息 → 软件许可协议」均来自[根目录许可](../../LICENSE)。程序根目录的 `LICENSE` 属于 Electron。前端依赖声明位于 `resources/licenses`，冻结依赖的版本和许可位于 `resources/engine/licenses`。模型权重、推理环境、DLSS 运行时及本地配置不随包分发。
+- [Windows 打包脚本](windows.py)将 WPF 窗口、[「光圈」主图](../../resources/installer/aperture.jpg)、图标和许可协议嵌入安装包与 `Launch.exe`，可离线使用。安装空间按解压后文件大小和额外余量估算，不含后续按需下载的模型与推理环境。[三套网页原型](../../docs/installer/README.md#离线原型)仅用于设计评审，不参与打包。
+
+## 同名构建覆盖
+
+产品名、版本、平台、架构和标记相同时，重复执行原命令即可更新整套成品。要并排保留多个构建，可换用 `--tag local2` 或指定其他 `--dest`。不同标记和相邻目录互不影响。
+
+构建脚本在目标目录旁暂存新包，用现有平台打包器生成程序目录、归档、摘要及可选签名，全部成功后再替换。请预留新旧两套成品同时占用的空间。打包或签名失败时原成品仍在，替换失败时尝试恢复原目录。密钥备份和独立发行记录沿用原保护规则。
+
+成品目录只用于打包。若其顶层有额外文件，或展开程序旁已有 `workspace/`、`models/`、`runtime/`，脚本会把旧目录保留在日志给出的 `.pf-build-…/previous/`，避免将本地数据混入新包。需要继续使用这些数据时，可在新程序首次启动前将对应目录移回。
+
+Windows 可能允许读取刚生成的 EXE，同时禁止重命名其所在目录。遇到 `WinError 5/32/33` 时，脚本先重试。若新目录仍无法重命名，脚本会自动把成品复制到新建的空目录，逐文件比对 SHA-256，最后写入 `SHA256SUMS.txt`。这个过程沿用原签名和收据，需额外预留一份新包的空间。请等终端显示“构建完成”后再分发。
+
+- 构建完成后，若提示部分临时文件未清理，正式成品可直接使用。关闭占用文件的程序后可清理日志指定的残留副本。
+- 若旧程序仍在运行导致旧目录无法移动，或复制、校验失败，脚本会保留完整新包并打印 `.pf-build-…/new/` 的实际位置。先关闭占用程序并检查目录权限。可直接核验这份新包，无需重新签名。若原目录恢复失败，日志会单独列出旧包的 `previous/` 位置。
+
+此改动仅涉及构建时的文件系统操作。摘要校验复用标准库的 SHA-256 实现，无逐图计算、工具入口或工作流节点，无需引入 Rust 加速。
+
+2.0.0-rc.1 在 Windows x64 上使用同一中文输出路径和默认构建标记连续打包两次，均核对了 Setup、ZIP 摘要和 ZIP 内文件清单。在隔离目录锁定已有签名包副本的 Setup 后，重现了 `WinError 5` 并成功覆盖。Setup 和 ZIP 通过收据核验，ZIP 及展开目录的 285 个文件与签名清单一致。未签发新版本或执行 macOS、Linux 原生打包。
 
 ## 作者签名与交付
 
@@ -113,13 +131,15 @@ Windows 桌面端按[启动位置](../../desktop/main/storage.mts)确定资源�
 | --- | --- |
 | 源码启动，或保留默认层级的 `dist/desktop/<构建名>/<APP_NAME>/<APP_NAME>.exe` | 项目根目录。项目内构建要求仍存在 `desktop/package.json` 和 `tools/release/build_desktop.py` |
 | 自定义 `--dest` 输出到项目外、复制出的程序目录或独立解压的 ZIP | 主程序 EXE 所在目录。ZIP 直接包含程序文件，建议解压到独立的可写文件夹 |
-| 安装版的 `versions/<清单摘要前16位>/<APP_NAME>.exe` | 包含 `Launch.exe` 和 `.pixelflow-desktop-v1` 的安装根目录。首次安装从 `%LOCALAPPDATA%\Programs` 开始选择父目录，最终安装到所选位置的 `<APP_NAME> Desktop` 子目录 |
+| 安装版的 `versions/<清单摘要前16位>/<APP_NAME>.exe` | 包含 `Launch.exe` 和 `.pixelflow-desktop-v1` 的安装根目录。首次安装默认使用 `%LOCALAPPDATA%\Programs\<APP_NAME> Desktop`。手动输入完整路径须保留末级目录名 `<APP_NAME> Desktop`，浏览时选择父目录 |
 
 根目录下的 `runtime/` 保存 Python、uv、各模型的虚拟环境、DLSS 运行时及缓存，`models/` 保存抠图和 ImageSR 权重。处在同一资源根的多套产品共用模型和环境，按产品名分开保存设置。
 
 每套产品的工作区为 `workspace/<APP_NAME>/`。其中 `profile/` 保存 Electron 数据，`runtime/desktop.json` 保存设备、模型、镜像和路径选择。引擎还会在工作区内同步 `runtime/runtime_settings.json`、`runtime/upscale_settings.json` 和 `models/matting/matting_settings.json`，保留项目根目录下旧版的配置文件。
 
-[安装器](WindowsHost.cs)按产品名查找当前用户登记的安装位置。升级先校验新版本，再更新 `active.txt`。回退切换到上一个可用版本。卸载保留工作区、环境和模型。免安装包没有安装登记，换目录启动会改用新目录中的资源。
+[安装器](WindowsHost.cs)按产品名查找当前用户登记的安装位置。首次安装默认勾选首页的桌面快捷方式和「自定义安装」中的开始菜单快捷方式，均指向根目录的 `Launch.exe`。同名升级沿用安装位置和[快捷方式偏好](WindowsIntegration.cs)。从未记录偏好的旧版升级时，默认只勾选开始菜单快捷方式。升级或重新运行同一安装包时，可直接调整这两项。
+
+升级先校验新版本，再更新 `active.txt`。回退切换到上一个可用版本。卸载保留工作区、环境和模型。免安装包没有安装登记，换目录启动会改用新目录中的资源。
 
 要做独立验收，直接启动产品 EXE 并传入 `--user-data-dir=<绝对路径>`。此时 Electron 使用指定目录，工作区位于该目录的 `workspace/`，其下的 `runtime/` 和 `models/` 供本次验收独立使用。常规 Windows 启动使用上表路径，需保证资源根和工作区可写。
 
@@ -146,9 +166,12 @@ try {
 
 | 专项 | 运行方法及范围 |
 | --- | --- |
+| Windows 同名构建 | `python -B tools/acceptance/release_overwrite.py` 在临时目录用 Windows 文件句柄验证首次生成、同名覆盖和旧程序被占用时的新旧包保护。无需私钥 |
 | 签名版拒绝启动 | `python -B tools/acceptance/release_integrity.py $app` 仅对当前项目打包且已通过作者验签的 Windows 程序操作。用临时副本检查删除签名、删除协议和更改产品信息后的启动行为 |
+| 安装窗口 | `powershell.exe -NoProfile -STA -File tools/acceptance/installer_window.ps1 -Setup <Setup.exe>`，将 `<Setup.exe>` 换成本次构建的安装程序路径。可加 `-Output <目录>` 保存截图。只检查 WPF 离屏渲染和按钮交互，不执行安装登记 |
+| 安装与取消 | `python -B tools/acceptance/installer_flow.py <Setup.exe>`，与上一项一样只传入本机可信构建。离屏点按按钮，验证真实解压过程中取消、再次安装和启用版本，隔离目录位于项目的 `build/` 下 |
 | 安装升级 | `python -B tools/acceptance/installer.py <上一个构建的目录> $release`。在临时位置检查校验、解包中断、重复安装、升级、回退、卸载、保留文件与冲突解除后重装 |
-| Windows 集成 | `python -B tools/acceptance/windows_integration.py` 用临时快捷方式和独立的易失注册表项核对归属。安装演练关闭实际开始菜单注册 |
+| Windows 集成 | `python -B tools/acceptance/windows_integration.py` 用临时快捷方式和独立的易失注册表项核对归属。隔离安装演练不写入日常桌面、开始菜单或系统卸载项 |
 | 无安装目录写权限 | `python -B tools/acceptance/readonly_install.py $app` 只调整临时副本的访问权限，使用独立的可写用户目录，启动前后逐文件校验 |
 | 写出和长路径 | `python -B tools/acceptance/output_paths.py $engine --check-permissions`。本机已有可用回环共享时可附加 `--local-unc`。此项不创建共享 |
 | 选择器与剪贴板 | `python -B tools/acceptance/windows_input.py` 使用临时窗口站的剪贴板和打开对话框 |
@@ -173,6 +196,8 @@ python -B tools/acceptance/dlss.py $app --desktop
 ```
 
 ### 发布前核对
+
+手动复核安装体验时，建议用独立的 Windows 测试账户运行安装包。先看「光圈」主图和许可全文，再试默认位置、含中文的完整路径、浏览父目录和无效路径。检查快捷方式的四种组合、解包时取消后重试、完成页启动、升级后偏好和版本回退。
 
 1. 按[版本更新配置](../../README.md#版本更新配置)核对版本和[更新记录](../../resources/CHANGELOG.md)。检查主程序、安装器、引擎的图标和文件属性，以及工作台、工作流底栏和「关于」中的品牌、署名、链接、许可全文及发行标识。
 2. 校验安装包与 ZIP 摘要，逐项核对展开目录和 ZIP 内的文件。作者签名版另按[离线核验](#离线核验)验证安装包、ZIP 和展开目录。使用独立用户目录检查启动、模板另存、实际输出、退出、重开和成片回读。验证安装中断、升级、回退和卸载后工作区及模型保留。

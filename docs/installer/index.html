@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="a">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelFlow · 安装器预览</title>
+  <link rel="stylesheet" href="preview.css">
+  <script defer src="preview.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <symbol id="mark" viewBox="0 0 28 28" fill="currentColor" stroke="none">
+        <path d="M2 2h16.5a8 8 0 1 1 0 16H14l-5 7V12h9.5a2 2 0 0 0 0-4H2Z"/>
+        <path opacity=".58" d="M2 12h4.8v8.3L2 26Z"/>
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+      <symbol id="chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 10h20"/></symbol>
+      <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+      <symbol id="retry" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 3 8M3 4v7h7"/></symbol>
+      <symbol id="warning" viewBox="0 0 24 24"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 3v.2"/></symbol>
+      <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+      <symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+      <symbol id="sparkles" viewBox="0 0 24 24"><path d="M10 3Q9 12 2 13q7 1 8 9 1-8 8-9-7-1-8-10ZM19 2v6m-3-3h6m-2 12v4m-2-2h4"/></symbol>
+      <symbol id="workflow" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M6.5 10v5q0 2.5 2.5 2.5h5"/></symbol>
+    </defs>
+  </svg>
+
+  <main>
+    <header class="review">
+      <div class="heading">
+        <h1>安装器预览</h1>
+        <span>仅演示，不会更改电脑上的文件</span>
+      </div>
+      <nav aria-label="外观方案">
+        <button data-theme="a" aria-pressed="true"><img src="mountain.jpg" alt="">A · 山屿</button>
+        <button data-theme="b" aria-pressed="false"><img src="../../resources/installer/aperture.jpg" alt="">B · 光圈</button>
+        <button data-theme="c" aria-pressed="false"><img src="coast.jpg" alt="">C · 花海</button>
+      </nav>
+    </header>
+
+    <div class="stage">
+      <section id="window" data-step="home" data-mode="install" aria-label="PixelFlow 安装程序">
+        <div class="art" aria-hidden="true">
+          <img id="hero" alt="" draggable="false">
+          <div class="scan"></div>
+        </div>
+        <div class="controls">
+          <button id="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+          <button id="close" aria-label="关闭" title="关闭"><svg><use href="#cross"/></svg></button>
+        </div>
+        <footer class="imprint">
+          <button id="about" title="关于与许可协议">© 2026 SEQL</button>
+          <span>v2.0.0-rc.1 <i>·</i> Windows x64</span>
+        </footer>
+
+        <div class="panel">
+          <div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>PixelFlow</div>
+          <div id="installHome">
+            <p class="tagline">图像处理工作台</p>
+            <div class="features">
+              <span><svg><use href="#layers"/></svg>批量处理</span>
+              <span><svg><use href="#sparkles"/></svg>AI 抠图</span>
+              <span><svg><use href="#workflow"/></svg>自动化工作流</span>
+            </div>
+          </div>
+          <div id="maintenance" hidden>
+            <h2 id="modeTitle"></h2>
+            <div id="versions">2.0.0-beta.3 <svg><use href="#arrow"/></svg> <b>2.0.0-rc.1</b></div>
+            <p id="details"></p>
+            <p class="keep"><svg><use href="#check"/></svg>保留设置、工作流、运行环境和模型</p>
+          </div>
+          <div id="location">
+            <div class="path-line">
+              <svg><use href="#folder"/></svg><span id="currentPath"></span>
+              <button id="custom" aria-expanded="false" aria-controls="options">
+                <span>自定义安装</span><svg><use href="#chevron"/></svg>
+              </button>
+            </div>
+            <div id="options" hidden>
+              <div class="edit-line">
+                <input id="path" aria-label="安装目录" aria-describedby="pathError space" value="H:\Software\PixelFlow Desktop" spellcheck="false" autocomplete="off">
+                <button id="browse" aria-label="选择目录"><svg><use href="#folder"/></svg></button>
+              </div>
+              <p id="pathError" role="alert"></p>
+              <p id="space"></p>
+              <div class="choices">
+                <label><input type="checkbox" id="menu" checked>开始菜单快捷方式</label>
+              </div>
+              <p class="note">模型与运行环境按需下载到安装目录。</p>
+            </div>
+          </div>
+
+          <div id="progressView" hidden>
+            <h2 id="progressTitle"></h2>
+            <div class="meter"><span id="task" aria-live="polite"></span><strong id="percent"></strong></div>
+            <progress value="0" max="100" aria-label="当前进度"></progress>
+            <ol id="stages"></ol>
+          </div>
+          <div id="result" role="status" hidden>
+            <div class="badge"><svg><use id="resultIcon" href="#check"/></svg></div>
+            <h2 id="resultTitle"></h2>
+            <p id="resultText"></p>
+          </div>
+          <button id="primary"><span>立即安装</span><svg><use href="#arrow"/></svg></button>
+          <div id="agreement">
+            <label><input type="checkbox" id="desktop" checked>创建桌面快捷方式</label>
+            <div id="consent"><label><input type="checkbox" id="agree" checked>已阅读并同意</label><button id="license">《软件许可协议》</button></div>
+            <label id="updateChoices" hidden><input type="checkbox" id="updateMenu" checked>创建开始菜单快捷方式</label>
+          </div>
+          <button id="secondary" hidden></button>
+        </div>
+      </section>
+
+      <div id="shelf" hidden>
+        <p id="shelfText" role="status"></p>
+        <button id="restore"><svg><use href="#mark"/></svg><span>恢复窗口</span></button>
+      </div>
+    </div>
+
+    <div class="scenarios" aria-label="演示控制">
+      <div role="group" aria-label="预览场景">
+        <button data-mode="install" aria-pressed="true">首次安装</button>
+        <button data-mode="update" aria-pressed="false">版本升级</button>
+        <button data-mode="uninstall" aria-pressed="false">卸载</button>
+      </div>
+      <div role="group" aria-label="模拟操作">
+        <button id="fault" aria-pressed="false"><svg><use href="#warning"/></svg><span>模拟失败</span></button>
+        <button id="reset"><svg><use href="#retry"/></svg>重置</button>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="terms" aria-label="PixelFlow 软件许可协议">
+    <div id="licenseText" tabindex="0">PixelFlow 软件许可协议 1.0
+
+版权所有 © 2026 SEQL
+作者主页 https://github.com/yincangshiwei
+项目地址 https://github.com/yincangshiwei/PixelFlow
+
+一、适用范围
+
+本协议适用于随本协议提供的 PixelFlow 源代码、可执行程序、原型、文档及配套资源中作者有权许可的部分。作者在以下条件下授予使用者免费、非独占的许可。未明确授予的权利由相应权利人保留。
+
+二、个人使用、二次开发与分享
+
+个人可以出于非商业目的下载、复制、安装、运行、研究、修改和编译本软件，包括进行二次开发。
+
+个人可以免费公开分享原版或修改版的源代码、安装包和其他编译成品，也可以公开维护代码分支。每次分享均须保留原作者署名、版权声明、作者主页和项目来源，随附本协议全文，并按本协议相同的条款提供所分享的版本，不得另加限制。分享修改版时，还须在显著位置标明“非官方修改版”、修改者和主要改动，不得暗示作者发布、认可或担保该版本。
+
+三、企业内部使用
+
+企业及其他组织在遵守第四条的前提下，可以免费在本单位内部复制、安装、部署和使用本软件的全部功能，包括用于日常经营。无需就使用人数、设备数量或处理量另行向作者申请许可。
+
+例如，企业可处理自有商品图、制作宣传资料、编排业务文档，并将生成的成品用于自身经营。向外展示或交付这些成品，本身不属于分发本软件。企业内部使用许可不包括向外部用户提供本软件或其处理能力。
+
+四、名称、图标与权利信息
+
+任何使用者均须保留原作者署名和原有版权归属。可以另行标注自己的修改贡献，但不得将原作品的版权归为己有。
+
+未经作者事先明确书面授权，企业及其他组织不得删除、替换、遮挡、隐藏或以其他方式改变 PixelFlow 的软件名称、图标、标识、作者署名、版权声明、作者主页、项目链接及其他来源信息。此要求适用于程序界面、关于页面、安装包、文件属性和随附文档等位置，也适用于使用修改版、修改源码或借助发行配置进行定制的情形。
+
+五、需要另行授权的用途
+
+除第三条明确允许的企业内部使用外，未经作者事先书面授权，任何人不得将本软件或其修改版用于商业目的，包括出售、出租、收费下载、付费代装或定制、商业捆绑、集成到商业产品，或利用本软件对外提供收费代处理、在线平台或接口服务。企业及其他组织对外分发本软件或向第三方开放其功能，即使免费，也须事先取得作者书面授权。
+
+超出本协议许可范围的商业使用、对外分发与企业品牌定制，须取得涵盖相应用途的授权。获得其中一项授权不自动取得其他授权。获取源码、使用构建工具或持有企业发行配置均不代表取得授权。可通过本协议所列作者主页或项目地址联系 SEQL。另有书面授权的，在其明确约定的范围内按该授权执行。
+
+六、其他权利与责任
+
+本协议不改变此前版本或代码已授予的许可，也不限制适用法律规定的不可排除的权利。第三方代码、依赖、模型、权重、运行时及素材分别适用其各自的许可。使用者应单独核对相关条件，包括商业使用和再分发限制。
+
+作者不因本协议取得用户输入的素材或输出成品的权利。使用者应确保有权处理相关素材，并自行核对处理结果。
+
+本软件按现状提供。在适用法律允许的范围内，作者不保证本软件无错误或适合特定用途，对因使用或无法使用本软件造成的损失不承担责任。请在处理前备份重要文件。
+
+违反本协议的使用者应立即停止未经许可的行为。作者有权依法追究侵权或违约责任。</div>
+    <form method="dialog"><button class="confirm">关闭</button></form>
+  </dialog>
+  <dialog id="picker" aria-labelledby="pickTitle">
+    <h2 id="pickTitle">选择安装目录</h2>
+    <p>以下为演示位置，也可在自定义安装中直接输入目录。</p>
+    <div id="locations"></div>
+    <form method="dialog"><button>取消</button></form>
+  </dialog>
+  <dialog id="stop" aria-labelledby="stopTitle">
+    <h2 id="stopTitle"></h2>
+    <p id="stopText"></p>
+    <form method="dialog">
+      <button id="abort" value="abort"></button>
+      <button id="resume" class="confirm" value="resume" autofocus></button>
+    </form>
+  </dialog>
+</body>
+</html>

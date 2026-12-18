@@ -11,12 +11,89 @@ internal static class WindowsIntegrationTest {
     static void Require(bool value, string reason) {
         if (!value) throw new Exception(reason);
     }
-    static void Reject(WindowsIntegration integration) {
+    static void Reject(WindowsIntegration integration, bool both=false) {
         bool stopped = false;
-        try { integration.Register("9.9.9"); }
+        try {
+            if (both) integration.Register("9.9.9",true,true);
+            else integration.Register("9.9.9");
+        }
         catch (InvalidDataException) { stopped = true; }
         Require(stopped,"未保护同名记录");
     }
+
+    static void VerifyPreferences(WindowsIntegration integration, bool menu, bool desktop) {
+        bool actualMenu, actualDesktop;
+        integration.ReadShortcuts(out actualMenu,out actualDesktop);
+        Require(actualMenu==menu && actualDesktop==desktop,"未保留快捷方式选项");
+    }
+
+    static void TestShortcuts(string temp, RegistryKey parent, string root, string launcher, string menu) {
+        string folder = Directory.CreateDirectory(Path.Combine(temp,"桌面")).FullName;
+        string desktop = Path.Combine(folder,Title+".lnk");
+        var integration = new WindowsIntegration(Title,root,launcher,menu,parent,ProductKey,
+                                                 RegistryOptions.Volatile,desktop);
+        foreach (bool withMenu in new [] {true,false}) {
+            foreach (bool withDesktop in new [] {true,false}) {
+                integration.Check(withMenu,withDesktop);
+                integration.Register("2.0.0",withMenu,withDesktop);
+                VerifyPreferences(integration,withMenu,withDesktop);
+                integration.Check();
+                integration.Register("2.1.0");
+                integration.Register("2.0.0");
+                VerifyPreferences(integration,withMenu,withDesktop);
+                Require(File.Exists(menu)==withMenu && File.Exists(desktop)==withDesktop,"升级或回退改变了快捷方式");
+                if (withMenu) VerifyLink(menu,launcher,root,null);
+                if (withDesktop) VerifyLink(desktop,launcher,root,null);
+                integration.Unregister();
+                Require(!File.Exists(menu) && !File.Exists(desktop) && parent.SubKeyCount==0,"快捷方式未清理");
+            }
+        }
+        Console.WriteLine("✓ 开始菜单与桌面的四种选择，升级、回退和卸载");
+
+        integration.Register("1.9.0",true,false);
+        using (var key = parent.OpenSubKey(ProductKey,true)) {
+            key.DeleteValue("StartMenuShortcut");
+            key.DeleteValue("DesktopShortcut");
+        }
+        VerifyPreferences(integration,true,false);
+        integration.Register("2.0.0");
+        Require(File.Exists(menu) && !File.Exists(desktop),"旧版本升级意外新增桌面快捷方式");
+        integration.Register("2.1.0",false,true);
+        Require(!File.Exists(menu) && File.Exists(desktop),"无法更换快捷方式");
+        File.Copy(desktop,menu);
+        integration.Unregister();
+        Require(File.Exists(menu) && !File.Exists(desktop),"误删用户自行创建的快捷方式");
+        File.Delete(menu);
+        Console.WriteLine("✓ 旧版只保留菜单，改选后仅移除原先登记的快捷方式");
+
+        string source = Assembly.GetExecutingAssembly().Location;
+        integration.Register("2.0.0",false,true);
+        VerifyLink(desktop,launcher,root,source);
+        Reject(integration,true);
+        Require(!File.Exists(menu),"未在写入开始菜单前检查桌面冲突");
+        integration.Unregister();
+        VerifyLink(desktop,source,temp,null);
+        integration.Register("2.0.0",true,false);
+        integration.Unregister();
+        VerifyLink(desktop,source,temp,null);
+        File.Delete(desktop);
+        Directory.CreateDirectory(desktop);
+        Reject(integration,true);
+        Directory.Delete(desktop);
+        File.WriteAllText(desktop,"keep");
+        Reject(integration,true);
+        Require(File.ReadAllText(desktop)=="keep","同名普通文件被覆盖");
+        File.Delete(desktop);
+        Require(!File.Exists(menu) && parent.SubKeyCount==0,"冲突检查后意外写入记录");
+        integration.Register("2.0.0",true,true);
+        File.WriteAllText(desktop,"keep");
+        integration.Unregister();
+        Require(!File.Exists(menu) && parent.SubKeyCount==0 && File.ReadAllText(desktop)=="keep",
+                "卸载未保留同名普通文件或清理自有记录");
+        File.Delete(desktop);
+        Console.WriteLine("✓ 保留同名目录与改指向的桌面链接，未选中桌面时不覆盖同名文件");
+    }
+
     static void VerifyLink(string linkPath, string target, string root, string replace) {
         Require(File.Exists(linkPath),"未创建快捷方式");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
@@ -84,6 +161,7 @@ internal static class WindowsIntegrationTest {
         }
         parent.DeleteSubKey(ProductKey);
         Console.WriteLine("✓ 保留已改指向、同名外部卸载项和附加值");
+        TestShortcuts(temp,parent,root,launcher,shortcut);
     }
     [STAThread]
     static int Main() {

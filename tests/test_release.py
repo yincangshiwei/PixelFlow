@@ -62,6 +62,165 @@ class DesktopBuildTests(TestCase):
             build_desktop.ensure_electron(self.version)
 
 
+class BuildOutputTests(TestCase):
+    def setUp(self):
+        self.dest = Path(self.enterContext(TemporaryDirectory())) / "自定义输出"
+        self.target = self.dest / "PixelFlow-2.0.0-rc.1-win-x64"
+
+    def output(self):
+        return build_desktop.build_output(self.target, "PixelFlow")
+
+    def test_rebuild_replaces_complete_set_without_stale_files(self):
+        with self.output() as stage:
+            (stage/"PixelFlow").mkdir()
+            (stage/"PixelFlow/old.dll").touch()
+            (stage/"setup.exe").write_bytes(b"old")
+            (stage/"artifacts.origin").touch()
+            (stage/"artifacts.origin.sig").touch()
+        other = self.dest / (self.target.name+"-local2")
+        other.mkdir()
+        (other/"keep").touch()
+        with self.output() as stage:
+            self.assertEqual(list(stage.iterdir()), [])
+            (stage/"PixelFlow").mkdir()
+            (stage/"PixelFlow/new.dll").touch()
+            with (stage/"setup.exe").open("xb") as out:
+                out.write(b"new")
+            self.assertEqual((self.target/"setup.exe").read_bytes(), b"old")
+        self.assertEqual((self.target/"setup.exe").read_bytes(), b"new")
+        self.assertEqual(set(self.target.iterdir()), {self.target/"setup.exe", self.target/"PixelFlow"})
+        self.assertEqual(list((self.target/"PixelFlow").iterdir()), [self.target/"PixelFlow/new.dll"])
+        self.assertTrue((other/"keep").exists())
+        self.assertEqual(set(self.dest.iterdir()), {self.target, other})
+
+    def test_failed_packaging_keeps_previous_release(self):
+        self.target.mkdir(parents=True)
+        old = self.target/"package.zip"
+        old.write_bytes(b"valid")
+        with self.assertRaisesRegex(RuntimeError, "签名失败"):
+            with self.output() as stage:
+                (stage/"package.zip").write_bytes(b"partial")
+                raise RuntimeError("签名失败")
+        self.assertEqual(old.read_bytes(), b"valid")
+        self.assertEqual(list(self.dest.iterdir()), [self.target])
+
+    def test_failed_publish_restores_previous_directory(self):
+        self.target.mkdir(parents=True)
+        (self.target/"setup.exe").write_bytes(b"old")
+        rename = Path.rename
+        def fail_new(path, dest):
+            if path == stage:
+                raise PermissionError("文件被占用")
+            return rename(path, dest)
+        with patch.object(Path, "rename", fail_new), self.assertRaises(PermissionError) as caught:
+            with self.output() as stage:
+                (stage/"setup.exe").write_bytes(b"new")
+        self.assertEqual((self.target/"setup.exe").read_bytes(), b"old")
+        self.assertEqual((stage/"setup.exe").read_bytes(), b"new")
+        self.assertIn(str(stage), caught.exception.__notes__[0])
+
+    def lock_staging(self, code=5):
+        rename = Path.rename
+        def locked(path, dest):
+            if path.name == "new" and dest == self.target:
+                error = PermissionError("暂存文件不共享删除权限")
+                error.winerror = code
+                raise error
+            return rename(path, dest)
+        self.enterContext(patch.object(Path, "rename", locked))
+        self.enterContext(patch.object(build_desktop.time, "sleep"))
+
+    def test_locked_staging_copies_entire_release_and_finishes_with_checksums(self):
+        self.lock_staging()
+        original = build_desktop.copy_verified
+        with patch.object(build_desktop, "copy_verified", wraps=original) as copy:
+            for version in (b"first", b"replacement"):
+                files = {"setup.exe": version, "PixelFlow/resources/app.dll": version,
+                         "artifacts.origin.sig": b"signature", "SHA256SUMS.txt": b"manifest"}
+                with self.output() as stage:
+                    for name, contents in files.items():
+                        file = stage/name
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(contents)
+                self.assertEqual(Path(copy.call_args.args[0]).name, "SHA256SUMS.txt")
+                for name, contents in files.items():
+                    self.assertEqual((self.target/name).read_bytes(), contents)
+                self.assertEqual(list(self.dest.iterdir()), [self.target])
+
+    def test_bad_copy_restores_previous_and_keeps_new_original(self):
+        self.lock_staging(32)
+        self.target.mkdir(parents=True)
+        (self.target/"setup.exe").write_bytes(b"old")
+        def corrupt(source, dest):
+            Path(dest).write_bytes(b"truncated")
+            return dest
+        with patch.object(build_desktop.shutil, "copy2", corrupt), self.assertRaisesRegex(OSError, "校验失败"):
+            with self.output() as stage:
+                (stage/"setup.exe").write_bytes(b"new")
+        self.assertEqual((self.target/"setup.exe").read_bytes(), b"old")
+        self.assertEqual((stage/"setup.exe").read_bytes(), b"new")
+
+    def test_copy_keeps_local_data_without_duplicate_package(self):
+        self.lock_staging()
+        local = Path("PixelFlow/workspace/settings")
+        (self.target/local).parent.mkdir(parents=True)
+        (self.target/local).write_bytes(b"settings")
+        with self.output() as stage:
+            (stage/"PixelFlow").mkdir()
+            (stage/"setup.exe").write_bytes(b"new")
+        self.assertEqual((self.target/"setup.exe").read_bytes(), b"new")
+        self.assertFalse((self.target/local).exists())
+        self.assertEqual((stage.parent/"previous"/local).read_bytes(), b"settings")
+        self.assertFalse(stage.exists())
+
+    def test_copy_does_not_merge_into_another_build(self):
+        self.lock_staging(33)
+        with self.assertRaises(FileExistsError):
+            with self.output() as stage:
+                (stage/"setup.exe").write_bytes(b"new")
+                # 模拟重试换名时，另一进程抢先建好了同名输出目录。
+                def concurrent_build(_delay):
+                    self.target.mkdir(exist_ok=True)
+                    (self.target/"setup.exe").write_bytes(b"other")
+                build_desktop.time.sleep.side_effect = concurrent_build
+        self.assertEqual((self.target/"setup.exe").read_bytes(), b"other")
+        self.assertEqual((stage/"setup.exe").read_bytes(), b"new")
+
+    def test_transient_windows_file_lock_is_retried(self):
+        locked = PermissionError("暂时占用")
+        locked.winerror = 5
+        with patch.object(Path, "rename", side_effect=[locked, None]) as rename, \
+             patch.object(build_desktop.time, "sleep") as sleep:
+            build_desktop.rename_output(self.dest/"new", self.target)
+        self.assertEqual(rename.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_failed_rollback_preserves_recovery_copy(self):
+        self.target.mkdir(parents=True)
+        (self.target/"setup.exe").write_bytes(b"old")
+        rename = Path.rename
+        def only_move_old(path, dest):
+            if dest == self.target:
+                raise PermissionError("目标被占用")
+            return rename(path, dest)
+        with patch.object(Path, "rename", only_move_old), self.assertRaisesRegex(OSError, "旧文件保留在"):
+            with self.output() as stage:
+                (stage/"setup.exe").write_bytes(b"new")
+        self.assertEqual((stage.parent/"previous/setup.exe").read_bytes(), b"old")
+
+    def test_local_data_kept_outside_new_release(self):
+        for relative in ("PixelFlow/workspace/settings", "PixelFlow/models/weights",
+                         "PixelFlow/runtime/python", "交付备注.txt"):
+            with self.subTest(relative=relative):
+                old = self.target/relative
+                old.parent.mkdir(parents=True, exist_ok=True)
+                old.write_bytes(b"personal")
+                with self.output() as stage:
+                    (stage/"PixelFlow").mkdir()
+                self.assertFalse(old.exists())
+                self.assertEqual((stage.parent/"previous"/relative).read_bytes(), b"personal")
+
+
 class DesktopVersionTests(TestCase):
     def test_icon_contains_taskbar_and_high_dpi_sizes(self):
         from PIL import Image

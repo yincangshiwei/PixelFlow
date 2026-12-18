@@ -30,7 +30,44 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     return BEN3(str(checkpoint), device=device), device
 
 
-def _predict(model, items: list[dict], return_mask: bool) -> list[dict]:
+def _choose_mask(masks, scores, guide, native: int) -> int:
+    """只用可信证据复核自动选择，前景和背景分别取均值，避免大块留白主导结果。"""
+    import numpy as np
+
+    fg, bg = guide == 255, guide == 0
+    if min(fg.mean(), bg.mean()) < 0.005:
+        return native
+    separation = (masks[:, fg].mean(axis=1) - masks[:, bg].mean(axis=1)) / 255
+    # 模型输出的是排序 logits。限制先验影响，证据差异不足 3 个百分点时保留原选项。
+    quality = separation - 0.1 * np.clip(scores[native] - scores, 0, 1)
+    best = int(quality.argmax())
+    return best if quality[best] > quality[native] + 0.03 else native
+
+
+def _guided_masks(model, images, items, decisions):
+    import numpy as np
+    from PIL import Image
+
+    # 与项目锁定版本的 predict_masks 使用相同的输入归一化、双线性采样及 8 位取整。
+    batch = model._rgb_arrays_to_tensor([np.asarray(image) for image in images])
+    candidates, logits = model.predict_hypotheses(batch)
+    masks = []
+    for i, image in enumerate(images):
+        scores = np.asarray(logits[i].tolist())
+        native = chosen = int(scores.argmax())
+        if path := items[i].get("guide"):
+            with Image.open(path) as guide:
+                if guide.mode != "L":
+                    raise ValueError("BEN3 引导图必须是单通道 L 图")
+                # 仅将三张候选缩至证据图大小做对比，最终蒙版从原分辨率候选生成。
+                small = model._postprocess_batch_same_size(candidates[i], guide.size[::-1])
+                chosen = _choose_mask(small, scores, np.asarray(guide), native)
+            decisions[i] = {"native": native, "chosen": chosen}
+        masks.append(model._postprocess_one(candidates[i, chosen:chosen + 1], image.size[::-1]))
+    return masks
+
+
+def _predict(model, items: list[dict], return_mask: bool, hypothesis: int | None = None) -> list[dict]:
     from PIL import Image
 
     images = []
@@ -40,12 +77,18 @@ def _predict(model, items: list[dict], return_mask: bool) -> list[dict]:
         with Image.open(item["input"]) as image:
             images.append(_prepare_rgb(image))
 
-    # 一次 forward 处理整个批次，按官方评分选取每张图片的最佳遮罩。
-    masks = model.predict_masks(images)
+    # 手动选择优先。混合批次中仅有引导图的图片需要复核，整批仍只推理一次。
+    decisions = [{} for _ in items]
+    if hypothesis is not None:
+        masks = model.predict_masks(images, hypothesis=hypothesis)
+    elif any(item.get("guide") for item in items):
+        masks = _guided_masks(model, images, items, decisions)
+    else:
+        masks = model.predict_masks(images)
     if len(masks) != len(images):
         raise RuntimeError("BEN3 返回的遮罩数量与输入不符")
     results = []
-    for item, image, array in zip(items, images, masks):
+    for item, image, array, decision in zip(items, images, masks, decisions):
         mask = Image.fromarray(array)
         if mask.mode != "L" or mask.size != image.size:
             raise RuntimeError("BEN3 返回的遮罩格式或尺寸无效")
@@ -54,19 +97,21 @@ def _predict(model, items: list[dict], return_mask: bool) -> list[dict]:
         dest = Path(item["output"])
         dest.parent.mkdir(parents=True, exist_ok=True)
         (mask if return_mask else image).save(dest, format="PNG")
-        results.append({"ok": True, "size": list(mask.size), "output_kind": "mask" if return_mask else "rgba"})
+        results.append({"ok": True, "size": list(mask.size),
+                        "output_kind": "mask" if return_mask else "rgba", **decision})
     return results
 
 
-def _infer_one(model, input_path, output_path, refine, *, return_mask=False):
+def _infer_one(model, input_path, output_path, refine, *, return_mask=False, hypothesis=None, guide=None):
     if refine:
         raise ValueError("BEN3 公开版不支持 BEN2 边缘精炼")
-    return _predict(model, [{"input": input_path, "output": output_path}], return_mask)[0]
+    item = {"input": input_path, "output": output_path, "guide": guide}
+    return _predict(model, [item], return_mask, hypothesis)[0]
 
 
-def _infer_batch_masks(model, device, items):
+def _infer_batch_masks(model, device, items, *, hypothesis=None):
     return {"ok": True, "output_kind": "mask", "batch_size": len(items),
-            "items": _predict(model, items, True)}
+            "items": _predict(model, items, True, hypothesis)}
 
 
 def main(argv: list[str] | None = None) -> int:

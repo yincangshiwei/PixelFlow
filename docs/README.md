@@ -14,6 +14,8 @@
 
 也可以点击 **工作流 → 选择模板 → 官方模板**，在「文档排版」中选择 **图片排版 PDF**。首次进入工作流时画布为空，载入模板后可以先改参数、核对清单，再点 **运行流程**。如果图片需要统一白底，参阅[三步排版工作流](workflow.md#第一个工作流)。
 
+多张图片默认启用[批量加速](settings.md#批量加速)。点击顶栏右侧的 **闪电图标** 即可切换档位，也可以按 `Ctrl+K` 搜索「批量加速」。单功能和工作流共用这项设置。
+
 ## 按任务查找
 
 点击 **全部工具** 或按 `Ctrl+K` 打开工具面板。输入名称、用途或[开发清单](功能开发清单.md)编号，按 `Enter` 打开首项。点击星标固定工具，在 **[我的常用](settings.md#常用工具与工作流模板)** 直接拖动排序、创建分组。顶栏同步显示分组下拉菜单，窄窗口也能从工具库找到所有固定项。**工作流** 始终显示在顶栏。
@@ -22,7 +24,7 @@
 
 | 功能 | 适合的任务 | 直接看示例 |
 | --- | --- | --- |
-| [透明图处理](features/transparent.md) | 去背景、裁边、留白、统一主体大小 | [给透明商品图加底色](features/transparent.md#统一商品图尺寸) |
+| [透明图处理](features/transparent.md) | [智能抠图增强](features/transparent.md#智能抠图增强)、裁边、留白、统一主体大小 | [给透明商品图加底色](features/transparent.md#统一商品图尺寸) |
 | [基础处理](features/basic.md) | 格式转换、压缩、DPI、命名 | [批量生成带编号的 JPG](features/basic.md#批量生成带编号的-jpg) |
 | [高清放大](features/upscale.md) | ImageSR 增强与放大、DLSS 单趟或多趟放大 | [ImageSR](features/upscale.md#imagesr-放大) · [DLSS 放大两倍](features/upscale.md#dlss-5-放大两倍) |
 | [排版导出](features/layout.md) | 排序、分组、排版、页面文字 | [八张图排成两页](features/layout.md#八张图排成两页) |

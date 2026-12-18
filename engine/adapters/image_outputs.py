@@ -148,7 +148,7 @@ def metadata_fields(options, filename):
     return result
 
 
-def save_metadata(target, options, *, confirm_overwrite, cancelled, original_name=None):
+def save_metadata(target, options, *, confirm_overwrite, cancelled, original_name=None, before_commit=None):
     fields = metadata_fields(options, original_name or target.source)
     missing = set(fields).difference(fields_for_format(target.format))
     if missing:
@@ -157,7 +157,7 @@ def save_metadata(target, options, *, confirm_overwrite, cancelled, original_nam
         target.source, target.path, fields, clear_all=options["clear_all"],
         target_format=target.format if options["enable_convert"] else None,
         enable_convert=options["enable_convert"], target=target,
-        confirm_overwrite=confirm_overwrite, cancelled=cancelled,
+        confirm_overwrite=confirm_overwrite, cancelled=cancelled, before_commit=before_commit,
     )
     warnings = list(target.warnings)
     if details.get("format_note"):

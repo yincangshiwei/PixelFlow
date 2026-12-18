@@ -38,8 +38,10 @@ from pathlib import Path
 
 if __package__:
     from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from .pixelflow_device import device_meta, is_oom as _is_oom
 else:  # 使用模型独立环境直接运行本脚本
     from pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from pixelflow_device import device_meta, is_oom as _is_oom
 
 # 与官方 README / BEN2 业务侧预缩放一致
 _INFER_SIZE = (1024, 1024)
@@ -134,28 +136,7 @@ def _build_transform():
 
 
 def _device_meta(device: str) -> dict:
-    """ready 时附带显存与建议 batch，供主进程自适应。"""
-    meta = {"device": device, "vram_gb": 0.0, "recommend_batch": 1}
-    if device != "cuda":
-        return meta
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return meta
-        props = torch.cuda.get_device_properties(0)
-        vram = float(props.total_memory) / (1024 ** 3)
-        meta["vram_gb"] = round(vram, 2)
-        # RMBG2 ~BiRefNet 比 BEN2 更吃显存，略保守
-        if vram < 6.0:
-            meta["recommend_batch"] = 1
-        elif vram < 10.0:
-            meta["recommend_batch"] = 2
-        else:
-            meta["recommend_batch"] = 3
-    except Exception:
-        pass
-    return meta
+    return device_meta(device, rmbg=True)
 
 
 def _emit(obj: dict) -> None:
@@ -176,19 +157,6 @@ def _prepare_rgb(img):
         bg.paste(rgba, mask=rgba.split()[-1])
         return bg
     return img.convert("RGB")
-
-
-def _is_oom(exc: BaseException) -> bool:
-    msg = f"{type(exc).__name__}: {exc}".lower()
-    keys = (
-        "out of memory",
-        "cuda out of memory",
-        "oom",
-        "cublas_status_alloc_failed",
-        "cudnn_status_alloc_failed",
-        "hip out of memory",
-    )
-    return any(k in msg for k in keys)
 
 
 def _predict_masks(model, device: str, pil_rgbs: list, transform) -> list:

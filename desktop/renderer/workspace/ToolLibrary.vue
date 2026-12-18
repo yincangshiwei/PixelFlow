@@ -8,7 +8,7 @@ import {popup} from '../shared/browser'
 import {drafts} from './editor'
 import {mattingStatus,upscaleStatus,imageSrStatus,system} from './runtimeSettings'
 import {navigationOrder,recent,togglePin} from './navigation'
-import {groups,pages,tools,type Tool} from './tools'
+import {batchSettings,groups,pages,tools} from './tools'
 import FavoriteTools from './FavoriteTools.vue'
 import '../styles/tools.css'
 
@@ -29,7 +29,7 @@ const tabs=computed(()=>[
 const terms=computed(()=>query.value.trim().toLowerCase().split(/\s+/).filter(Boolean))
 const sections=computed(()=>{
   if(terms.value.length){
-    const matched=tools.filter(t=>{
+    const matched=[...tools,batchSettings].filter(t=>{
       const words=[t.name,t.task,t.group,t.description,t.keywords,t.target,...(t.examples??[]),t.layout?'待开发':''].join(' ').toLowerCase()
       return terms.value.every(w=>words.includes(w)||words.replace(/\s/g,'').includes(w))
     })
@@ -51,8 +51,13 @@ function reset(){
   choose('全部工具')
   search.value?.focus()
 }
+function open(id:string){
+  if(id!==batchSettings.id)return emit('select',id)
+  popup.value=''
+  nextTick(()=>document.getElementById(id)?.click())
+}
 function submit(event:KeyboardEvent){
-  if(!event.isComposing&&first.value&&terms.value.length)emit('select',first.value.id)
+  if(!event.isComposing&&first.value&&terms.value.length)open(first.value.id)
 }
 const engineState=computed(()=>{
   const matting=mattingStatus(drafts.transparent_image.matting_model)
@@ -100,7 +105,7 @@ onMounted(()=>{
      <div class="tool-grid" v-if="section.items.length">
       <div v-for="t in section.items" :key="t.id" class="tool-card" :class="{'is-current':t.id===current}">
        <button class="tool-open" :data-tool="t.id" :data-task="t.task" :aria-label="t.name"
-        :title="t.task?t.task+' · 待开发 · '+t.description:t.description" @click="emit('select',t.id)">
+        :title="t.task?t.task+' · 待开发 · '+t.description:t.description" @click="open(t.id)">
         <span class="tool-glyph"><component :is="t.icon"/></span>
         <span class="tool-copy">
          <span class="tool-label"><b>{{t.name}}</b>
@@ -112,13 +117,13 @@ onMounted(()=>{
          <small>{{t.description}}</small>
         </span>
        </button>
-       <button v-if="t.id!=='workflow'" class="icon quiet pin-tool"
+       <button v-if="t.id!=='workflow'&&t.id!==batchSettings.id" class="icon quiet pin-tool"
         :aria-label="(navigationOrder.includes(t.id)?'取消固定':'固定')+t.name"
         :title="navigationOrder.includes(t.id)?'取消固定':'固定到顶栏'"
         :aria-pressed="navigationOrder.includes(t.id)" @click="togglePin(t.id)">
         <Star :fill="navigationOrder.includes(t.id)?'currentColor':'none'"/>
        </button>
-       <span v-else class="pin-tool" title="工作流已固定"><Pin/></span>
+       <span v-else-if="t.id==='workflow'" class="pin-tool" title="工作流已固定"><Pin/></span>
       </div>
      </div>
      <div class="empty tool-empty" v-else>

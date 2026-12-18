@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED,ThreadPoolExecutor,wait
 from threading import Event,Lock,Thread
 from time import monotonic
@@ -9,6 +10,7 @@ from core.diagnostics import describe_error
 from uuid import uuid4
 
 from engine.adapters.memory import available_bytes
+from engine.adapters.resources import cpu_limit,memory_budget
 from engine.adapters.state import atomic_json,current_version
 from engine.adapters.workflow_artifacts import Artifacts
 from engine.adapters.workflow_store import WorkflowStore,now,read
@@ -16,11 +18,23 @@ from engine.application.workflow_plan import Planner, SourceProbes
 from engine.features.registry import check_resources
 
 
-def worker_limit(plan):
+def worker_limit(plan,level="standard"):
     # 按每像素 32 字节为色彩转换、蒙版和临时画布留出空间，显存任务另共用独占槽。
+    if level=="off":
+        return 1
     required = max(96*1024**2,plan.max_pixels*32)
-    available = available_bytes()
-    return max(1,min(plan.concurrency,(available//2)//required))
+    return max(1,min(plan.concurrency,memory_budget(available_bytes(),level)//required))
+
+
+def _shares(plan,nodes,models,limit):
+    # 在没有在途节点时重算。已完成分支、目录和素材入口不再占用图片处理预算。
+    pending = {k for k,state in nodes.items() if state=="waiting"}
+    parents = [[p for p in plan.steps[k].parents if p in pending] for k in pending]
+    children = Counter(p for group in parents for p in group)
+    branches = sum(not group for group in parents)+sum(n-1 for n in children.values())
+    # 所有模型节点合计最多占一份，纯模型分支可独用整个预算。
+    slots = sum(bool(plan.steps[k].groups) for k in pending-models)+bool(pending & models)
+    return max(1,min(limit,branches,slots))
 
 
 class Workflows:
@@ -115,11 +129,14 @@ class Workflows:
 
     def _launch(self,plan,state,receipts,folder):
         job = {"run_id":state["run_id"],"attempt":state["attempt"]}
-        state.update(status="running",time=now(),reasons={},origins={},peak=0,concurrency=worker_limit(plan))
+        runtime = self.features.runtime
+        level = runtime.settings.get("batchAcceleration","standard") if runtime else "standard"
+        limit = min(worker_limit(plan,level),cpu_limit(level)) if level!="off" else 1
+        state.update(status="running",time=now(),reasons={},origins={},peak=0,concurrency=limit)
         self.store.save(state)
         self.stop = Event()
         self.active = job
-        self.thread = Thread(target=self._run,args=(plan,state,receipts,folder,self.stop),name="workflow",daemon=True)
+        self.thread = Thread(target=self._run,args=(plan,state,receipts,folder,self.stop,level),name="workflow",daemon=True)
         self.thread.start()
         return job
 
@@ -135,7 +152,7 @@ class Workflows:
         if self.thread:
             self.thread.join()
 
-    def _run(self,plan,state,receipts,folder,stop):
+    def _run(self,plan,state,receipts,folder,stop,level):
         job = self.active.copy()
         serial = Lock()
         nodes = state["nodes"]
@@ -226,8 +243,14 @@ class Workflows:
 
         def schedule():
             active = {}
+            models = {k for k,s in plan.steps.items() if s.kind=="upscale" or
+                      (s.kind=="transparent_image" and s.options["enable_matting"])}
             with ThreadPoolExecutor(max_workers=state["concurrency"],thread_name_prefix="node") as pool:
                 while active or "waiting" in nodes.values():
+                    if not active:
+                        artifacts.share = _shares(plan,nodes,models,state["concurrency"])
+                    # 负载上升时收紧后续派发，不中断在途节点。
+                    limit = min(state["concurrency"],worker_limit(plan,level),cpu_limit(level)) if level!="off" else 1
                     for key,step in plan.steps.items():
                         if nodes[key]!="waiting":
                             continue
@@ -238,7 +261,10 @@ class Workflows:
                         if failed:
                             origin = state["origins"].get(failed,failed)
                             status(key,"blocked",{"origin":origin,"reason":plan.steps[origin].label+" 执行失败"})
-                        elif len(active)<state["concurrency"] and all(nodes[a]=="success" for a in step.parents):
+                        elif len(active)<limit and all(nodes[a]=="success" for a in step.parents):
+                            # 整个模型节点独占，避免小批之间反复切换模型。跳过等待者，继续派发 CPU 分支。
+                            if key in models and not models.isdisjoint(active.values()):
+                                continue
                             status(key,"running",{"detail":step.detail,"source":step.source})
                             active[pool.submit(artifacts.process,step)]=key
                             state["peak"] = max(state["peak"],len(active))
@@ -266,8 +292,8 @@ class Workflows:
                     release()
         try:
             emit("started",None,{"name":state["name"],"concurrency":state["concurrency"],
-                                 "total":len(nodes),"previous":job["attempt"]-1})
-            artifacts = Artifacts(plan,self.features,self.store.scratch(folder),stop,receipts,emit)
+                                 "total":len(nodes),"previous":job["attempt"]-1,"batch_acceleration":level})
+            artifacts = Artifacts(plan,self.features,self.store.scratch(folder),stop,receipts,emit,level=level)
             restore()
             schedule()
         except Exception as exc:

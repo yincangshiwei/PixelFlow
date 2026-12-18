@@ -1,7 +1,6 @@
 """单一执行者拥有本轮状态。请求线程只负责排队、请求取消与检查任务身份。"""
 import logging
 import os
-from .image_schedule import run_ordered
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -9,17 +8,23 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from threading import Event, Lock
 from time import monotonic
-from core.diagnostics import describe_error
 from uuid import uuid4
 
+from core.diagnostics import describe_error
+from .image_schedule import MattingPipeline, run_ordered
 from engine.domain.batch import Plan, Session
 from engine.features.registry import check_resources
 from engine.adapters.state import current_version, version
+from engine.adapters.output_commit import check_source
+from engine.adapters.transparent import load_source, write_result
 
 
 class Batches:
-    def __init__(self, process: Callable, journals, publish: Callable, store, resumable, validate=None, *, parallel=False):
+    def __init__(self, process: Callable, journals, publish: Callable, store, resumable, validate=None, *,
+                 parallel=False, features=None, protect_target=None):
         self._parallel = parallel
+        self._features = features
+        self._protect_target = protect_target
         self._validate = validate
         self._process = process
         self._journals = journals
@@ -131,8 +136,11 @@ class Batches:
     def _run(self, session, targets, mode, previous, ids, stop):
         seq = 0
         plan = session.plan
+        runtime = getattr(self._features, "runtime", None)
+        level = getattr(runtime, "settings", {}).get("batchAcceleration", "standard")
         started = monotonic()
         journal_error = None
+        scheduling_error = None
 
         def emit(kind, payload, target=None):
             nonlocal seq, journal_error
@@ -164,6 +172,7 @@ class Batches:
 
         try:
             emit("started", {
+                "batch_acceleration": level,
                 "plan_id": plan.plan_id, "mode": mode, "previous_job_id": previous or None,
                 "count": len(targets), "options": deepcopy(plan.options),
                 "policy": asdict(plan.policy), "runtime": plan.runtime, "batch_count": len(plan.targets),
@@ -213,14 +222,36 @@ class Batches:
                         "elapsed_ms": round((monotonic() - begin) * 1000),
                     }, target)
 
-            parallel = (self._parallel and plan.feature_id == "basic_process" and len(targets) > 1
-                        and not plan.policy.overwrite and (os.cpu_count() or 1) > 1
-                        and any(plan.options.get(k) for k in ("enable_compress", "enable_format", "enable_dpi")))
-            run_ordered(targets, begin_item, process, settle, stop, parallel=parallel)
+            parallel = (self._parallel and level != "off" and len(targets) > 1
+                        and not plan.policy.overwrite and (os.cpu_count() or 1) > 1)
+            pipeline = None
+            if parallel and self._features and plan.feature_id == "transparent_image":
+                def load(target):
+                    self._protect_target(target)
+                    check_resources(plan.resources)
+                    check_source(target)
+                    return load_source(target.source)
+
+                def save(target, image, details, gate):
+                    check_resources(plan.resources)
+                    self._protect_target(target)
+                    return write_result(target, image, details, plan.options, cancelled=stop.is_set,
+                                        before_commit=gate)
+
+                pipeline = MattingPipeline(self._features.compute, load, save)
+            run_ordered(targets, begin_item, process, settle, stop, parallel=parallel, level=level,
+                        feature=plan.feature_id, options=plan.options, matting=pipeline)
+        except Exception as exc:
+            logging.exception("批次调度失败")
+            scheduling_error = describe_error(exc)
+            for target in targets:
+                if session.status[target.entry_id] == "running":
+                    session.status[target.entry_id] = "cancelled"
+                    emit("interrupted", {"order": target.order}, target)
         finally:
             counts = session.counts(targets)
             whole = session.counts(plan.targets)
-            if journal_error:
+            if journal_error or scheduling_error:
                 status = "failed"
             elif stop.is_set() and counts["unfinished"]:
                 status = "cancelled"
@@ -230,4 +261,5 @@ class Batches:
                 "status": status, "round": counts, "batch": whole,
                 "elapsed_ms": round((monotonic() - started) * 1000),
                 **({"log_error": journal_error} if journal_error else {}),
+                **({"reason": scheduling_error} if scheduling_error else {}),
             })

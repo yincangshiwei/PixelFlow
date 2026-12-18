@@ -8,6 +8,7 @@ import {running} from '../jobs/run'
 import {imageSrPending} from '../preview/request'
 import {workflowRunning} from '../workflow/session'
 import {dark,drafts} from './editor'
+import {setMattingModel} from '../domain/matting'
 import Migration from './Migration.vue'
 import RuntimeDevelopment from './RuntimeDevelopment.vue'
 import RuntimeMatting from './RuntimeMatting.vue'
@@ -23,10 +24,7 @@ const sections={
  upscale:{name:'高清放大引擎',icon:Maximize2}
 }
 const processing=computed(()=>running.value||workflowRunning.value)
-watch(()=>runtime.model,id=>{
-  drafts.transparent_image.matting_model=id
-  if(id!=='ben2')drafts.transparent_image.matting_refine=false
-})
+watch(()=>runtime.model,id=>setMattingModel(drafts.transparent_image,id))
 watch([settingsPage,popup,imageSrPending],([tab,dialog,pending])=>{
  if(dialog==='settings'&&tab!=='workspace'&&!pending&&!system.value?.report.uv&&!operation.value)
    void startOperation('detect')

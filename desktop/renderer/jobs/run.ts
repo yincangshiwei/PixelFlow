@@ -2,6 +2,7 @@ import {computed,ref,watch,reactive} from 'vue'
 import {catalog,features,clone,full,dim,defaults,type Feature,type Drafts,type Status} from '../domain/catalog'
 import {type Target, modes,type ResultFile} from '../domain/plan'
 import {upscale} from '../domain/layout'
+import {mattingSummary} from '../domain/matting'
 import {feature,drafts,issue,policy,targets,formOK,planId,confirmRequired,recalculate,fault,toRows,planning} from '../workspace/editor'
 import {statuses,errors,items,checked,acceptWrittenSource} from '../workspace/materials'
 import {log,allLogs} from './logs'
@@ -45,7 +46,7 @@ export function detail(b:Batch,t:Target){
  switch(b.feature){
   case 'transparent_image':{
    const p=d.transparent_image
-   return [p.enable_matting?p.matting_model.toUpperCase()+(p.matting_model==='ben2'&&p.matting_refine?' 精炼':''):'',
+   return [mattingSummary(p),
      p.enable_trim?'裁边 α > '+p.alpha_threshold:'',
      p.enable_layout?'画布 '+dim(p.canvas_w,p.canvas_h)+' · 主体 '+p.subject_percent+'%':'原始尺寸',
      t.extra?'透明副本 '+t.extra:''].filter(Boolean).join(' · ')

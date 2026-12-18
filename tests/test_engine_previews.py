@@ -206,6 +206,33 @@ class PreviewCache(LocalCase):
             self.assertEqual(calls, [1, 3, 5])
             self.assertFalse(list(self.engine.previews.directory.glob("*.png")))
 
+    def test_ben3_candidates_partition_masks_and_protection_reuses_raw_prediction(self):
+        runtime = self.engine.runtime
+        options = dict(enable_matting=True, matting_model="ben3", enable_layout=False)
+
+        def predict(image, *, hypothesis, **kwargs):
+            mask = image.copy()
+            mask.paste((200, 80, 20, 10 if hypothesis is None else 40 + hypothesis), (60, 25, 130, 70))
+            return mask
+
+        def center(**changes):
+            result = self.preview(options={**options, **changes})
+            with Image.open(self.file(result)) as image:
+                return image.convert("RGBA").getpixel((75, 40))[3]
+
+        with patch.object(runtime, "require_model"), patch.object(runtime, "snapshot", return_value={}), \
+             patch("core.processors.transparent_processor.ensure_matting_session_ready", return_value={}), \
+             patch("core.processors.transparent_processor.remove_background", side_effect=predict) as infer:
+            self.assertEqual(center(), 10)
+            self.assertEqual(center(matting_protect_interior=True), 255)
+            self.assertEqual(center(alpha_threshold=1), 10)
+            self.assertEqual(infer.call_count, 1)
+            for candidate in (0, 1, 2):
+                self.assertEqual(center(ben3_hypothesis=str(candidate)), 40 + candidate)
+                self.assertEqual(center(ben3_hypothesis=str(candidate), matting_protect_interior=True), 255)
+            self.assertEqual(center(ben3_hypothesis="0", alpha_threshold=2), 40)
+            self.assertEqual([call.kwargs["hypothesis"] for call in infer.call_args_list], [None, 0, 1, 2])
+
     def test_model_device_and_refine_partition_inference_but_layout_and_viewport_reuse_it(self):
         runtime = self.engine.runtime
         weights = self.root / "weights.bin"

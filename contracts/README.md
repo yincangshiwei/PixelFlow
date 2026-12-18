@@ -104,7 +104,7 @@ try {
 | `session.list / snapshot`、`history.list / query` | 先列出批次，再分段恢复计划和状态。历史日志按区域查询，可用批次、节点、级别、关键词和游标缩小范围 |
 | `workflow.plan / start / cancel / retry` | 先预检输入、节点依赖、目标冲突和目录权限，再按 plan_id 开始。start 可附最终显示名称 name。重试传原 run_id、attempt 和 execution_key，覆盖需要重新确认 |
 | `workflow.list / snapshot / replay` | 从运行历史恢复流程、计划、节点状态和按序号追加的事件。重放用 after_seq 翻页 |
-| `runtime.get / update / start / cancel` | 探测、校验和维护本机环境。维护期间由服务限制冲突操作 |
+| `runtime.get / update / start / cancel` | 探测、校验和维护本机环境。用 `runtime.update` 的 `patch.batchAcceleration` 修改本机档位。`off` 逐项执行，`standard`（默认）按步骤分批处理，`high` 在相同的抠图资源上限内并行执行下一批推理和上一批后处理，其他批量任务可使用更多 CPU 和内存。旧配置 `autoBatch=false` 沿用关闭。运行中禁止修改。单独切换不重载模型，不改变预设与任务指纹。维护期间由服务限制冲突操作 |
 
 ### 素材范围
 

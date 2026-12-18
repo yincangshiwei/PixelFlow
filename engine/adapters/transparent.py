@@ -24,6 +24,15 @@ class ImageProcessor(Protocol):
     def process(self, img: Image.Image, options: dict) -> tuple[Image.Image, dict]: ...
 
 
+def prepare_matting_device(options: dict) -> None:
+    """调用方持有设备锁。只保留当前模型的常驻进程，给下一批推理留出显存。"""
+    from core.matting.inference import shutdown_matting_workers
+    from core.upscale import imagesr, dlss5
+    imagesr.shutdown()
+    dlss5.shutdown_upscale_sessions()
+    shutdown_matting_workers(keep_model=options["matting_model"])
+
+
 def load_source(path: str | Path) -> Image.Image:
     """解码 RAW 或普通图，按 EXIF 转正。嵌入 ICC 时先转 sRGB，保留原始 Alpha。"""
     with load_image(io_path(path), apply_exif_transpose=True) as src:
@@ -88,6 +97,7 @@ def run_image(
     confirm_overwrite: bool = False,
     cancelled: Callable[[], bool] | None = None,
     processor: ImageProcessor | None = None,
+    before_commit: Callable[[], object] | None = None,
 ) -> dict:
     """执行一项目标。模型能力由宿主显式注入，默认禁止接入旧版用户环境。"""
     options = normalize_options(options)
@@ -106,7 +116,7 @@ def run_image(
         details["color_conversion"] = source.info["color_conversion"]
         return write_result(
             item, image, details, options,
-            confirm_overwrite=confirm_overwrite, cancelled=cancelled,
+            confirm_overwrite=confirm_overwrite, cancelled=cancelled, before_commit=before_commit,
         )
 
 
@@ -118,6 +128,7 @@ def write_result(
     *,
     confirm_overwrite: bool = False,
     cancelled: Callable[[], bool] | None = None,
+    before_commit: Callable[[], object] | None = None,
 ) -> dict:
     """同一轮推理的主图及副本分开提交，移除不可序列化的 PIL 资源。"""
     kept = details.pop("_matting_keep_img", None)
@@ -127,7 +138,8 @@ def write_result(
     def encode_main(pending: Path) -> None:
         details.update(save_image(image, options, pending))
 
-    path = commit_file(item, encode_main, confirm_overwrite=confirm_overwrite, cancelled=cancelled)
+    path = commit_file(item, encode_main, confirm_overwrite=confirm_overwrite, cancelled=cancelled,
+                       before_commit=before_commit)
     matting_path = None
     warnings = list(item.warnings)
     if item.extra:

@@ -11,12 +11,14 @@ from core.image_io import is_raw_path
 from core.metadata_utils import detect_true_format
 from core.processors.transparent_processor import TransparentImageProcessor
 from engine.adapters.documents import save_document
+from engine.adapters.image_budget import image_cost
 from engine.adapters.image_outputs import save_metadata,save_processed,encode_image
 from engine.adapters.output_commit import commit_file
 from engine.adapters.output_files import check_folder,file_stamp
 from engine.adapters.paths import io_path
 from engine.adapters.state import atomic_json,current_version,version
-from engine.adapters.transparent import load_source,write_result,save_image
+from engine.adapters.transparent import load_source,write_result,save_image,prepare_matting_device
+from engine.application.image_schedule import MattingPipeline,run_ordered
 from engine.domain.output import OutputTarget,DocumentInput
 from engine.features.registry import check_resources
 
@@ -71,11 +73,14 @@ def _snapshot_hashes(manifest,plan_id,originals):
 
 
 class Artifacts:
-    def __init__(self, plan, features, folder, stop, receipts, emit):
+    def __init__(self, plan, features, folder, stop, receipts, emit, *, level="standard",share=1):
         self.plan = plan
         self.features = features
         self.stage = folder
+        self.stop = stop
         self.cancelled = stop.is_set
+        self.level = level
+        self.share = share
         self.receipts = receipts
         self.emit = emit
         self.records = {}
@@ -197,35 +202,40 @@ class Artifacts:
             self.check()
             atomic_json(manifest,{"plan_id":self.plan.plan_id,"sha256":hashes})
 
-    def stage_item(self, step, index):
+    def _target(self, step, index):
+        """从当前输入记录创建暂存目标。预算探测时也只读，不创建目录或清理检查点。"""
         group = step.groups[index]
-        logical = self.plan.artifacts[step.results[index]]
-        ext = logical["ext"]
+        ext = self.plan.artifacts[step.results[index]]["ext"]
         incoming = self.records[group[0]]
         use_encoded = step.kind in ("metadata_edit","output")
         source = _read(incoming,"encoded" if use_encoded else "pixel")
-        label = self.plan.artifacts[group[0]]["label"]
-        options = step.options
-        if step.kind=="output" and (ext in ("pdf","pptx","docx") or
-                not is_raw_path(source) and detect_true_format(io_path(source))==ext):
-            return incoming
         root = self.stage/str(self.numbers[step.id])
-        root.mkdir(parents=True,exist_ok=True)
         encoded = root/f"{index}.{ext}"
-        if step.id in self.needs_checkpoint:
-            # 该条目尚未提交。重试时仅清理本条目残留，保留其他条目的恢复副本。
-            check_folder(root,self.stage)
-            for pending in (encoded,root/f"{index}-matte.png",root/f"{index}-rgba.png"):
-                pending.unlink(missing_ok=True)
-        extra = str(root/f"{index}-matte.png") if options.get("keep_matting") else None
-        controls = {"confirm_overwrite":False,"cancelled":self.cancelled}
+        extra = str(root/f"{index}-matte.png") if step.options.get("keep_matting") else None
         members = []
         if step.kind=="img2doc":
             for token in group:
                 f = _read(self.records[token])
                 members.append(DocumentInput(token,f,file_stamp(f),self.plan.artifacts[token]["label"]))
-        target = OutputTarget(step.results[index],source,index+1,str(encoded),extra,ext,False,(),str(root),
+        return OutputTarget(step.results[index],source,index+1,str(encoded),extra,ext,False,(),str(root),
                               file_stamp(source),None,None,tuple(members))
+
+    def stage_item(self, step, index):
+        target = self._target(step,index)
+        root,encoded = Path(target.root),Path(target.path)
+        source,ext = target.source,target.format
+        label = self.plan.artifacts[step.groups[index][0]]["label"]
+        options = step.options
+        if step.kind=="output" and (ext in ("pdf","pptx","docx") or
+                not is_raw_path(source) and detect_true_format(io_path(source))==ext):
+            return self.records[step.groups[index][0]]
+        root.mkdir(parents=True,exist_ok=True)
+        if step.id in self.needs_checkpoint:
+            # 该条目尚未提交。重试时仅清理本条目残留，保留其他条目的恢复副本。
+            check_folder(root,self.stage)
+            for pending in (encoded,root/f"{index}-matte.png",root/f"{index}-rgba.png"):
+                pending.unlink(missing_ok=True)
+        controls = {"confirm_overwrite":False,"cancelled":self.cancelled}
         if step.kind=="img2doc":
             result = save_document(target,options,**controls)
             return artifact(encoded,result=result)
@@ -243,24 +253,29 @@ class Artifacts:
                 with self.features.compute if options["enable_matting"] else nullcontext():
                     self.check()
                     if options["enable_matting"]:
-                        from core.upscale.imagesr import shutdown
-                        shutdown()
+                        prepare_matting_device(options)
                     output,info = TransparentImageProcessor().process(image,options.copy())
                 info["color_conversion"] = image.info["color_conversion"]
-                result = write_result(target,output,info,options,**controls)
-                if extra and not result.get("matting_path"):
-                    self.check()
-                    raise ValueError("无法生成透明副本")
-                info.pop("matting_keep_path",None)
-            else:
-                output,info = self.features.transform(step.kind,image,options,label,index+1,self.cancelled)
-                result = save_processed(output,target,options,info,**controls)
-            # result 保留合成前的 RGBA。saved 和末端输出采用原处理器编码，避免二次有损压缩。
-            pixels = encoded
-            if ext!="png" and target.entry_id in self.need_pixels:
-                pixels = root/f"{index}-rgba.png"
-                save_image(output,{"output_format":"png"},pixels)
-            return artifact(pixels,encoded,extra,result)
+                return self._save_transparent(target,output,info,options)
+            output,info = self.features.transform(step.kind,image,options,label,index+1,self.cancelled)
+            result = save_processed(output,target,options,info,**controls)
+            return self._pixels(target,output,result)
+
+    def _save_transparent(self,target,output,info,options):
+        result = write_result(target,output,info,options,cancelled=self.cancelled)
+        if target.extra and not result.get("matting_path"):
+            self.check()
+            raise ValueError("无法生成透明副本")
+        info.pop("matting_keep_path",None)
+        return self._pixels(target,output,result)
+
+    def _pixels(self,target,output,result):
+        # result 保留合成前的 RGBA。saved 和末端输出采用原处理器编码，避免二次有损压缩。
+        pixels = target.path
+        if target.format!="png" and target.entry_id in self.need_pixels:
+            pixels = Path(target.root)/f"{target.order-1}-rgba.png"
+            save_image(output,{"output_format":"png"},pixels)
+        return artifact(pixels,target.path,target.extra,result)
 
     def _commit(self,step,index,record,aux=False):
         target = step.targets[index]
@@ -306,14 +321,48 @@ class Artifacts:
     def process(self,step):
         check_resources(step.resources)
         records = {}
-        for index,group in enumerate(step.groups):
+        # 重写上游或原图时逐条核对回执和恢复点。其他条目先独立生成私有暂存，
+        # 仅由当前节点线程按清单顺序提交，其他节点仍只能读取完整成功的节点。
+        parallel = self.level!="off" and len(step.groups)>1 and not any(t["overwrite"] for t in step.targets)
+
+        def cost(index,budget):
+            try:
+                target = self._target(step,index)
+            except (OSError,ValueError):
+                # 将输入异常留给该条目的正式执行，避免越过前序已经派发的条目。
+                return budget
+            return image_cost(target,budget,feature=step.kind,options=step.options)
+
+        def begin(index):
+            group = step.groups[index]
             self.check()
             key = step.results[index]
             check_resources(step.resources)
             label = self.plan.artifacts[group[0]]["label"]
             self.emit("processing",step.id,{"entry_id":key,"order":index+1,"total":len(step.groups),
                         "source":label,"count":len(group),"path":step.targets[index]["path"] if step.targets else ""})
-            record = self._prepare_item(step,index)
+
+        def prepare(index,gate):
+            self.check()
+            return self._prepare_item(step,index)
+
+        def load(index):
+            self.check()
+            return load_source(_read(self.records[step.groups[index][0]]))
+
+        def save(index,output,details,gate):
+            self.check()
+            target = self._target(step,index)
+            Path(target.root).mkdir(parents=True,exist_ok=True)
+            return self._save_transparent(target,output,details,step.options)
+
+        def settle(index,started,record,error):
+            if error is not None:
+                raise error
+            self.check()
+            check_resources(step.resources)
+            key = step.results[index]
+            label = self.plan.artifacts[step.groups[index][0]]["label"]
             if key in self.consumed:
                 records[key] = record
             if step.targets:
@@ -327,8 +376,17 @@ class Artifacts:
                 if key not in self.consumed and step.id not in self.needs_checkpoint and key not in self.resumed:
                     self._release_item(step,record)
             details = record["result"]
+            info = details.get("details",{})
             self.emit("processed",step.id,{"entry_id":key,"order":index+1,"total":len(step.groups),
                       "source":label,"width":details.get("width"),"height":details.get("height"),
                       "pages":details.get("pages"),"warnings":details.get("warnings",[])[:10],
-                      "backend":details.get("details",{}).get("backend","")})
+                      "backend":info.get("backend",""),
+                      **({"matting_batch":info["matting_batch"]} if "matting_batch" in info else {})})
+
+        matting = None
+        if parallel and step.kind=="transparent_image":
+            matting = MattingPipeline(compute=self.features.compute,load=load,save=save)
+        run_ordered(range(len(step.groups)),begin,prepare,settle,self.stop,parallel=parallel,level=self.level,
+                    feature=step.kind,options=step.options,share=self.share,cost=cost,matting=matting)
+        self.check()
         return records

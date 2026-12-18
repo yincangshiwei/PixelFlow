@@ -8,7 +8,7 @@ import type {Requests} from '../../../contracts/requests.mts'
 const modelScope={source:'ModelScope',url:'https://www.modelscope.cn/models/',weight:'model.safetensors'}
 export const models={
  ben3:{...modelScope,name:'BEN3',size:464,vram:4,repo:'PramaLLC/BEN3',git:true,weight:'ben3.safetensors',
-       about:'公开版，自动从多个候选遮罩中选出前景，不含商业融合网络。'},
+       about:'公开版，默认逐图选择蒙版，也可在 AI 抠图中指定三个候选之一。不含商业融合网络。'},
  ben2:{...modelScope,name:'BEN2',size:364,vram:4,repo:'PramaLLC/BEN2',git:true,about:'适合发丝和复杂边缘，支持边缘精炼。'},
  rmbg2:{...modelScope,name:'RMBG 2.0',size:900,vram:6,repo:'briaai/RMBG-2.0',git:false,about:'适合电商和广告素材，不支持边缘精炼。商用前请核对 BRIA 许可。'}
 } satisfies Record<RuntimeOptions['model'],object>
@@ -26,7 +26,7 @@ export const proxies=[
 type Action=Requests['runtime.start']['action']
 type Page='dev'|'matting'|'upscale'
 export const runtime=reactive<RuntimeOptions>({
- python:'',mirror:mirrors[0][1],proxy:proxies[0][1],model:'ben3',device:'auto',enginePath:'',placeholder:false,skipGpu:false,ben3:'',ben2:'',rmbg2:'',
+ python:'',mirror:mirrors[0][1],proxy:proxies[0][1],model:'ben3',device:'auto',enginePath:'',placeholder:false,skipGpu:false,batchAcceleration:'standard',ben3:'',ben2:'',rmbg2:'',
 })
 export const system=shallowRef<RuntimeState>()
 export const settingsPage=ref<'workspace'|Page>('workspace')
@@ -91,7 +91,7 @@ export async function configure(patch:Partial<RuntimeOptions>,note='本机设置
    operationError.value=''
    const data=await api['runtime.update']({patch})
    load(data)
-   recalculate()
+   if(Object.keys(patch).some(k=>k!=='batchAcceleration'))recalculate()
    log('info',note)
    inform(note)
    return true

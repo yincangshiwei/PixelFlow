@@ -2,6 +2,7 @@ import {positions,type Layer,type Transparent,type Drafts} from './catalog.ts'
 import {documentFormats,imageFormats} from './formats.ts'
 import {newLayer} from './layers.ts'
 import {imageSrFactors,marginError,scales} from './layout.ts'
+import {ben3Candidates} from './matting.ts'
 import type {Kind,FlowNode} from './workflow.ts'
 
 export function requireRecord(raw:unknown,keys:string[],label:string):asserts raw is Record<string,any>{
@@ -14,7 +15,8 @@ export function requireRecord(raw:unknown,keys:string[],label:string):asserts ra
 
 const choices:Record<string,string[]>={
   format:documentFormats,target_format:[...imageFormats,'bmp','tiff'],
-  matting_model:['ben3','ben2','rmbg2'],subject_position:positions,detail_restore:['normal','subtle','off'],
+  matting_model:['ben3','ben2','rmbg2'],ben3_hypothesis:['auto',...ben3Candidates],
+  subject_position:positions,detail_restore:['normal','subtle','off'],
   prefix_mode:['custom','keep'],compress_mode:['quality','size'],compress_format:['JPEG','WEBP'],
   nr_preset:['Default','Preset #1','Preset #2','Preset #3'],dlss_model_preset:['Default','J','K','L','M'],ai_gpu:['auto'],
   engine:['dlss5','imagesr'],factor:imageSrFactors,scale_mode:Object.keys(scales),nr_style:['Default','Natural','Cinematic'],

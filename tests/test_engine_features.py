@@ -171,7 +171,9 @@ class Images(LocalCase):
                                           "excel_file": file, "data_column": 2}}}
         result = self.run_plan(self.plan("metadata_edit", options))
         self.assertEqual(result[-1]["payload"]["batch"]["failed"], 1)
-        self.assertEqual(read_image_metadata(result[2]["payload"]["path"])["author"], "匹配作者")
+        matched, = [e["payload"] for e in result if e["type"]=="succeeded"]
+        self.assertEqual(matched["order"], 1)
+        self.assertEqual(read_image_metadata(matched["path"])["author"], "匹配作者")
         self.assertIn("未匹配", result[-2]["payload"]["reason"])
         self.assertFalse((self.out / "PixelFlow_output" / "花 2.jpg").exists())
         self.call("batch.resume", session_id=result[0]["session_id"], job_id=result[0]["job_id"],
@@ -253,7 +255,9 @@ class Overlay(LocalCase):
         self.assertIn("Missing Name", plan["targets"][0]["warnings"][0])
         events = self.run_plan(plan)
         self.assertEqual(events[-1]["payload"]["status"], "completed", events)
-        layers = events[2]["payload"]["details"]["overlays"]
+        first = next(e["payload"] for e in events if e["type"]=="succeeded")
+        self.assertEqual(first["order"], 1)
+        layers = first["details"]["overlays"]
         self.assertEqual([layer["content"] for layer in layers], ["一", "花 1"])
         self.assertEqual(layers[1]["position"], [12, 8])
 

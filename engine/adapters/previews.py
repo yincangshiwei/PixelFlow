@@ -10,6 +10,7 @@ from uuid import uuid4
 from PIL import Image
 
 from core.image_processor import trim_transparent
+from core.matting.interior import protect_interior
 from core.processors.transparent_processor import TransparentImageProcessor
 from engine.features.documents import PreviewPages
 from .image_outputs import preview_encoding
@@ -168,11 +169,18 @@ class Previews:
     def transparent(self, image, options, key):
         details = {}
         if options["enable_matting"]:
-            key = (key, options["matting_model"], options["matting_refine"])
+            source = image
+            key = (key, options["matting_model"], options["matting_refine"],
+                   options["ben3_hypothesis"], options["matting_smart"])
             def infer():
-                return TransparentImageProcessor().matting_many([image.copy()], [options])[0]
+                raw = {**options, "matting_protect_interior": False}
+                return TransparentImageProcessor().matting_many([source.copy()], [raw])[0]
             image, inference = self.images.get(key, infer, lambda pair: _measure(pair[0]))
             details.update(inference)
+            if options["matting_protect_interior"]:
+                key = (key, "protect_interior")
+                image = self.images.get(key, lambda: protect_interior(source, image), _measure)
+                details["matting_protect_interior"] = True
         if options["enable_trim"]:
             threshold = options["alpha_threshold"]
             image, bounds = self.images.get(

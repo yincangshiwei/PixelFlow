@@ -17,7 +17,7 @@ from engine.adapters.image_outputs import copy_renamed, save_processed, save_met
 from engine.adapters.output_commit import check_source
 from engine.adapters.output_files import image_format, path_key
 from engine.adapters.state import current_version
-from engine.adapters.transparent import run_image, load_source, flatten_jpg
+from engine.adapters.transparent import run_image, load_source, flatten_jpg, prepare_matting_device
 from engine.application.output_plan import plan_outputs
 from engine.domain.batch import Plan
 from engine.features.transparent import normalize_options, check_capabilities
@@ -191,10 +191,10 @@ class Features:
         if feature == "metadata_edit":
             return image, {"fields": metadata_fields(options, filename)}
         if feature == "upscale":
+            from core.matting.inference import shutdown_matting_workers
             from core.upscale.dlss5 import upscale_image
             from core.upscale import imagesr
             if options["engine"] == "imagesr":
-                from core.matting.inference import shutdown_matting_workers
                 from core.upscale.dlss5 import shutdown_upscale_sessions
                 from engine.adapters.imagesr import WEIGHT
                 with self.compute:
@@ -208,6 +208,7 @@ class Features:
             engine["protect_transparent"] = engine.pop("protect_alpha")
             with self.compute:
                 imagesr.shutdown()
+                shutdown_matting_workers()
                 return upscale_image(image, params, placeholder=self.runtime.settings["placeholder"])
         if feature == "image_overlay":
             return overlay(image, options, filename)
@@ -227,8 +228,7 @@ class Features:
         if feature == "transparent_image":
             with self.compute:
                 if options["enable_matting"]:
-                    from core.upscale.imagesr import shutdown
-                    shutdown()
+                    prepare_matting_device(options)
                 return (*cache.transparent(image, options, key), fmt)
         if feature == "upscale" and options["engine"] == "imagesr":
             # 批处理也使用同一把可重入锁。等待它时可以退出，无需中断批处理本身。
@@ -258,13 +258,12 @@ class Features:
 
     def process(self, feature, item, options, *, confirm_overwrite, cancelled, before_commit=None):
         check_source(item)
-        controls = dict(confirm_overwrite=confirm_overwrite, cancelled=cancelled)
+        controls = dict(confirm_overwrite=confirm_overwrite, cancelled=cancelled, before_commit=before_commit)
         if feature == "transparent_image":
             if options["enable_matting"]:
                 self.preflight(feature, options)
                 with self.compute:
-                    from core.upscale.imagesr import shutdown
-                    shutdown()
+                    prepare_matting_device(options)
                     return run_image(item, options, processor=TransparentImageProcessor(), **controls)
             return run_image(item, options, **controls)
         if feature == "img2doc":
@@ -272,7 +271,6 @@ class Features:
         if feature == "metadata_edit":
             return save_metadata(item, options, **controls)
         if feature == "basic_process":
-            controls["before_commit"] = before_commit
             if copied := copy_renamed(item, options, **controls):
                 return copied
         with load_source(item.source) as source:

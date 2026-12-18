@@ -12,6 +12,7 @@ export const positions=['top_left','top_center','top_right','middle_left','cente
 export const placeNames=['左上','居上','右上','靠左','居中','靠右','左下','居下','右下']
 
 import type {Layer} from './layers.ts'
+import {maskDefaults} from './matting.ts'
 export type {Layer} from './layers.ts'
 export const metaNames={title:'标题',description:'描述',author:'作者',copyright:'版权',keywords:'标记'}
 export type MetaKey = keyof typeof metaNames
@@ -26,7 +27,7 @@ export const imageSrDefaults={factor:'2',creativity:2}
 export function defaults(){
   return {
     transparent_image:{
-      enable_matting:false, matting_model:'ben3',matting_refine:false,
+      enable_matting:false, matting_model:'ben3',matting_refine:false,...maskDefaults,
       enable_trim:true,alpha_threshold:0,enable_layout:true,canvas_w:3000,canvas_h:3000,
       canvas_color:'#FFFFFF',subject_position:'center',subject_percent:80,
       reserve_left_percent:0,reserve_right_percent:0,reserve_top_percent:0,reserve_bottom_percent:0,

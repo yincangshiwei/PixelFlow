@@ -6,6 +6,7 @@ import PlannedWorkspace from './workspace/PlannedWorkspace.vue'
 import {plannedPage} from './workspace/navigation'
 import ImportSurface from './workspace/ImportSurface.vue'
 import Settings from './workspace/Settings.vue'
+import BatchAcceleration from './workspace/BatchAcceleration.vue'
 import {product} from './workspace/product'
 import About from './workspace/About.vue'
 import AppStatus from './workspace/AppStatus.vue'
@@ -58,6 +59,7 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
     :title="inspectorHidden?'展开操作栏':'收起操作栏'" @click="inspectorHidden=!inspectorHidden">
    <PanelRightOpen v-if="inspectorHidden"/><PanelRightClose v-else/><span>{{inspectorHidden?'展开':'收起'}}操作栏</span>
   </button>
+  <BatchAcceleration/>
   <button class="icon quiet" :title="dark?'切换浅色':'切换深色'" @click="dark=!dark"><Sun v-if="dark"/><Moon v-else/></button>
   <button class="quiet settings-trigger" aria-label="工作区设置" title="工作区、开发环境、抠图模型配置与高清放大引擎" @click="popup='settings'"><Settings2/>设置</button>
   <About/>

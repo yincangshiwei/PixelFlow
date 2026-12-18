@@ -13,7 +13,7 @@
 
 性能（阶段2）：
 - GPU 真 tensor micro-batch（infer_batch），按显存自适应 batch=1~3
-- CPU / refine 强制 batch=1；OOM 自动降半并记住本会话上限
+- CPU / refine 强制 batch=1；OOM 逐级缩小并记住本会话上限
 """
 from __future__ import annotations
 
@@ -25,12 +25,14 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
 
 from core.matting.model_manager import get_matting_manager
 from core.matting.model_registry import get_model_info
+from core.matting.workers.pixelflow_device import error_looks_oom as _error_looks_oom
 from core.runtime.env_manager import get_runtime_manager
 
 
@@ -40,6 +42,28 @@ class MattingError(RuntimeError):
     def __init__(self, message: str = "", *, oom: bool = False):
         super().__init__(message)
         self.oom = bool(oom)
+
+
+@dataclass
+class MattingGuide:
+    """逐图证据和 BEN3 评分结果。L 图中 0 为背景，255 为前景，128 不参与评分。"""
+
+    mask: Image.Image
+    chosen: int | None = None
+    native: int | None = None
+
+    def save(self, input_path: Path) -> Path:
+        if self.mask.mode != "L":
+            raise MattingError("BEN3 引导图必须是单通道 L 图")
+        path = input_path.with_suffix(".guide.png")
+        self.mask.save(path, format="PNG")
+        return path
+
+    def record(self, result: dict) -> None:
+        chosen, native = result.get("chosen"), result.get("native")
+        if any(type(i) is not int or i not in (0, 1, 2) for i in (chosen, native)):
+            raise MattingError("BEN3 未返回有效的候选蒙版编号")
+        self.chosen, self.native = chosen, native
 
 
 # 本进程内已通过环境校验的模型及 CUDA 算子错误，避免每张图重复探测。
@@ -71,6 +95,15 @@ def _workers_dir() -> Path:
     return Path(__file__).resolve().parent / "workers"
 
 
+def _validate_hypothesis(model_id: str, hypothesis: int | None) -> None:
+    if hypothesis is None:
+        return
+    if model_id != "ben3":
+        raise MattingError("仅 BEN3 支持选择候选蒙版")
+    if type(hypothesis) is not int or hypothesis not in (0, 1, 2):
+        raise MattingError("BEN3 候选蒙版编号必须是 0、1 或 2")
+
+
 def _resolve_worker_script(model_id: str) -> Path:
     meta = get_model_info(model_id)
     if meta is None or not meta.worker_script:
@@ -91,17 +124,20 @@ def resolve_device(preference: str | None = None) -> str:
 
 
 def clear_model_cache():
-    """清除环境校验标记并关闭全部常驻 worker"""
+    """显式清理时重置环境校验和 OOM 记录，关闭全部常驻 worker。"""
     with _verified_lock:
         _verified_model_envs.clear()
+    with _batch_caps_lock:
+        _batch_caps.clear()
     shutdown_matting_workers()
 
 
-def shutdown_matting_workers():
-    """关闭所有常驻抠图子进程（批处理结束 / 取消时调用）"""
+def shutdown_matting_workers(*, keep_model: str | None = None):
+    """关闭常驻抠图子进程，可保留当前模型。切换模型时仍记住 OOM 上限。"""
     with _sessions_lock:
-        workers = list(_sessions.values())
-        _sessions.clear()
+        keys = [key for key, worker in _sessions.items()
+                if keep_model is None or worker.model_id != keep_model]
+        workers = [_sessions.pop(key) for key in keys]
     for w in workers:
         try:
             w.close()
@@ -118,12 +154,11 @@ def _probe_error_is_transient(detail: str) -> bool:
         "timed out",
         "依赖探测输出异常",
         "memory",
-        "oom",
         "access is denied",
         "拒绝访问",
         "winerror",
     )
-    return any(k in d for k in keys)
+    return _error_looks_oom(d) or any(k in d for k in keys)
 
 
 def _ensure_model_env_ready(model_id: str) -> Path:
@@ -234,19 +269,6 @@ def _session_key(
     )
 
 
-def _error_looks_oom(text: str) -> bool:
-    d = (text or "").lower()
-    keys = (
-        "out of memory",
-        "cuda out of memory",
-        "oom",
-        "cublas_status_alloc_failed",
-        "cudnn_status_alloc_failed",
-        "hip out of memory",
-    )
-    return any(k in d for k in keys)
-
-
 def _batch_cap_key(model_id: str, device: str, weights_dir: str | None, weights_file: str | None) -> str:
     return _session_key(model_id, device, weights_dir, weights_file)
 
@@ -303,50 +325,17 @@ def recommend_matting_batch_size(
     wdir = str(model_dir) if model_dir else None
     wfile = str(weight_file) if weight_file else None
 
-    # 若常驻会话已启动，优先用其实际 device / vram
-    session = None
-    try:
-        with _sessions_lock:
-            session = _sessions.get(_session_key(mid, dev_pref, wdir, wfile))
-    except Exception:
-        session = None
-
-    act = (actual_device or "").lower()
-    if not act and session is not None:
-        act = str(getattr(session, "_actual_device", "") or "").lower()
-    if not act:
-        act = dev_pref
-
-    vg = vram_gb
-    if vg is None and session is not None:
-        try:
-            vg = float(getattr(session, "vram_gb", 0.0) or 0.0)
-        except (TypeError, ValueError):
-            vg = 0.0
-
-    if act == "cpu":
-        base = 1
-    elif act == "cuda":
-        if vg is None or vg <= 0:
-            # 未知显存：保守 2（注册表建议 ≤3）
-            base = 2
-        elif vg < 4.0:
-            base = 1
-        elif vg < 8.0:
-            base = 2
-        else:
-            base = 3
-    elif session is not None:
-        # auto 但已有会话：用 worker ready 上报
-        if str(getattr(session, "_actual_device", "")).lower() == "cpu":
-            base = 1
-        else:
-            rb = int(getattr(session, "recommend_batch", 1) or 1)
-            base = max(1, min(rb, _MAX_BATCH))
-    else:
-        # auto 且会话未起：保守 1，避免 CPU 误开大 batch
-        base = 1
-
+    if (actual_device or dev_pref).lower() == "cpu":
+        return 1
+    with _sessions_lock:
+        session = _sessions.get(_session_key(mid, dev_pref, wdir, wfile))
+    if session and session.alive:
+        return session.batch_limit()
+    # 尚无进程时的离线估算，不以未知设备或未知显存开启并行。
+    if (actual_device or dev_pref).lower() != "cuda" or not vram_gb:
+        return 1
+    two, three = (6, 10) if mid == "rmbg2" else (4, 8)
+    base = 1 + int(vram_gb >= two) + int(vram_gb >= three)
     cap = get_batch_cap(mid, device=dev_pref, weights_dir=wdir, weights_file=wfile)
     if cap is not None:
         base = min(base, cap)
@@ -384,6 +373,8 @@ class _PersistentMattingWorker:
         self._stderr_thread: threading.Thread | None = None
         self._actual_device = device
         self.vram_gb: float = 0.0
+        self.vram_free_bytes: int | None = None
+        self.vram_cached_bytes: int | None = None
         self.recommend_batch: int = 1
 
     @property
@@ -511,20 +502,40 @@ class _PersistentMattingWorker:
             raise MattingError(f"抠图失败 ({self.model_id}): {err}")
 
         self._actual_device = str(ready.get("device") or self.device)
-        try:
-            self.vram_gb = float(ready.get("vram_gb") or 0.0)
-        except (TypeError, ValueError):
-            self.vram_gb = 0.0
-        try:
-            self.recommend_batch = max(
-                1, min(int(ready.get("recommend_batch") or 1), _MAX_BATCH)
-            )
-        except (TypeError, ValueError):
-            self.recommend_batch = 1
-        if self._actual_device == "cpu":
-            self.recommend_batch = 1
+        self._record_memory(ready)
         with _verified_lock:
             _verified_model_envs.setdefault(self.model_id, "")
+
+    def _record_memory(self, meta: dict) -> None:
+        try:
+            self.vram_gb = float(meta.get("vram_gb") or 0.0)
+        except (TypeError, ValueError):
+            self.vram_gb = 0.0
+        self.recommend_batch = 1
+        self.vram_free_bytes = self.vram_cached_bytes = None
+        if self._actual_device != "cuda":
+            return
+        free, cache = meta.get("vram_free_bytes"), meta.get("vram_cached_bytes")
+        if not all(type(n) is int and n >= 0 for n in (free, cache)):
+            return
+        self.vram_free_bytes, self.vram_cached_bytes = free, cache
+        size = meta.get("recommend_batch")
+        if type(size) is int:
+            self.recommend_batch = max(1, min(size, _MAX_BATCH))
+
+    def batch_limit(self, *, refresh: bool = True) -> int:
+        """显存查询和推理共用一把锁，避免两个请求读到彼此的响应。"""
+        if self._actual_device != "cuda" or not self.alive:
+            return 1
+        with self._lock:
+            if refresh:
+                try:
+                    self._record_memory(self._send_and_recv({"cmd": "ping"}, 5.0))
+                except MattingError:
+                    self._record_memory({})
+            cap = get_batch_cap(self.model_id, device=self.device, weights_dir=self.weights_dir,
+                                weights_file=self.weights_file)
+            return min(self.recommend_batch, cap or _MAX_BATCH)
 
     def _send_and_recv(self, req: dict, timeout: float) -> dict:
         assert self._proc is not None and self._proc.stdin is not None
@@ -543,7 +554,9 @@ class _PersistentMattingWorker:
 
         if not resp.get("ok"):
             err = resp.get("error") or "未知错误"
-            oom = bool(resp.get("oom")) or _error_looks_oom(str(err))
+            oom = resp.get("oom")
+            if not isinstance(oom, bool):
+                oom = _error_looks_oom(str(err))
             _mark_import_failure(self.model_id, str(err))
             if any(
                 k in str(err).lower()
@@ -562,6 +575,8 @@ class _PersistentMattingWorker:
         *,
         refine: bool = False,
         return_mask: bool = False,
+        hypothesis: int | None = None,
+        guide_path: Path | None = None,
         timeout: float = _INFER_TIMEOUT,
     ) -> dict:
         with self._lock:
@@ -575,6 +590,8 @@ class _PersistentMattingWorker:
                     "output": str(output_path),
                     "refine": bool(refine),
                     "return_mask": bool(return_mask),
+                    **({"hypothesis": hypothesis} if hypothesis is not None else {}),
+                    **({"guide": str(guide_path)} if guide_path else {}),
                 },
                 timeout,
             )
@@ -592,6 +609,8 @@ class _PersistentMattingWorker:
         items: list[tuple[Path, Path]],
         *,
         return_mask: bool = True,
+        hypothesis: int | None = None,
+        guide_paths: list[Path | None] | None = None,
         timeout: float | None = None,
     ) -> dict:
         """
@@ -610,12 +629,17 @@ class _PersistentMattingWorker:
             payload_items = [
                 {"input": str(inp), "output": str(outp)} for inp, outp in items
             ]
+            if guide_paths is not None:
+                for item, path in zip(payload_items, guide_paths, strict=True):
+                    if path:
+                        item["guide"] = str(path)
             resp = self._send_and_recv(
                 {
                     "cmd": "infer_batch",
                     "return_mask": bool(return_mask),
                     "refine": False,
                     "items": payload_items,
+                    **({"hypothesis": hypothesis} if hypothesis is not None else {}),
                 },
                 t,
             )
@@ -697,6 +721,8 @@ def _run_worker_oneshot(
     device: str,
     refine: bool,
     return_mask: bool = False,
+    hypothesis: int | None = None,
+    guide_path: Path | None = None,
     weights_dir: str | None,
     weights_file: str | None,
     timeout: int | None = _INFER_TIMEOUT,
@@ -715,6 +741,10 @@ def _run_worker_oneshot(
         cmd.append("--refine")
     if return_mask:
         cmd.append("--return-mask")
+    if hypothesis is not None:
+        cmd.extend(["--hypothesis", str(hypothesis)])
+    if guide_path:
+        cmd.extend(["--guide", str(guide_path)])
     if weights_dir:
         cmd.extend(["--weights-dir", weights_dir])
     if weights_file:
@@ -773,6 +803,8 @@ def _run_worker(
     device: str,
     refine: bool,
     return_mask: bool = False,
+    hypothesis: int | None = None,
+    guide_path: Path | None = None,
     weights_dir: str | None,
     weights_file: str | None,
     timeout: int | None = _INFER_TIMEOUT,
@@ -791,6 +823,8 @@ def _run_worker(
             output_path,
             refine=refine,
             return_mask=return_mask,
+            hypothesis=hypothesis,
+            guide_path=guide_path,
             timeout=t,
         )
     except MattingError:
@@ -812,6 +846,8 @@ def _run_worker(
             device=device,
             refine=refine,
             return_mask=return_mask,
+            hypothesis=hypothesis,
+            guide_path=guide_path,
             weights_dir=weights_dir,
             weights_file=weights_file,
             timeout=int(t),
@@ -905,9 +941,13 @@ def remove_background(
     model_id: str | None = None,
     refine_foreground: bool = False,
     device: str | None = None,
+    *,
+    hypothesis: int | None = None,
+    guide: MattingGuide | None = None,
 ) -> Image.Image:
     """
     对单张图片抠图，返回带 Alpha 的 RGBA 图。
+    BEN3 可指定候选蒙版 0、1、2，None 按模型评分自动选择。
 
     默认（非 refine）：
       预缩放至 1024×1024（与 BEN2 内部一致）→ worker 只回 mask → 主进程贴回原图像素
@@ -916,6 +956,9 @@ def remove_background(
     """
     mgr = get_matting_manager()
     mid = model_id or mgr.get_default_model_id()
+    _validate_hypothesis(mid, hypothesis)
+    if mid != "ben3" or hypothesis is not None:
+        guide = None
     meta = get_model_info(mid)
     if meta is None:
         raise MattingError(f"未知抠图模型: {mid}")
@@ -957,10 +1000,14 @@ def remove_background(
             device=dev,
             refine=refine,
             return_mask=use_mask_path,
+            hypothesis=hypothesis,
+            guide_path=guide.save(in_path) if guide else None,
             weights_dir=str(model_dir) if model_dir else None,
             weights_file=str(weight_file) if weight_file else None,
         )
 
+        if guide:
+            guide.record(meta_out)
         result = Image.open(out_path)
         result.load()
         result = result.copy()
@@ -1022,6 +1069,8 @@ def _run_mask_batch_once(
     device: str,
     weights_dir: str | None,
     weights_file: str | None,
+    hypothesis: int | None = None,
+    guide_paths: list[Path | None] | None = None,
 ) -> dict:
     """向常驻 worker 发 infer_batch；失败时按张回退。"""
     t = max(_INFER_TIMEOUT, len(pairs) * 180)
@@ -1032,7 +1081,8 @@ def _run_mask_batch_once(
             weights_dir=weights_dir,
             weights_file=weights_file,
         )
-        return session.infer_batch(pairs, return_mask=True, timeout=t)
+        return session.infer_batch(pairs, return_mask=True, hypothesis=hypothesis,
+                                   guide_paths=guide_paths, timeout=t)
     except MattingError:
         raise
     except Exception as e:
@@ -1046,30 +1096,46 @@ def remove_background_batch(
     refine_foreground: bool = False,
     device: str | None = None,
     batch_size: int | None = None,
+    *,
+    hypothesis: int | None = None,
+    guides: list[MattingGuide | None] | None = None,
+    batch_sizes: list[int] | None = None,
 ) -> list[Image.Image]:
     """
     批量抠图，返回与输入等长的 RGBA 列表。
 
     - refine=True 或 batch_size=1：逐张 remove_background
-    - 否则：预缩放 + 真 tensor micro-batch；OOM 时降半重试并记住上限
+    - 否则：预缩放 + 真 tensor micro-batch；OOM 时逐级缩小批量重试并记住上限
+    - BEN3 默认每张自动选择，显式指定候选编号时整批共用该编号
+    - 可传入 batch_sizes 接收每张图实际成功的推理批量，包含拆批和单张回退
     单张失败不会静默吞掉：整批按当前策略抛错或由调用方拆分处理。
     """
+    if batch_sizes is not None:
+        batch_sizes[:] = [1] * len(images)
+    if guides is not None and len(guides) != len(images):
+        raise MattingError("引导图数量与抠图输入不符")
     if not images:
         return []
 
-    if refine_foreground or len(images) == 1:
-        return [
-            remove_background(
-                im,
-                model_id=model_id,
-                refine_foreground=refine_foreground,
-                device=device,
-            )
-            for im in images
-        ]
-
     mgr = get_matting_manager()
     mid = model_id or mgr.get_default_model_id()
+    _validate_hypothesis(mid, hypothesis)
+
+    if mid != "ben3" or hypothesis is not None:
+        guides = None
+
+    def single(index: int) -> Image.Image:
+        # CPU、尾批、失败回退均应沿用同一模型和候选编号。
+        if batch_sizes is not None:
+            batch_sizes[index] = 1
+        return remove_background(
+            images[index], model_id=mid, refine_foreground=refine_foreground,
+            device=device, hypothesis=hypothesis, guide=guides[index] if guides else None,
+        )
+
+    if refine_foreground or len(images) == 1:
+        return [single(i) for i in range(len(images))]
+
     meta = get_model_info(mid)
     if meta is None:
         raise MattingError(f"未知抠图模型: {mid}")
@@ -1094,20 +1160,10 @@ def remove_background_batch(
             session.start()
     except MattingError:
         # 会话起不来则逐张（oneshot 回退在 remove_background 内）
-        return [
-            remove_background(im, model_id=mid, refine_foreground=False, device=device)
-            for im in images
-        ]
+        return [single(i) for i in range(len(images))]
 
-    if batch_size is None:
-        bs = recommend_matting_batch_size(
-            mid,
-            device=dev,
-            refine=False,
-            vram_gb=session.vram_gb,
-            actual_device=session._actual_device,
-        )
-    else:
+    bs = _MAX_BATCH
+    if batch_size is not None:
         bs = max(1, min(int(batch_size), _MAX_BATCH))
         # 显式 batch 仍受本会话 OOM 上限约束
         cap = get_batch_cap(mid, device=dev, weights_dir=wdir, weights_file=wfile)
@@ -1123,22 +1179,26 @@ def remove_background_batch(
 
     while idx < n:
         chunk_n = min(bs, n - idx)
+        if batch_size is None and chunk_n > 1:
+            # 预取时的估算可能已过时，送入模型前重新检查。下一批可以随余量恢复。
+            if not session.alive:
+                # OOM 后实际推理已切换到重建的进程，旧进程的快照不能再用。
+                session = _get_or_create_session(
+                    mid, device=dev, weights_dir=wdir, weights_file=wfile
+                )
+            chunk_n = min(chunk_n, session.batch_limit())
         chunk_imgs = images[idx : idx + chunk_n]
         chunk_indices = list(range(idx, idx + chunk_n))
 
         if chunk_n == 1:
-            results[idx] = remove_background(
-                chunk_imgs[0],
-                model_id=mid,
-                refine_foreground=False,
-                device=device,
-            )
+            results[idx] = single(idx)
             idx += 1
             continue
 
         # 准备临时文件
         tmp_dir = Path(tempfile.mkdtemp(prefix="pixelflow_matting_b_"))
         pairs: list[tuple[Path, Path]] = []
+        guide_paths: list[Path | None] = []
         orig_sizes: list[tuple[int, int]] = []
         try:
             for j, im in enumerate(chunk_imgs):
@@ -1147,35 +1207,46 @@ def remove_background_batch(
                 orig_sizes.append(osize)
                 in_p = tmp_dir / f"in_{j:03d}.png"
                 out_p = tmp_dir / f"mask_{j:03d}.png"
-                send_img.save(in_p, format="PNG", optimize=True)
+                # 模型进程读取完立即丢弃，临时 PNG 用快速无损压缩减少 GPU 等待。
+                send_img.save(in_p, format="PNG", compress_level=1)
                 pairs.append((in_p, out_p))
+                if guides:
+                    guide = guides[idx + j]
+                    guide_paths.append(guide.save(in_p) if guide else None)
 
             cur_bs = chunk_n
             offset = 0
-            while offset < chunk_n:
+            # 3 降到 2 时剩余一张留给下一轮凑批。真正的单张尾批走 single。
+            while offset + cur_bs <= chunk_n:
                 sub = pairs[offset : offset + cur_bs]
                 sub_imgs = chunk_imgs[offset : offset + cur_bs]
                 sub_sizes = orig_sizes[offset : offset + cur_bs]
                 sub_idx = chunk_indices[offset : offset + cur_bs]
                 try:
-                    _run_mask_batch_once(
+                    response = _run_mask_batch_once(
                         mid,
                         sub,
                         device=dev,
                         weights_dir=wdir,
                         weights_file=wfile,
+                        hypothesis=hypothesis,
+                        guide_paths=guide_paths[offset : offset + cur_bs] if guides else None,
                     )
                     for k, (im0, sz, (_, out_p)) in enumerate(
                         zip(sub_imgs, sub_sizes, sub)
                     ):
                         mask = _load_mask_file(out_p)
+                        if guides and (guide := guides[sub_idx[k]]):
+                            guide.record(response["items"][k])
                         results[sub_idx[k]] = _compose_with_mask(
                             im0, mask, target_size=sz
                         )
+                        if batch_sizes is not None:
+                            batch_sizes[sub_idx[k]] = len(sub)
                     offset += cur_bs
                 except MattingError as e:
-                    if e.oom and cur_bs > 1:
-                        new_cap = max(1, cur_bs // 2)
+                    if e.oom and len(sub) > 1:
+                        new_cap = len(sub) - 1
                         _set_batch_cap(
                             mid,
                             new_cap,
@@ -1196,31 +1267,19 @@ def remove_background_batch(
                             pass
                         continue
                     # 非 OOM 或已是 1：逐张兜底该 sub
-                    for k, im0 in enumerate(sub_imgs):
-                        results[sub_idx[k]] = remove_background(
-                            im0,
-                            model_id=mid,
-                            refine_foreground=False,
-                            device=device,
-                        )
+                    for index in sub_idx:
+                        results[index] = single(index)
                     offset += len(sub_imgs)
         finally:
             _cleanup_tmp_dir(tmp_dir)
 
-        idx += chunk_n
+        idx += offset
 
     out_list: list[Image.Image] = []
     for i, r in enumerate(results):
         if r is None:
             # 理论不应发生
-            out_list.append(
-                remove_background(
-                    images[i],
-                    model_id=mid,
-                    refine_foreground=False,
-                    device=device,
-                )
-            )
+            out_list.append(single(i))
         else:
             out_list.append(r)
     return out_list
@@ -1229,6 +1288,8 @@ def remove_background_batch(
 def ensure_matting_session_ready(
     model_id: str | None = None,
     device: str | None = None,
+    *,
+    refresh: bool = True,
 ) -> dict:
     """
     预热常驻推理进程，返回模型、实际设备、显存和建议批量大小。
@@ -1245,15 +1306,13 @@ def ensure_matting_session_ready(
     )
     if not session.alive:
         session.start()
+        refresh = False  # ready 已带模型加载后的显存快照
+    limit = session.batch_limit(refresh=refresh)
     return {
         "model_id": mid,
         "device": session._actual_device,
         "vram_gb": session.vram_gb,
-        "recommend_batch": recommend_matting_batch_size(
-            mid,
-            device=dev,
-            refine=False,
-            vram_gb=session.vram_gb,
-            actual_device=session._actual_device,
-        ),
+        "vram_free_bytes": session.vram_free_bytes,
+        "vram_cached_bytes": session.vram_cached_bytes,
+        "recommend_batch": limit,
     }

@@ -66,7 +66,8 @@ class Engine:
 
         self.batches = Batches(execute, self.journals, lambda e: publish("job.event", e),
                                Sessions(data_dir, self.journals), resumable, self.features.validate_execution,
-                               parallel=process is None)
+                               parallel=process is None, features=self.features,
+                               protect_target=self.materials.protect_target)
         self.workflows = Workflows(data_dir, self.features, self.materials, lambda e: publish("workflow.event", e))
         self._plan: Plan | None = None
         self._imports = ResponsePages("entries", "skipped", "references")
@@ -133,8 +134,9 @@ class Engine:
         if feature not in self.journals:
             raise ValueError("该功能尚未接入无界面引擎")
         params.pop("schema_version", None)
-        if method in MATERIAL_CHANGES or method in (
-                "runtime.start","runtime.update","migration.import","migration.undo","workflow.plan"):
+        scheduling = method == "runtime.update" and params["patch"].keys() == {"batchAcceleration"}
+        if method in MATERIAL_CHANGES or (not scheduling and method in (
+                "runtime.start","runtime.update","migration.import","migration.undo","workflow.plan")):
             self.workflows.prepared = None
         if "all_entries" in params:
             if "entry_ids" in params:
@@ -202,6 +204,8 @@ class Engine:
         if method in ("runtime.start", "runtime.update"):
             if self.batches.busy:
                 raise ValueError("请等待当前图像任务结束")
+            if scheduling:
+                return self.runtime.update(**params)
             self._plan = None
             self._outputs.pending.clear()
             if not self.previews.lock.acquire(blocking=False):

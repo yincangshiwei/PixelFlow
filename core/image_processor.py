@@ -169,41 +169,16 @@ def compress_to_target_size(img: Image.Image, target_kb: int, format_name: str, 
 
     return img, best_quality, best_size // 1024
 
-def _bridge_short_gaps(flags: np.ndarray, bridge_gap: int) -> np.ndarray:
-    """桥接夹在两段 True 之间、长度不超过 bridge_gap 的 False 空隙。"""
-    if bridge_gap <= 0:
-        return flags
-    flags = flags.copy()
-    n = int(flags.size)
-    i = 0
-    while i < n:
-        if flags[i]:
-            i += 1
-            continue
-        j = i
-        while j < n and not flags[j]:
-            j += 1
-        gap = j - i
-        if gap <= bridge_gap and i > 0 and j < n and flags[i - 1] and flags[j]:
-            flags[i:j] = True
-        i = j
-    return flags
 
-
-def _iter_true_runs(flags: np.ndarray) -> list[tuple[int, int]]:
-    """返回一维 bool 数组中所有连续 True 区间 [start, end]（含端点）。"""
-    runs: list[tuple[int, int]] = []
-    n = int(flags.size)
-    start: int | None = None
-    for i, v in enumerate(flags.tolist()):
-        if v and start is None:
-            start = i
-        elif not v and start is not None:
-            runs.append((start, i - 1))
-            start = None
-    if start is not None:
-        runs.append((start, n - 1))
-    return runs
+def _bridged_runs(flags: np.ndarray, bridge_gap: int) -> tuple[np.ndarray, np.ndarray]:
+    """在相邻有效坐标之间只按超过容差的空隙分段。起止位置均含端点。"""
+    positions = np.flatnonzero(flags)
+    gaps = np.flatnonzero(np.diff(positions) > bridge_gap + 1)
+    if gaps.size == 0:
+        return positions[:1], positions[-1:]
+    starts = np.concatenate((positions[:1], positions[gaps + 1]))
+    ends = np.concatenate((positions[gaps], positions[-1:]))
+    return starts, ends
 
 
 def _significant_run_span(
@@ -213,41 +188,24 @@ def _significant_run_span(
     min_ratio: float = 0.12,
     min_abs: int = 3,
 ) -> tuple[int, int] | None:
-    """
-    在一维投影上求「所有显著内容段」的并集区间。
-
-    旧逻辑只保留最长连续段，双物品/多物品中间有透明缝时会裁掉其余物品。
-    现改为：桥接主体内部细缝后，保留长度达到最长段一定比例（或绝对下限）
-    的所有段，再取并集；边缘断裂半透明噪点通常很短，会被滤掉。
-    """
-    n = int(flags.size)
-    if n == 0 or not bool(flags.any()):
+    """取所有显著内容段的并集，避免多主体中间有透明缝时只保留最长段。"""
+    starts, ends = _bridged_runs(flags, bridge_gap)
+    if not starts.size:
         return None
-
-    bridged = _bridge_short_gaps(flags, bridge_gap)
-    runs = _iter_true_runs(bridged)
-    if not runs:
-        return None
-
-    lengths = [end - start + 1 for start, end in runs]
-    longest = max(lengths)
-    # 相对最长段过短的视为噪点；绝对下限避免极小图把有效短段滤光
-    thr = max(int(min_abs), int(round(longest * float(min_ratio))))
-    kept = [run for run, L in zip(runs, lengths) if L >= thr]
-    if not kept:
-        # 回退：至少保留最长段
-        idx = int(np.argmax(np.asarray(lengths)))
-        kept = [runs[idx]]
-
-    left = min(s for s, _ in kept)
-    right = max(e for _, e in kept)
-    return left, right
+    lengths = ends - starts + 1
+    threshold = max(int(min_abs), int(round(int(lengths.max()) * float(min_ratio))))
+    kept = np.flatnonzero(lengths >= threshold)
+    if not kept.size:
+        # 小图没有达到阈值的段时，仍取第一个最长段。
+        i = int(lengths.argmax())
+        return int(starts[i]), int(ends[i])
+    return int(starts[kept[0]]), int(ends[kept[-1]])
 
 
 def _has_substantial_edge_content(flags: np.ndarray, bridge_gap: int) -> bool:
     """边缘是否有至少 3px 的连续可信内容；不对最长短段做回退。"""
-    runs = _iter_true_runs(_bridge_short_gaps(flags, bridge_gap))
-    return any(end - start + 1 >= 3 for start, end in runs)
+    starts, ends = _bridged_runs(flags, bridge_gap)
+    return bool(np.any(ends - starts >= 2))
 
 
 @dataclass
@@ -313,86 +271,67 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
     """
     if img.mode != "RGBA":
         img = img.convert("RGBA")
-    alpha = np.asarray(img.getchannel("A"))
     thr = max(0, int(alpha_threshold))
-    content = alpha > thr
-
-    if not content.any():
+    w, h = img.size
+    if not w or not h or thr >= 255:
         raise ValueError("图片内容为空：整张图都是透明的")
 
-    h, w = content.shape
-    # 短空隙桥接：约 0.15% 边长，最少 1px、最多 8px，避免主体 antialias 细缝拆段
+    # 每行、列只求一次最大值，所有阈值的投影均可复用，不必分配多张全图蒙版。
+    alpha = np.asarray(img.getchannel("A"))
+    col_max = alpha.max(axis=0)
+    row_max = alpha.max(axis=1)
     bridge = max(1, min(8, int(round(min(w, h) * 0.0015))))
-
-    confidence_thr = max(thr, 64)
-    trusted_content = alpha > confidence_thr
-
-    col_run = _significant_run_span(content.any(axis=0), bridge_gap=bridge)
-    row_run = _significant_run_span(content.any(axis=1), bridge_gap=bridge)
+    col_run = _significant_run_span(col_max > thr, bridge)
+    row_run = _significant_run_span(row_max > thr, bridge)
     if col_run is None or row_run is None:
         raise ValueError("图片内容为空：整张图都是透明的")
-
     left, right = col_run
     top, bottom = row_run
 
-    # 四条边独立判断。高 Alpha 只用于定位可信主体，不作为硬裁切阈值：边缘的
-    # 低 Alpha 像素若能以 8 邻域回接到显著可信主体，就视为毛发、毛线等延伸；
-    # 只有与主体断开的边缘组件才作为抠图残留过滤。
-    if trusted_content.any():
-        trusted_col_run = _significant_run_span(
-            trusted_content.any(axis=0), bridge_gap=bridge
-        )
-        trusted_row_run = _significant_run_span(
-            trusted_content.any(axis=1), bridge_gap=bridge
-        )
-        if trusted_col_run is not None and trusted_row_run is not None:
-            trusted_left, trusted_right = trusted_col_run
-            trusted_top, trusted_bottom = trusted_row_run
-            seeds = trusted_content.copy()
-            seeds[:, :trusted_left] = False
-            seeds[:, trusted_right + 1:] = False
-            seeds[:trusted_top, :] = False
-            seeds[trusted_bottom + 1:, :] = False
-
-            # 连通判断采用很低的滞后阈值，不用 Alpha 64 硬裁：正常半透明毛发
-            # 可回接主体，而 Alpha 1~8 的缩放底噪不能伪造一条连接路径。
-            connective_content = alpha > max(thr, 8)
+    # 只有贴边内容可能改变候选框。每条边仍单独判断，避免误裁回接主体的细丝。
+    if max(col_max[0], col_max[-1], row_max[0], row_max[-1]) > thr:
+        trusted_col = col_run if thr >= 64 else _significant_run_span(col_max > 64, bridge)
+        trusted_row = row_run if thr >= 64 else _significant_run_span(row_max > 64, bridge)
+        if trusted_col is not None and trusted_row is not None:
+            x0, x1 = trusted_col
+            y0, y1 = trusted_row
             runs = _EdgeRuns()
-            left_is_subject = _has_substantial_edge_content(
-                trusted_content[:, 0], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "left", runs)
-            right_is_subject = _has_substantial_edge_content(
-                trusted_content[:, -1], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "right", runs)
-            top_is_subject = _has_substantial_edge_content(
-                trusted_content[0, :], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "top", runs)
-            bottom_is_subject = _has_substantial_edge_content(
-                trusted_content[-1, :], bridge
-            ) or _edge_connects_to_seeds(connective_content, seeds, "bottom", runs)
+            seeds = connective = None
 
-            if bool(content[:, 0].any()) and not left_is_subject:
-                left = max(0, trusted_left - bridge)
-            if bool(content[:, -1].any()) and not right_is_subject:
-                right = min(w - 1, trusted_right + bridge)
-            if bool(content[0, :].any()) and not top_is_subject:
-                top = max(0, trusted_top - bridge)
-            if bool(content[-1, :].any()) and not bottom_is_subject:
-                bottom = min(h - 1, trusted_bottom + bridge)
+            def adjust(side, edge, bound, candidate):
+                nonlocal seeds, connective
+                if bound == candidate or not (edge > thr).any():
+                    return bound
+                if _has_substantial_edge_content(edge > max(thr, 64), bridge):
+                    return bound
+                # Alpha 1~8 的底噪不能作为连接路径。确需追踪时才建立连通与种子图。
+                if not (edge > max(thr, 8)).any():
+                    return candidate
+                if seeds is None:
+                    connective = alpha > max(thr, 8)
+                    seeds = np.zeros_like(connective)
+                    region = np.s_[y0:y1 + 1, x0:x1 + 1]
+                    np.greater(alpha[region], max(thr, 64), out=seeds[region])
+                if _edge_connects_to_seeds(connective, seeds, side, runs):
+                    return bound
+                return candidate
 
-    # 在主体投影带内再收紧到真实像素（去掉投影带内局部全透明边）
-    sub = content[top : bottom + 1, left : right + 1]
-    # 只需要行列边界。为每个可见像素分配两组 int64 在 4K 不透明图上会多占约 127 MiB。
-    ys = np.flatnonzero(sub.any(axis=1))
-    xs = np.flatnonzero(sub.any(axis=0))
-    if ys.size == 0:
+            left = adjust("left", alpha[:, 0], left, max(0, x0 - bridge))
+            right = adjust("right", alpha[:, -1], right, min(w - 1, x1 + bridge))
+            top = adjust("top", alpha[0], top, max(0, y0 - bridge))
+            bottom = adjust("bottom", alpha[-1], bottom, min(h - 1, y1 + bridge))
+
+    # 仅在另一轴有裁切时才需要收紧该轴上的投影。
+    sub = alpha[top:bottom + 1, left:right + 1]
+    if not sub.size:
         raise ValueError("图片内容为空：整张图都是透明的")
-
-    l = left + int(xs.min())
-    r = left + int(xs.max()) + 1
-    t = top + int(ys.min())
-    b = top + int(ys.max()) + 1
-    bbox = (l, t, r, b)
+    cols = col_max[left:right + 1] if sub.shape[0] == h else sub.max(axis=0)
+    rows = row_max[top:bottom + 1] if sub.shape[1] == w else sub.max(axis=1)
+    xs = np.flatnonzero(cols > thr)
+    ys = np.flatnonzero(rows > thr)
+    if not ys.size:
+        raise ValueError("图片内容为空：整张图都是透明的")
+    bbox = (left + int(xs[0]), top + int(ys[0]), left + int(xs[-1]) + 1, top + int(ys[-1]) + 1)
     return img.crop(bbox), bbox
 
 
@@ -584,7 +523,8 @@ def place_subject_on_canvas(
     subject_position: str = "center",
 ) -> tuple[Image.Image, dict]:
     """将主体等比放入扣除四边预留后的可用区，并按九宫格位置对齐。"""
-    asset_rgba = asset.convert("RGBA")
+    # 缩放和铺底均只读主体，只有输出画布需要独立像素。
+    asset_rgba = asset if asset.mode == "RGBA" else asset.convert("RGBA")
     src_w, src_h = asset_rgba.size
     if src_w < 1 or src_h < 1:
         raise ValueError("主体尺寸无效")
@@ -626,7 +566,7 @@ def place_subject_on_canvas(
     eff_scale = min(dst_w / src_w, dst_h / src_h)
 
     if (dst_w, dst_h) == (src_w, src_h):
-        subject = asset_rgba.copy()
+        subject = asset_rgba
         resample_name = "copy"
     else:
         resample = _pick_resample(eff_scale)
@@ -659,8 +599,20 @@ def place_subject_on_canvas(
     else:
         py = available_top + free_y // 2
 
-    canvas = Image.new("RGBA", (cw, ch), hex_to_rgba(canvas_color))
-    canvas.alpha_composite(subject, dest=(px, py))
+    color = hex_to_rgba(canvas_color)
+    canvas = Image.new("RGBA", (cw, ch), color)
+    alpha = subject.getchannel("A")
+    low, high = alpha.getextrema()
+    if low == 255:
+        canvas.paste(subject, (px, py))
+    elif high and color[3] == 0:
+        # 透明底上有覆盖处保留原 RGBA，完全透明处则保留底色隐藏的 RGB。
+        canvas.paste(subject, (px, py), alpha.point([0] + [255] * 255))
+    elif high:
+        if subject.size == canvas.size:
+            canvas = Image.alpha_composite(canvas, subject)
+        else:
+            canvas.alpha_composite(subject, dest=(px, py))
 
     info = {
         "asset_size": (src_w, src_h),

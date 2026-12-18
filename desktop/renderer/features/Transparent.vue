@@ -2,6 +2,7 @@
 import {ref} from 'vue'
 import {useDrafts} from './formContext'
 import {placeNames,positions} from '../domain/catalog'
+import {ben3Candidates,setMattingModel} from '../domain/matting'
 import {marginError,needBackground} from '../domain/layout'
 import Group from '../shared/OptionGroup.vue'
 import Field from '../shared/ValueField.vue'
@@ -29,21 +30,37 @@ async function chooseModel(event:Event){
      }
    }finally{switching.value=false}
  }
- p.matting_model=model
- if(model!=='ben2')p.matting_refine=false
+ setMattingModel(p,model)
 }
 </script>
 <template>
 <div class="op-grid op-transparent">
  <Group v-model="p.enable_matting" label="AI 抠图" hint="开启后选择模型">
-  <div class="row model-row">
-   <select aria-label="抠图模型" :value="p.matting_model" :disabled="!!operation||switching" @change="chooseModel">
-    <option v-for="(model,id) in models" :key="id" :value="id" :disabled="!!mattingProblem(id)">
-     {{model.name}}{{mattingProblem(id)?' · '+mattingProblem(id):''}}
-    </option>
-   </select>
-   <label v-if="p.matting_model==='ben2'"><input type="checkbox" v-model="p.matting_refine">边缘精炼</label>
+  <div class="model-row" :class="p.matting_model==='ben3'?'pair':'row'">
+   <label class="field">
+    <span v-if="p.matting_model==='ben3'">抠图模型</span>
+    <select aria-label="抠图模型" :value="p.matting_model" :disabled="!!operation||switching" @change="chooseModel">
+     <option v-for="(model,id) in models" :key="id" :value="id" :disabled="!!mattingProblem(id)">
+      {{model.name}}{{mattingProblem(id)?' · '+mattingProblem(id):''}}
+     </option>
+    </select>
+   </label>
+   <label v-if="p.matting_model==='ben3'" class="field">候选蒙版
+    <select aria-label="候选蒙版" v-model="p.ben3_hypothesis" :disabled="switching" title="自动按每张图评分选择，指定编号会用于整批图片">
+     <option value="auto">自动</option>
+     <option v-for="id in ben3Candidates" :key="id" :value="id">候选 {{id}}</option>
+    </select>
+   </label>
+   <label v-else-if="p.matting_model==='ben2'"><input type="checkbox" v-model="p.matting_refine">边缘精炼</label>
    <small v-else>此模型不支持精炼</small>
+  </div>
+  <div class="matting-option">
+   <label><input type="checkbox" v-model="p.matting_smart">智能抠图增强</label>
+   <small v-if="p.enable_matting">自动定位主体，修正漏抠区域。</small>
+  </div>
+  <div class="matting-option">
+   <label><input type="checkbox" v-model="p.matting_protect_interior">保留主体内部区域</label>
+   <small v-if="p.enable_matting">恢复封闭轮廓内部。需镂空时请关闭。</small>
   </div>
   <template #after><RuntimeLink :model="p.matting_model" :read-only="workflowOpen"/></template>
  </Group>
@@ -91,4 +108,6 @@ async function chooseModel(event:Event){
 </template>
 <style scoped>
 .runtime-link{margin-top:7px}
+.model-row.pair select{width:100%}
+.matting-option small{display:block;margin-top:3px}
 </style>

@@ -5,17 +5,22 @@ import {
   Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
   MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
   AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
-  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap
 } from '@lucide/vue'
 import {catalog,type Feature} from '../domain/catalog.ts'
 
 export const groups=['基础处理','文件管理','图片制作','智能工具','文档工具','工作流'] as const
 type Category=typeof groups[number]
 export type Tool={
-  id:string, name:string, description:string, group:Category, icon:Component, keywords?:string,
+  id:string, name:string, description:string, group:Category|'顶栏', icon:Component, keywords?:string,
   task?:string, feature?:Feature, target?:string, layout?:'files'|'inspect'|'compose'|'image'|'flow', examples?:string[]
 }
 
+// 搜索直接打开顶栏菜单，不新增工具、固定项或工作流节点。
+export const batchSettings:Tool={
+  id:'batchAcceleration',name:'批量加速',group:'顶栏',icon:Zap,
+  description:'打开顶栏闪电菜单，选择加速档位',keywords:'自动批量加速 标准加速 高级加速 批次 并行 并发 batch CPU 内存 显存'
+}
 function page(id:Feature,group:Category,icon:Component,description:string,keywords:string):Tool{
   return {id,name:catalog[id].name,feature:id,group,icon,description,keywords}
 }
@@ -31,7 +36,7 @@ const available:Tool[]=[
   page('metadata_edit','文件管理',Tags,'读取、填写或清空图片信息','EXIF 作者 版权 标题'),
   page('transparent_image','图片制作',ScanLine,'去背景、裁边与画布布局','抠图 透明 PNG 主体'),
   page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel'),
-  shortcut('matting','AI 抠图',Scissors,'分离主体与背景','去背 去背景 BEN3 BEN2 RMBG','transparent_image'),
+  shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔','transparent_image'),
   shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
   page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率'),
   page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT'),

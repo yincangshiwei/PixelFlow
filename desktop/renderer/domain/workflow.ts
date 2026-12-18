@@ -4,6 +4,7 @@ import {modes,policyDefaults,type Policy} from './plan.ts'
 import {orderedIds} from './scheduler.ts'
 import {checkParameters,parameterError,requireRecord,outputNameError,validPath} from './workflowParams.ts'
 import {layerCompatibility} from './layers.ts'
+import {maskDefaults} from './matting.ts'
 import {inputs,portError} from './workflowPorts.ts'
 export {inputs,ports,outputType,type InputPort} from './workflowPorts.ts'
 
@@ -131,7 +132,7 @@ function readFlow(raw:unknown):Flow{
     if(typeof preset!=='string'||preset.length>240)throw Error('预设名称格式错误')
     const node:Record<string,any>=old?{...entry,output:defaultOutput(kind as Kind,true)}:{...entry}
     if(kind==='transparent_image'&&params&&typeof params==='object'&&!Array.isArray(params))
-      node.params={jpg_background:'',...params}
+      node.params={jpg_background:'',...maskDefaults,...params}
     if(kind==='upscale'&&params?.engines?.dlss5&&typeof params.engines.dlss5==='object'&&!Array.isArray(params.engines.dlss5)){
       // 旧 DLSS 工作流没有 ImageSR 配置。选择 ImageSR 的新流程必须给出完整参数。
       const fallback=params.engine==='dlss5'?{imagesr:{...imageSrDefaults}}:{}

@@ -10,6 +10,7 @@ import {results} from '../workspace/gallery'
 import {layout,layers,page,frame} from './composition'
 import {usePreview} from './request'
 import {encodingSummary} from '../domain/encoding'
+import {smartMattingNote} from '../domain/matting'
 const props=defineProps<{item:Item,original?:boolean,interactive?:boolean}>()
 const emit=defineEmits<{notice:[string]}>()
 const paper=ref<HTMLElement>()
@@ -36,7 +37,8 @@ watch(info,value=>{
  const notice=notes.filter(note=>typeof note==='string'&&note).join(' · ')
  const device=feature.value==='upscale'&&drafts.upscale.engine==='imagesr'&&details?.device
  const encoded=feature.value==='basic_process'&&encodingSummary(details)
- emit('notice',[encoded?'试压 · '+encoded:'',notice||(device?'ImageSR 预览 · '+device:'')].filter(Boolean).join(' · '))
+ const matting=feature.value==='transparent_image'&&smartMattingNote(details)
+ emit('notice',[encoded?'试压 · '+encoded:'',matting,notice||(device?'ImageSR 预览 · '+device:'')].filter(Boolean).join(' · '))
 })
 onBeforeUnmount(()=>{view?.removeEventListener('scroll',update);resize.disconnect();clearTimeout(timer)})
 const scene=computed(()=>frame(props.item,props.original))

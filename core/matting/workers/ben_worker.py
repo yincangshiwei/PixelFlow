@@ -7,29 +7,10 @@ import sys
 import traceback
 
 
-def _device_meta(device: str) -> dict:
-    """ready 时附带显存与建议 batch，供主进程自适应。"""
-    meta = {"device": device, "vram_gb": 0.0, "recommend_batch": 1}
-    if device != "cuda":
-        return meta
-    try:
-        import torch
-
-        if not torch.cuda.is_available():
-            return meta
-        props = torch.cuda.get_device_properties(0)
-        vram = float(props.total_memory) / (1024 ** 3)
-        meta["vram_gb"] = round(vram, 2)
-        # 与主进程 recommend 规则对齐（保守）
-        if vram < 4.0:
-            meta["recommend_batch"] = 1
-        elif vram < 8.0:
-            meta["recommend_batch"] = 2
-        else:
-            meta["recommend_batch"] = 3
-    except Exception:
-        pass
-    return meta
+if __package__:
+    from .pixelflow_device import device_meta as _device_meta, is_oom as _is_oom
+else:
+    from pixelflow_device import device_meta as _device_meta, is_oom as _is_oom
 
 
 def _emit(obj: dict) -> None:
@@ -47,22 +28,8 @@ def _prepare_rgb(img):
     return img.convert("RGB")
 
 
-def _is_oom(exc: BaseException) -> bool:
-    msg = f"{type(exc).__name__}: {exc}".lower()
-    keys = (
-        "out of memory",
-        "cuda out of memory",
-        "oom",
-        "cublas_status_alloc_failed",
-        "cudnn_status_alloc_failed",
-        "hip out of memory",
-    )
-    return any(k in msg for k in keys)
-
-
-def _serve(model, device, infer_one, infer_batch_masks):
-    meta = _device_meta(device)
-    _emit({"ok": True, "event": "ready", **meta})
+def _serve(name, model, device, infer_one, infer_batch_masks):
+    _emit({"ok": True, "event": "ready", **_device_meta(device)})
     for raw in sys.stdin:
         if not raw.strip():
             continue
@@ -75,20 +42,32 @@ def _serve(model, device, infer_one, infer_batch_masks):
                 _emit({"ok": True, "event": "bye"})
                 return 0
             if cmd == "ping":
-                _emit({"ok": True, "event": "pong", **meta})
+                _emit({"ok": True, "event": "pong", **_device_meta(device)})
                 continue
+            # 候选只随本次请求传递，切回自动时不能复用前一张的选择。
+            options = {}
+            hypothesis = req.get("hypothesis")
+            if hypothesis is not None:
+                if name != "BEN3":
+                    raise ValueError("仅 BEN3 支持选择候选蒙版")
+                if type(hypothesis) is not int or hypothesis not in (0, 1, 2):
+                    raise ValueError("BEN3 候选蒙版编号必须是 0、1 或 2")
+                options["hypothesis"] = hypothesis
             if cmd == "infer_batch":
                 items = req.get("items")
                 if req.get("refine") or not req.get("return_mask", True):
                     raise ValueError("infer_batch 仅支持非精炼的遮罩输出")
                 if not isinstance(items, list) or not items:
                     raise ValueError("infer_batch 需要非空 items")
-                result = infer_batch_masks(model, device, items)
+                result = infer_batch_masks(model, device, items, **options)
             elif cmd == "infer":
                 if not req.get("input") or not req.get("output"):
                     raise ValueError("infer 需要 input 与 output 路径")
+                if name == "BEN3" and hypothesis is None and req.get("guide"):
+                    options["guide"] = req["guide"]
                 result = infer_one(model, str(req["input"]), str(req["output"]),
-                                   bool(req.get("refine")), return_mask=bool(req.get("return_mask")))
+                                   bool(req.get("refine")), return_mask=bool(req.get("return_mask")),
+                                   **options)
             else:
                 raise ValueError(f"未知命令: {cmd or '(空)'}")
             _emit({**result, "device": device})
@@ -105,6 +84,9 @@ def run_worker(name, load_model, infer_one, infer_batch_masks, argv=None) -> int
     parser.add_argument("--output", default="")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
     parser.add_argument("--refine", action="store_true")
+    if name == "BEN3":
+        parser.add_argument("--hypothesis", type=int, choices=(0, 1, 2), help="单次推理的候选蒙版编号")
+        parser.add_argument("--guide", help="单次自动推理的前景与背景证据图")
     parser.add_argument(
         "--return-mask",
         action="store_true",
@@ -113,14 +95,23 @@ def run_worker(name, load_model, infer_one, infer_batch_masks, argv=None) -> int
     parser.add_argument("--weights-dir", default="")
     parser.add_argument("--weights-file", default="")
     args = parser.parse_args(argv)
+    options = {}
+    if name == "BEN3" and (args.hypothesis is not None or args.guide):
+        if args.serve:
+            parser.error("常驻模式请随每条推理请求指定候选编号或引导图")
+        if args.hypothesis is not None:
+            options["hypothesis"] = args.hypothesis
+        else:
+            options["guide"] = args.guide
 
     if not args.serve and (not args.input or not args.output):
         parser.error("单次模式需要 --input 与 --output；批量请使用 --serve")
     try:
         model, device = load_model(args.weights_dir or None, args.weights_file or None, args.device)
         if args.serve:
-            return _serve(model, device, infer_one, infer_batch_masks)
-        result = infer_one(model, args.input, args.output, args.refine, return_mask=args.return_mask)
+            return _serve(name, model, device, infer_one, infer_batch_masks)
+        result = infer_one(model, args.input, args.output, args.refine, return_mask=args.return_mask,
+                           **options)
         _emit({**result, **_device_meta(device)})
         return 0
     except Exception as exc:

@@ -40,6 +40,7 @@ class ScheduleTests(LocalCase):
                 batch.cancel(event["session_id"], event["job_id"])
 
         with patch("engine.application.batches.os.cpu_count", return_value=2), \
+                patch("engine.adapters.resources._idle_fraction", return_value=1.), \
                 patch("engine.application.image_schedule.available_bytes", return_value=1024*MIB), \
                 patch.object(batch, "_publish", side_effect=after), \
                 patch.object(image_outputs, "encode_image", side_effect=encode):

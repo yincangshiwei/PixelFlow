@@ -19,6 +19,44 @@ class RuntimeCase(LocalCase):
         self.assertFalse(self.engine.runtime.busy)
         return self.call("runtime.get")
 
+    def test_batch_preference_is_local_and_keeps_model_sessions(self):
+        runtime = self.engine.runtime
+        self.assertEqual(self.call("runtime.get")["settings"]["batchAcceleration"], "standard")
+        for value in (None, 1, "false", True, "fast", ["high"]):
+            self.call("runtime.update", patch={"batchAcceleration":value}, error=True)
+        self.call("runtime.update", patch={"autoBatch":False}, error=True)
+        self.assertEqual(runtime.settings["batchAcceleration"], "standard")
+        with patch.object(runtime, "_sync") as sync:
+            for level in ("high", "standard", "off"):
+                state = self.call("runtime.update", patch={"batchAcceleration":level})
+                self.assertEqual(state["settings"]["batchAcceleration"], level)
+                self.assertEqual(Runtime(self.data).settings["batchAcceleration"], level)
+            with patch("engine.adapters.runtime.atomic_json", side_effect=OSError("写盘失败")):
+                self.call("runtime.update", patch={"batchAcceleration":"standard"}, error=True)
+            self.assertEqual(runtime.settings["batchAcceleration"], "off")
+            self.assertEqual(Runtime(self.data).settings["batchAcceleration"], "off")
+            sync.assert_not_called()
+        self.assertFalse((self.data/"models/matting/matting_settings.json").exists())
+        for legacy, level in (({}, "standard"), ({"autoBatch":True}, "standard"),
+                              ({"autoBatch":False}, "off"), ({"batchAcceleration":"fast"}, "standard"),
+                              ({"batchAcceleration":"high", "autoBatch":False}, "high")):
+            runtime.profile.write_text(json.dumps({"device":"cpu", **legacy}), encoding="utf-8")
+            restored = Runtime(self.data).settings
+            self.assertEqual(restored["batchAcceleration"], level)
+            self.assertNotIn("autoBatch", restored)
+            self.assertEqual(restored["device"], "cpu")
+
+    def test_batch_preference_keeps_existing_plan_and_blocks_during_execution(self):
+        plan = self.plan("transparent_image", {"enable_matting":False, "enable_layout":False})
+        with patch.object(self.engine.previews.images, "clear") as clear:
+            self.call("runtime.update", patch={"batchAcceleration":"off"})
+            clear.assert_not_called()
+        for manager, field in ((self.engine.batches, "_stop"), (self.engine.workflows, "active")):
+            with patch.object(manager, field, object()):
+                self.call("runtime.update", patch={"batchAcceleration":"high"}, error=True)
+        self.assertEqual(self.engine.runtime.settings["batchAcceleration"], "off")
+        self.assertEqual(self.run_plan(plan)[-1]["payload"]["status"], "completed")
+
     def test_validate_backend_and_persist(self):
         self.assertFalse(self.call("runtime.get")["settings"]["placeholder"])
         self.assertIn("放大", self.plan("upscale",{},error=True)["message"])

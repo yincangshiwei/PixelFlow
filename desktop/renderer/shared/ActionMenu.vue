@@ -13,8 +13,10 @@ type Action={
  danger?:boolean
  divider?:boolean
  hint?:string
+ checked?:boolean
+ description?:string
 }
-defineProps<{items:Action[]}>()
+defineProps<{items:Action[],heading?:string}>()
 
 const panel=ref<HTMLElement>()
 const host=ref<HTMLElement>(document.body)
@@ -76,7 +78,8 @@ async function open(event:MouseEvent|KeyboardEvent){
  el.style.left=Math.max(gap,Math.min(x,right))+'px'
  el.style.top=Math.max(gap,y<=bottom?y:above>=gap?above:bottom)+'px'
  el.scrollTop=0
- ;(enabled()[0]??el).focus({preventScroll:true})
+ const selected=el.querySelector<HTMLButtonElement>('button:enabled[aria-checked=true]')
+ ;(selected??enabled()[0]??el).focus({preventScroll:true})
 }
 function keys(event:KeyboardEvent){
  const {key}=event
@@ -101,17 +104,22 @@ defineExpose({open,close,visible})
 </script>
 <template>
  <Teleport :to="host">
-  <div v-if="visible" ref="panel" role="menu" aria-label="快捷操作" class="action-menu" tabindex="-1"
+  <div v-if="visible" ref="panel" role="menu" :aria-label="heading||'快捷操作'" class="action-menu" tabindex="-1"
        @keydown.stop="keys" @contextmenu.prevent.stop>
+   <div v-if="heading" class="menu-title" aria-hidden="true">{{heading}}</div>
    <template v-for="(item,index) in items" :key="item.label">
     <div v-if="index&&item.divider" role="separator"/>
-    <button type="button" role="menuitem" tabindex="-1" :aria-label="item.label" :disabled="item.disabled"
+    <button type="button" :role="item.checked===undefined?'menuitem':'menuitemradio'" :aria-checked="item.checked"
+            tabindex="-1" :aria-label="item.label" :aria-description="item.description" :disabled="item.disabled"
             :class="{danger:item.danger}" @click.stop="choose(item)">
-     <span aria-hidden="true" class="symbol"><component v-if="item.icon" :is="item.icon"/></span>
-     <span class="caption">{{item.label}}</span>
-     <small v-if="item.hint">{{item.hint}}</small>
+     <slot name="item" :item="item" :index="index">
+      <span aria-hidden="true" class="symbol"><component v-if="item.icon" :is="item.icon"/></span>
+      <span class="caption">{{item.label}}</span>
+      <small v-if="item.hint">{{item.hint}}</small>
+     </slot>
     </button>
    </template>
+   <slot name="footer"/>
   </div>
  </Teleport>
 </template>
@@ -124,6 +132,7 @@ defineExpose({open,close,visible})
  box-shadow:var(--shadow),0 8px 26px #10243121
 }
 .action-menu [role=separator]{height:1px;background:var(--border);margin:4px}
+.menu-title{font-size:12px;color:var(--muted);font-weight:600;margin:5px 9px 6px}
 .action-menu button{
  width:100%;height:var(--control);justify-content:flex-start;gap:8px;padding-inline:8px;
  font-weight:400;border:none;border-radius:4px;background:transparent
@@ -132,6 +141,9 @@ defineExpose({open,close,visible})
 .caption,small{overflow:hidden;text-overflow:ellipsis}
 small{margin-left:auto;padding-left:12px}
 .action-menu button:enabled:is(:hover,:focus-visible){outline:none;background:var(--active);color:var(--accent)}
+.action-menu button[role=menuitemradio]{height:auto;padding:8px 10px;white-space:normal;text-align:left}
+.action-menu button[aria-checked=true]{background:var(--active);color:var(--accent)}
+.action-menu button[role=menuitemradio]:focus-visible{outline:1px solid var(--accent);outline-offset:-1px}
 .action-menu button.danger:enabled:is(:hover,:focus-visible){background:var(--danger-bg);color:var(--danger)}
 .action-menu button:disabled{background:none;color:var(--off);opacity:.75}
 </style>

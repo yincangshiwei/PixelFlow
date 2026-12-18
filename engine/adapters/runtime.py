@@ -23,6 +23,8 @@ from engine.adapters.maintenance_storage import MaintenanceChange
 from engine.adapters.imagesr import ImageSR
 from engine.adapters.state import atomic_json, current_version
 
+_BATCH_LEVELS = ("off", "standard", "high")
+
 
 def _read(path):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -42,6 +44,9 @@ class Runtime:
                              model=DEFAULT_MATTING_MODEL, device="auto", **dict.fromkeys(MATTING_MODELS, ""),
                              enginePath="", placeholder=False, skipGpu=False)
         self.settings.update(_read(self.profile))
+        legacy_batch = self.settings.pop("autoBatch", None)
+        if self.settings.get("batchAcceleration") not in _BATCH_LEVELS:
+            self.settings["batchAcceleration"] = "off" if legacy_batch is False else "standard"
         self.scan = {}
         self._lock = threading.RLock()
         self.job = None
@@ -140,6 +145,8 @@ class Runtime:
                 raise ValueError("未知模型")
             if key == "device" and value not in ("cpu","auto","cuda"):
                 raise ValueError("仅支持自动、CPU 或 CUDA")
+            if key == "batchAcceleration" and value not in _BATCH_LEVELS:
+                raise ValueError("批量加速档位无效")
             if key in ("mirror","proxy") and value:
                 url = urlsplit(value)
                 if url.scheme not in ("https","http") or not url.hostname or url.username is not None or url.password is not None \
@@ -156,6 +163,11 @@ class Runtime:
                     raise ValueError("请从本机检测到的解释器中选择")
         previous = self.settings
         candidate = {**previous,**patch}
+        if patch.keys() == {"batchAcceleration"}:
+            # 调度偏好只写工作区，不重写模型设置或结束常驻推理进程。
+            atomic_json(self.profile, candidate)
+            self.settings = candidate
+            return self.get()
         if "model" in patch:
             self._check_model(candidate["model"], candidate)
         self.settings = candidate

@@ -4,6 +4,7 @@ import {Plus,Play,Square,Save,FileUp,Download,FolderOpen,FilePlus2,Undo2,Redo2,N
 import Modal from '../shared/Modal.vue'
 import LogPanel from '../jobs/LogPanel.vue'
 import {popup} from '../shared/browser'
+import {runtime} from '../workspace/runtimeSettings'
 import {nodeLabel} from '../domain/workflow'
 import {History,FolderSync,RefreshCw,PanelLeft} from '@lucide/vue'
 import Remap from './Remap.vue'
@@ -77,7 +78,10 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keys))
   <button class="icon quiet" aria-label="运行历史" title="运行历史" @click="history"><History/></button>
   <input type="file" hidden accept=".json" ref="file" @change="picked">
   <span class="flex"/>
-  <label class="concurrency" title="按依赖调度，设为 1 时逐个处理">并行上限<select v-model="limit" aria-label="并行上限"><option v-for="n in limits" :key="n" :value="n">{{n}}</option></select></label>
+  <label class="concurrency" :title="runtime.batchAcceleration!=='off'?'按依赖调度，设为 1 时逐个处理':'已关闭批量加速，可点击顶栏闪电图标开启'">并行上限
+   <select v-if="runtime.batchAcceleration!=='off'" v-model="limit" aria-label="并行上限"><option v-for="n in limits" :key="n" :value="n">{{n}}</option></select>
+   <select v-else disabled aria-label="并行上限"><option>1</option></select>
+  </label>
   <button class="icon quiet" :disabled="!undoStack.length" @click="historyStep()" aria-label="撤销" title="撤销"><Undo2/></button>
   <button class="icon quiet" :disabled="!redoStack.length" @click="historyStep(true)" aria-label="重做" title="重做"><Redo2/></button>
   <button :disabled="!graph.nodes.length" @click="arrange"><Network/>自动排列</button>

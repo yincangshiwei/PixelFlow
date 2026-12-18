@@ -39,7 +39,7 @@ MATTING_MODELS: dict[str, MattingModelInfo] = {
     "ben3": MattingModelInfo(
         id="ben3",
         name="BEN3",
-        description="Background Erase Network v3，使用 DINOv3 对多个候选遮罩评分并选出前景。",
+        description="Background Erase Network v3，使用 DINOv3，支持逐图自动评分或手动选择候选蒙版。",
         source="modelscope",
         repo_id="PramaLLC/BEN3",
         page_url="https://www.modelscope.cn/models/PramaLLC/BEN3",

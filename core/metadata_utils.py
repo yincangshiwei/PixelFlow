@@ -616,6 +616,7 @@ def write_image_metadata(
     target: OutputTarget | None = None,
     confirm_overwrite: bool = False,
     cancelled: Callable[[], bool] | None = None,
+    before_commit: Callable[[], object] | None = None,
 ) -> dict:
     """仅使用已规划、经授权的目标覆盖文件。旧式路径调用仅可新建。"""
     src = resolved_path(Path(src_path))
@@ -640,7 +641,8 @@ def write_image_metadata(
     def encode(pending: Path) -> None:
         details.update(_encode_image_metadata(io_path(src), pending, fields, clear_all, fmt, enable_convert))
 
-    commit_file(target, encode, confirm_overwrite=confirm_overwrite, cancelled=cancelled)
+    commit_file(target, encode, confirm_overwrite=confirm_overwrite, cancelled=cancelled,
+                before_commit=before_commit)
     return details
 
 

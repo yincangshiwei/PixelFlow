@@ -1,5 +1,6 @@
 import {FolderOpen,FolderOutput,Images,FolderInput} from '@lucide/vue'
-import {features,catalog,type Feature} from '../domain/catalog'
+import {features,catalog,type Feature,type Transparent} from '../domain/catalog'
+import {mattingSummary} from '../domain/matting'
 import {pageIcon} from '../workspace/navigation'
 import {items,selected} from '../workspace/materials'
 import {usesBatchNames,type Flow,type Kind,type FlowNode} from '../domain/workflow'
@@ -20,7 +21,7 @@ export function describe(node:FlowNode,flow:Flow){
   case 'path':return p.path||'请设置绝对路径'
   case 'folder':return '读取指定目录的图片'
   case 'output':return p.name||'请填写文件名'
-  case 'transparent_image':return [p.enable_matting?'抠图 '+p.matting_model.toUpperCase():p.enable_trim?'裁边':'原图',p.enable_layout?p.canvas_w+' × '+p.canvas_h:'原尺寸'].join(' · ')
+  case 'transparent_image':return [p.enable_matting?'抠图 '+mattingSummary(p as Transparent):p.enable_trim?'裁边':'原图',p.enable_layout?p.canvas_w+' × '+p.canvas_h:'原尺寸'].join(' · ')
   case 'basic_process':return [p.enable_format?p.output_format.toUpperCase():'原格式',p.enable_compress?'压缩':'',usesBatchNames(flow,node)?'重命名':'',p.enable_dpi?p.dpi+' DPI':''].filter(Boolean).join(' · ')
   case 'upscale':return p.engine==='imagesr'?'ImageSR · '+p.engines.imagesr.factor+'× · 创意 '+p.engines.imagesr.creativity:
     'DLSS 5 · '+(p.engines.dlss5.use_multi_pass?p.engines.dlss5.target_scale+'×':p.engines.dlss5.scale_mode)

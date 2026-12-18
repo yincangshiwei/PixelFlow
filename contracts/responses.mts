@@ -39,7 +39,7 @@ export type SessionInfo = Job & {
 
 type MaintenanceRow={id:string,action:string,model:string,stage:string,seq:number,message:string,percent:number,status:'running'|'completed'|'cancelled'|'failed'}
 export type Maintenance=MaintenanceRow & {events?:(MaintenanceRow & {time:string})[],log_error?:string}
-export type RuntimeOptions={python:string,mirror:string,proxy:string,model:'ben3'|'ben2'|'rmbg2',device:'auto'|'cuda'|'cpu',ben3:string,ben2:string,rmbg2:string,enginePath:string,placeholder:boolean,skipGpu:boolean}
+export type RuntimeOptions={python:string,mirror:string,proxy:string,model:'ben3'|'ben2'|'rmbg2',device:'auto'|'cuda'|'cpu',ben3:string,ben2:string,rmbg2:string,enginePath:string,placeholder:boolean,skipGpu:boolean,batchAcceleration:'off'|'standard'|'high'}
 export type ModelEnvironment={exists:boolean,ready:boolean,env_dir:string,python:string,default_dir:string,weight:string,torch:string,cuda:boolean,detail:string,packages:string[],install_specs:string[]}
 export type RuntimeState={
   imagesr:{env_dir:string,default_dir:string,exists:boolean,ready:boolean,weights:boolean,detail:string,

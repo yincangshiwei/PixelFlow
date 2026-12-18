@@ -4,6 +4,7 @@ import {computed} from 'vue'
 import {ClipboardCheck,Copy,SlidersHorizontal,Columns2,FolderOutput} from '@lucide/vue'
 import {catalog,full} from '../domain/catalog'
 import {encodingSummary} from '../domain/encoding'
+import {smartMattingNote} from '../domain/matting'
 import {lastBatch,summary,running,detail} from './run'
 import {stage,feature,mode,compare} from '../workspace/editor'
 import {focused,focusedRow,completed,label} from '../workspace/gallery'
@@ -14,6 +15,7 @@ async function reveal(path:string){
  try{await window.pixelHost.reveal(path)}catch(error){inform(message(error))}
 }
 const info=computed(()=>focused.value&&lastBatch.value&&focusedRow.value?detail(lastBatch.value,focusedRow.value):'')
+const mattingNote=computed(()=>smartMattingNote(focusedRow.value?.result?.details))
 </script>
 <template>
  <aside class="inspector pane result-info">
@@ -33,6 +35,7 @@ const info=computed(()=>focused.value&&lastBatch.value&&focusedRow.value?detail(
     <div v-if="focusedRow.result">
      <p>{{focusedRow.result.format.toUpperCase()}} · {{focusedRow.result.width}} × {{focusedRow.result.height}}</p>
      <p v-if="focusedRow.result.details?.bytes">{{encodingSummary(focusedRow.result.details)}}</p>
+     <p v-if="mattingNote">{{mattingNote}}</p>
      <div class="row"><button @click="reveal(focusedRow.path)">显示文件</button><button @click="refreshVersion++">刷新结果</button></div>
      <div v-if="focusedRow.result.matting_version"><p>{{focusedRow.extra}}</p>
       <button @click="mode='single';artifact=artifact==='main'?'matting':'main'">{{artifact==='main'?'查看透明副本':'查看成片'}}</button>

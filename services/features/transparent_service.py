@@ -97,6 +97,23 @@ class TransparentService:
         enable_matting = _bool("enable_matting", base["enable_matting"])
         matting_model = str(raw_state.get("matting_model", base["matting_model"]) or "ben2")
         matting_refine = _bool("matting_refine", base["matting_refine"])
+        def _switch(key, label):
+            value = raw_state.get(key, base[key])
+            if type(value) is bool:
+                return value
+            if strict:
+                errors.append(f"{label}应为布尔值")
+            return False
+
+        protect = _switch("matting_protect_interior", "保留主体内部区域")
+        smart = _switch("matting_smart", "智能抠图增强")
+        hypothesis = raw_state.get("ben3_hypothesis", "auto")
+        if hypothesis not in ("auto", "0", "1", "2"):
+            if strict:
+                errors.append("BEN3 候选蒙版无效")
+            hypothesis = "auto"
+        if matting_model != "ben3":
+            hypothesis = "auto"
         keep_matting = _bool("keep_matting", False)
         if not enable_matting:
             keep_matting = False
@@ -176,6 +193,9 @@ class TransparentService:
             "enable_matting": enable_matting,
             "matting_model": matting_model,
             "matting_refine": matting_refine,
+            "matting_protect_interior": protect,
+            "matting_smart": smart,
+            "ben3_hypothesis": hypothesis,
             "keep_matting": keep_matting,
             "enable_trim": enable_trim,
             "alpha_threshold": alpha_threshold,

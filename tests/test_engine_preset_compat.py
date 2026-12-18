@@ -35,6 +35,7 @@ class PresetCompatibility(unittest.TestCase):
                 # 仅列出正式版明确引入的字段变换。迁移旧画布时不套用新建草稿的开关。
                 if feature == "transparent_image":
                     expected["jpg_background"] = ""
+                    expected.update(matting_protect_interior=False, ben3_hypothesis="auto", matting_smart=False)
                 if feature in ("image_overlay", "img2doc"):
                     self.assertEqual(expected.pop("custom_fonts"), {})
                 if feature == "upscale":

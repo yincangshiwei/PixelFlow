@@ -1,7 +1,6 @@
 """正式执行器行为。直接加载交付示例，离线用已有 Alpha 的图片替代推理。"""
 import json
 import os
-import time
 from copy import deepcopy
 from pathlib import Path
 from threading import Event
@@ -118,13 +117,13 @@ class WorkflowTests(LocalCase):
     def test_failure_only_blocks_descendants_and_restart_retries_without_rewriting(self):
         flow = self.example()
         plan = self.plan_flow(flow)
-        real = Artifacts.stage_item
+        real = Artifacts._save_transparent
         img,doc,basic = [n["id"] for n in flow["nodes"][1:]]
-        def fail(self,step,index):
-            if step.id==img and index==1:
+        def fail(self,target,output,info,options):
+            if target.entry_id==img+":r:1":
                 raise OSError("磁盘写入故障")
-            return real(self,step,index)
-        with patch.object(Artifacts,"stage_item",fail):
+            return real(self,target,output,info,options)
+        with patch.object(Artifacts,"_save_transparent",fail):
             first = self.call("workflow.start",plan_id=plan["plan_id"])
             events = self.finish(first,"failed")
         self.assertEqual([e["payload"]["origin"] for e in events if e["type"]=="blocked"],[img])
@@ -148,15 +147,13 @@ class WorkflowTests(LocalCase):
 
     def test_cancel_then_retry_and_changed_source(self):
         start = Event()
-        real = Artifacts.stage_item
-        def slow(self,step,index):
+        def slow(path):
             start.set()
-            while not self.cancelled():
-                time.sleep(.01)
-            self.check()
-            return real(self,step,index)
+            if not self.engine.workflows.stop.wait(10):
+                raise TimeoutError("未收到取消指令")
+            return load_source(path)
         plan = self.plan_flow(self.example(),2)
-        with patch.object(Artifacts,"stage_item",slow):
+        with patch("engine.adapters.workflow_artifacts.load_source",slow):
             job = self.call("workflow.start",plan_id=plan["plan_id"])
             self.assertTrue(start.wait(10))
             self.call("workflow.cancel",**job)
@@ -419,6 +416,7 @@ class WorkflowTests(LocalCase):
         self.assertFalse(any(e["type"]=="committed" for e in events))
 
     def test_terminal_step_releases_each_staged_image_after_commit(self):
+        self.engine.runtime.settings["batchAcceleration"] = "off"
         plan = self.plan_flow(self.basic_flow())
         publish = self.engine.workflows.publish
         staged = []

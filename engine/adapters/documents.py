@@ -104,7 +104,7 @@ def export_docx(path, pages, options):
     doc.save(str(path))
 
 
-def save_document(target, options, *, confirm_overwrite, cancelled):
+def save_document(target, options, *, confirm_overwrite, cancelled, before_commit=None):
     check_source(target)
     members = target.members
     if not members:
@@ -119,7 +119,7 @@ def save_document(target, options, *, confirm_overwrite, cancelled):
             yield compose(members[i:i+count], options, ratio, notes, cancelled)
     export = {"pdf":export_pdf, "pptx":export_pptx, "docx":export_docx}[target.format]
     path = commit_file(target, lambda temp: export(temp, pages(), options),
-                       confirm_overwrite=confirm_overwrite, cancelled=cancelled)
+                       confirm_overwrite=confirm_overwrite, cancelled=cancelled, before_commit=before_commit)
     width, height = page_size(options)
     return {"path": path, "pages": math.ceil(len(members)/count), "width": width, "height": height,
             "format": target.format, "warnings": list(dict.fromkeys([*target.warnings, *sorted(notes)])),

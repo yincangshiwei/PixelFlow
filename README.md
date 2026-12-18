@@ -92,15 +92,25 @@ npm.cmd --prefix desktop start
 
 ## 打包与分发
 
-完成上述依赖安装后，从仓库根目录执行以下命令。
+完成上述依赖安装后，在仓库根目录按需选择一条命令。
+
+**标准版**默认使用公开配置，无需填写 `editions.local.json`。
 
 ```powershell
 .\.venv\Scripts\python.exe -B tools/release/build_desktop.py
 ```
 
-产物位于 `dist/desktop/PixelFlow-<版本>-win-x64/`，包含安装包、免安装 ZIP、可直接运行的目录和 `SHA256SUMS.txt`。重复构建同一版本时可加 `--tag local2` 保留前一份产物。
+**企业定制版**须取得作者书面授权，由作者使用 `--author-sign` 签发。用 `--edition` 选择仓库根目录 `editions.local.json` 中的配置。将示例中的 `studio` 换成实际的顶层键名，注意大小写。
 
-Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上校验摘要。带[作者签名](tools/release/README.md#作者签名与交付)的发行版还须保留配套的 `artifacts.origin` 和 `artifacts.origin.sig`，方便接收者核验。模型权重、模型环境及 DLSS 运行时由用户另行配置。企业品牌定制须经书面授权，由作者签发。参阅 [Windows 构建与验收](tools/release/README.md)和[升级与回退](docs/settings.md#升级与回退)。
+```powershell
+.\.venv\Scripts\python.exe -B tools/release/build_desktop.py --edition studio --author-sign
+```
+
+如需读取其他位置的配置文件，先将环境变量 `PF_EDITIONS_FILE` 设为该文件的绝对路径，再用 `--edition` 选择其中的条目。详见[多企业发行](tools/release/README.md#多企业发行)。
+
+Windows 产物位于 `dist/desktop/<产品名>-<版本>-win-x64/`，标准版的产品名为 `PixelFlow`。目录中包含安装包、免安装 ZIP、可直接运行的目录和 `SHA256SUMS.txt`。重复构建同一版本时可加 `--tag local2` 保留前一份产物。
+
+Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上校验摘要。带[作者签名](tools/release/README.md#作者签名与交付)的发行版还须保留配套的 `artifacts.origin` 和 `artifacts.origin.sig`，方便接收者核验。模型权重、模型环境及 DLSS 运行时由用户另行配置。参阅 [Windows 构建与验收](tools/release/README.md)和[升级与回退](docs/settings.md#升级与回退)。
 
 ## 版本更新配置
 

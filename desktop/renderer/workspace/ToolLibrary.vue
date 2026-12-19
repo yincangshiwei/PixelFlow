@@ -6,7 +6,7 @@ import {
 } from '@lucide/vue'
 import {popup} from '../shared/browser'
 import {drafts} from './editor'
-import {mattingStatus,upscaleStatus,imageSrStatus,system} from './runtimeSettings'
+import {mattingStatus,upscaleStatus,imageSrStatus,system,settingsPage} from './runtimeSettings'
 import {currentTools,previewKey,navigationOrder,recent,togglePin} from './navigation'
 import {folderView,editingSingle,singleMode} from './mode'
 import {leaveEdit} from './single'
@@ -54,6 +54,11 @@ function reset(){
 }
 function open(id:string){
   if(!currentTools.value.links.some(tool=>tool.id===id))return emit('select',id)
+  if(id==='agentSettings'){
+    settingsPage.value='agent'
+    popup.value='settings'
+    return
+  }
   popup.value=''
   if(id!=='batchAcceleration')workflowOpen.value=false
   if(id==='folderView'){

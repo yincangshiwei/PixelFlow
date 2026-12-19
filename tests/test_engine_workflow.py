@@ -52,6 +52,45 @@ class WorkflowTests(LocalCase):
         self.assertIn("透明图处理", problem["message"])
         self.assertFalse(self.out.exists())
 
+    def test_agent_plan_isolated_sources_order_and_desktop_plan(self):
+        desktop = self.plan_flow(self.example())
+        snapshot = self.engine.materials.collection_id
+        other = self.root/"其他"/self.files[0].name
+        other.parent.mkdir()
+        other.write_bytes(self.files[1].read_bytes())
+        flow = self.example(False)
+        flow["nodes"][0]["params"]["selected"] = True
+        result = self.call("workflow.agentPlan", flow=flow, output_dir=str(self.out),
+                           inputs=[str(other),str(self.files[0]),str(self.root/"缺失.png")])
+        self.assertEqual(result["input_count"],2)
+        self.assertEqual(len(result["skipped"]),1)
+        self.assertFalse(self.out.exists())
+        job = self.call("workflow.agentStart",plan_id=result["plan_id"])
+        events = self.finish(job)
+        self.assertEqual([e["payload"]["path"] for e in events if e["type"]=="committed"],result["outputs"])
+        self.assertEqual([v["path"] for v in self.engine.workflows.store.plan(job["run_id"]).sources.values()],
+                         [str(other), str(self.files[0])])
+        self.assertEqual(snapshot,self.engine.materials.collection_id)
+        self.assertEqual(desktop["plan_id"],self.engine.workflows.prepared.plan_id)
+        self.call("workflow.agentStart",plan_id=result["plan_id"],error=True)
+
+    def test_agent_disallows_overwrite_outside_and_expired_plans(self):
+        flow = self.example()
+        args = dict(flow=flow,output_dir=str(self.out))
+        flow["nodes"][1]["output"]["options"]["replace"]=True
+        self.call("workflow.agentPlan",**args,error=True)
+        self.call("workflow.agentPlan",flow=self.example(False),inputs=[str(self.files[0])],
+                  output_dir=str(self.out/"指定子目录"),error=True)
+        args["flow"] = self.example()
+        plan = self.call("workflow.agentPlan", **args)
+        with patch("engine.application.workflows.monotonic",return_value=float("inf")):
+            self.call("workflow.agentStart",plan_id=plan["plan_id"],error=True)
+        self.assertFalse(self.out.exists())
+        plans = [self.call("workflow.agentPlan",**args)["plan_id"] for _ in range(5)]
+        self.call("workflow.agentStart",plan_id=plans[0],error=True)
+        self.assertEqual(len(self.engine.workflows.agent_plans),4)
+        self.assertFalse(self.out.exists())
+
     def test_workflow_event_failure_reports_stage_and_does_not_lose_final_state(self):
         plan = self.plan_flow(self.example())
         store = self.engine.workflows.store

@@ -5,6 +5,10 @@ from pathlib import Path
 
 
 def main():
+    if sys.argv[1:2] == ["--agent"]:
+        # Agent 只连接已启用的桌面服务，不创建引擎或访问桌面工作区。
+        from engine.agent import main as agent_main
+        raise SystemExit(agent_main(sys.argv[2:]))
     parser = argparse.ArgumentParser(description="PixelFlow 本地处理服务")
     parser.add_argument("--data-dir", required=True, type=Path, help="新版独立用户数据目录")
     parser.add_argument("--resource-root", type=Path, help="runtime 和 models 的共同父目录")

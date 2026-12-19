@@ -55,3 +55,15 @@ test('工具搜索保留编号、多关键词、无空格和自定义语言包�
   assert.equal(searchTools('compression des images',fr)[0].id,'compress')
   assert.equal(searchTools('图片压缩',fr)[0].id,'compress')
 })
+
+test('D06 仅跳转至 AI Agent 设置，不加入工具、常用项或工作流节点',()=>{
+  const batch=toolDirectory(false,false)
+  const link=batch.links.find(t=>t.id==='agentSettings')
+  assert.ok(link)
+  assert.equal(link.feature,undefined)
+  assert.equal(link.task,undefined)
+  assert.equal(batch.pages[link.id],undefined)
+  for(const query of ['D06','AI Agent','MCP 安装','CLI','HTTP API','Skill 更新','固定入口','版本检查','Skill version']){
+    assert.equal(searchTools(query,en,batch)[0],link,query)
+  }
+})

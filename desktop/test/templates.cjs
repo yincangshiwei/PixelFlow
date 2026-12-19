@@ -12,6 +12,7 @@ const originals=images.map(file=>fs.readFileSync(file))
 const legacy=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../docs/examples/白底产品图排版.pixelflow.json'),'utf8'))
 legacy.name='旧版自定义排版'
 const official='JPG 批量压缩',custom='客户小图',folder='交付文件'
+const description='适用透明素材\n交付前转成 JPG',revised='首批图册预览，质量 85%'
 
 function library({p,click}){
  const dialog=p.getByRole('dialog',{name:'工作流模板'})
@@ -84,6 +85,11 @@ async function create(t){
  const {open,load,button,group}=library(t)
  await start(t,images,desktop)
  await open('我的模板','选择模板')
+ await click('编辑说明'+legacy.name)
+ assert.equal(await label('模板说明').inputValue(),'')
+ await label('模板说明').fill('旧模板补充说明')
+ await click('保存修改')
+ await p.getByText('旧模板补充说明',{exact:true}).waitFor()
  await load(legacy.name)
  assert.deepEqual(await q('.flow-node').evaluateAll(els=>els.map(el=>el.dataset.kind)),legacy.nodes.map(n=>n.kind))
  assert.equal(await q('.flow-wires .wire').count(),legacy.edges.length)
@@ -107,21 +113,39 @@ async function create(t){
  await wait(value=>document.querySelector('[aria-label="输出目录"]')?.value===value,subdir)
  await targets(t,subdir)
  await p.keyboard.press('Control+s')
+ assert.equal(await label('模板说明').inputValue(),'将当前素材转为质量 85% 的 JPG 副本。')
  await label('模板名称').fill(custom)
  await label('模板分组').fill('待整理')
+ await label('模板说明').fill(description)
  await click('确认保存')
  await label('模板名称').waitFor({state:'hidden'})
  await open('我的模板')
+ const search=label('搜索模板、说明或分组')
+ await search.fill('交付前')
+ assert.equal(await button('加载模板'+custom).count(),1)
+ assert.equal(await button('加载模板'+legacy.name).count(),0)
+ await search.fill('')
  await click('新建分组')
  await label('分组名称').fill('小图')
  await click('确认创建')
  await group('待整理')
  await click('编辑模板'+custom)
  assert.equal(await label('模板分组').inputValue(),'待整理')
+ assert.equal(await label('模板说明').inputValue(),description)
  await label('模板分组').fill('小图')
+ await label('模板说明').fill('待核对的图册')
  await click('保存修改')
  await group('小图')
  await button('加载模板'+custom).waitFor()
+ const saved=()=>p.evaluate(name=>JSON.parse(localStorage.getItem('pf.desktop.v1.workflowTemplates.v1')).entries.find(e=>e.flow.name===name),custom)
+ const before=await saved()
+ await click('编辑说明'+custom)
+ assert.equal(await label('模板名称').count(),0)
+ assert.equal(await label('模板说明').inputValue(),'待核对的图册')
+ await label('模板说明').fill(revised)
+ await click('保存修改')
+ await p.getByText(revised,{exact:true}).waitFor()
+ assert.deepEqual(await saved(),{...before,description:revised})
  await click('重命名分组')
  await label('分组名称').fill('交付组')
  await click('确认修改')
@@ -136,7 +160,11 @@ async function reopened(t){
  await start(t,images.slice(1),redirected)
  await open('我的模板')
  await group('交付组')
+ await p.getByText(revised,{exact:true}).waitFor()
  await load(custom)
+ await click('保存模板')
+ assert.equal(await label('模板说明').inputValue(),revised)
+ await click('取消')
  const destination=path.join(redirected,folder)
  assert.equal(await label('输出目录').inputValue(),destination)
  // 迁移位置后按新路径重新授权，不能沿用此前桌面的权限。
@@ -162,7 +190,71 @@ async function reopened(t){
  await group('未分组')
  await button('加载模板'+custom).waitFor()
  assert.equal(await button('加载模板'+legacy.name).count(),1)
+ await click('编辑说明'+custom)
+ await label('模板说明').fill('')
+ await click('保存修改')
+ await button('加载模板'+custom).waitFor()
+ await label('搜索模板、说明或分组').fill('图册')
+ assert.equal(await button('加载模板'+custom).count(),0)
  console.log('✓ 删除自定义分组保留模板，旧流程只迁移一次')
+ await button('关闭').click()
+ await damagedLibrary(t)
+}
+
+async function damagedLibrary(t){
+ const {p,label,click}=t
+ const {open,button}=library(t)
+ const key='pf.desktop.v1.workflowTemplates.v1'
+ const stored=()=>p.evaluate(key=>localStorage.getItem(key),key)
+ const original=await p.evaluate(({key,custom})=>{
+  const data=JSON.parse(localStorage.getItem(key))
+  const entry=data.entries.find(e=>e.flow.name===custom)
+  entry.description={unknown:'旧版异常说明'}
+  data.entries.push({...entry,description:'同名旧记录'},{flow:{version:999}})
+  const raw=JSON.stringify(data,null,2)
+  localStorage.setItem(key,raw)
+  return raw
+ },{key,custom})
+ await open('我的模板')
+ await p.getByText('2 个旧流程无法读取，原始记录仍保留。',{exact:true}).waitFor()
+ await click('编辑说明'+custom)
+ assert.equal(await label('模板说明').inputValue(),'')
+ await label('模板说明').fill('补录说明')
+ // 只拦截隔离工作台的备份写入，验证失败时既不丢原始记录，也不关闭编辑框。
+ await p.evaluate(key=>{
+  const write=Storage.prototype.setItem
+  window.restoreStorage=()=>{Storage.prototype.setItem=write;delete window.restoreStorage}
+  Storage.prototype.setItem=function(k,v){
+   if(k.startsWith(key+'.backup.'))throw new DOMException('Storage full','QuotaExceededError')
+   return write.call(this,k,v)
+  }
+ },key)
+ try{
+  await click('保存修改')
+  await p.getByText('模板保存失败，请检查本地存储。',{exact:true}).waitFor()
+  assert.equal(await stored(),original)
+  assert.equal(await label('模板说明').inputValue(),'补录说明')
+ }finally{await p.evaluate(()=>window.restoreStorage())}
+ await click('保存修改')
+ await p.getByText('补录说明',{exact:true}).waitFor()
+ assert.deepEqual(await p.evaluate(key=>Object.keys(localStorage)
+  .filter(k=>k.startsWith(key+'.backup.')).map(k=>localStorage.getItem(k)),key),[original])
+ assert.equal(JSON.parse(await stored()).entries.length,2)
+
+ await click('编辑说明'+custom)
+ await label('模板说明').fill('过期的改动')
+ const newer=await p.evaluate(({key,custom})=>{
+  const data=JSON.parse(localStorage.getItem(key))
+  data.entries.find(e=>e.flow.name===custom).description='其他窗口刚保存的说明'
+  const raw=JSON.stringify(data)
+  localStorage.setItem(key,raw)
+  return raw
+ },{key,custom})
+ await click('保存修改')
+ assert.equal(await stored(),newer)
+ await click('取消')
+ await p.getByText('其他窗口刚保存的说明',{exact:true}).waitFor()
+ console.log('✓ 损坏和重复条目原样备份，异常说明可补录，备份失败与过期写入均保留原库')
 }
 
 async function run(){

@@ -19,6 +19,7 @@ export const fitRequest=ref(0)
 export const focusRequest=ref(0)
 export const editingNode=ref<FlowNode>()
 export const activeTemplate=ref('')
+export const officialDescription=ref('')
 export const undoStack=ref<Flow[]>([]),redoStack=ref<Flow[]>([])
 export function select(id=''){
  selectedId.value=id
@@ -53,15 +54,21 @@ function replace(next:Flow,imported=false){
  undoStack.value=[];redoStack.value=[]
  fitRequest.value++;popup.value=''
  activeTemplate.value=''
+ officialDescription.value=''
  return true
 }
 export function fresh(){replace(blank())}
-export function loadFlow(flow:Flow){return replace(flow)}
+export function loadFlow(flow:Flow,description=''){
+ if(!replace(flow))return
+ officialDescription.value=description
+ return true
+}
 export function openSave(){
  if(graph.value.nodes.length&&!workflowRunning.value)popup.value='flow-save'
 }
 export function markSaved(name:string){
  activeTemplate.value=name
+ officialDescription.value=''
  graph.value.name=name
  snapshot.value=JSON.stringify(graph.value)
 }

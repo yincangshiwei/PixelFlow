@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
+from collections import Counter, OrderedDict
+from pathlib import Path
 from concurrent.futures import FIRST_COMPLETED,ThreadPoolExecutor,wait
 from threading import Event,Lock,Thread
 from time import monotonic
@@ -10,6 +11,8 @@ from core.diagnostics import describe_error
 from uuid import uuid4
 
 from engine.adapters.memory import available_bytes
+from engine.adapters.materials import Materials
+from engine.adapters.output_files import absolute_path
 from engine.adapters.resources import cpu_limit,memory_budget
 from engine.adapters.state import atomic_json,current_version
 from engine.adapters.workflow_artifacts import Artifacts
@@ -40,6 +43,8 @@ def _shares(plan,nodes,models,limit):
 class Workflows:
     def __init__(self,data,features,materials,publish):
         self.store = WorkflowStore(data)
+        self.data = data
+        self.agent_plans = OrderedDict()
         self.features = features
         self.materials = materials
         self.publish = publish
@@ -61,6 +66,40 @@ class Workflows:
 
     def recent(self):
         return self.store.recent(self.active and self.active["run_id"])
+
+    def agent_plan(self, flow, output_dir, check_size, inputs=None):
+        """宿主已逐项确认路径。隔离导入、选区、待执行计划，复用模型与工作流历史。"""
+        root = absolute_path(output_dir)
+        if Path(output_dir) != root:
+            raise ValueError("输出目录已重定向")
+        for path in inputs or []:
+            if Path(path) != absolute_path(path):
+                raise ValueError("素材路径已重定向，请直接指定真实位置")
+        material = Materials(self.data, cleanup=False)
+        imported = material.add(inputs, lambda _: None) if inputs else {}
+        ids = [e["entry_id"] for e in imported.get("entries", [])]
+        if inputs and not ids:
+            raise ValueError("指定范围没有可用素材，请检查输入路径和格式")
+        plan = Planner(self.features, material, self.probes).create(flow, ids, ids, str(root), 2)
+        result = plan.describe()
+        if not result["outputs"] or plan.overwrites or any(
+                root not in absolute_path(path).parents for path in result["outputs"]):
+            raise ValueError("Agent 工作流只能在指定输出目录内另存文件")
+        result.update(input_count=len(plan.sources), skipped=imported.get("skipped", []),
+                      ignored_references=len(imported.get("references", [])))
+        check_size(result)
+        self.agent_plans[plan.plan_id] = (monotonic(), plan)
+        while len(self.agent_plans) > 4:
+            self.agent_plans.popitem(last=False)
+        return result
+
+    def agent_start(self, plan_id):
+        prepared = self.agent_plans.pop(plan_id, None)
+        if not prepared or monotonic() - prepared[0] > 600:
+            raise ValueError("Agent 工作流清单已失效，请重新规划")
+        plan = prepared[1]
+        self._validate(plan, False)
+        return self._begin(plan)
 
     def snapshot(self,run_id):
         plan = self.store.plan(run_id)
@@ -99,6 +138,9 @@ class Workflows:
                 raise ValueError("工作流名称无效")
             plan.flow["name"] = name.strip()
         self.prepared = None
+        return self._begin(plan)
+
+    def _begin(self, plan):
         run_id = uuid4().hex
         folder = self.store.start(run_id,plan)
         state = {"run_id":run_id, "attempt":1,"name":plan.flow["name"],"seq":0,

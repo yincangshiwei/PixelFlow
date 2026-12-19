@@ -17,8 +17,10 @@ import {readPresets} from './workspace/presets'
 import {restoreBatches} from './jobs/run'
 import {message} from './shared/browser'
 import {t,reloadLanguages} from './i18n'
+import {handleAgentTemplate} from './workflow/agentTemplates'
 
 const app=createApp(App)
+window.pixelHost.onAgentTemplate(({action,args,desktop})=>handleAgentTemplate(action,args,desktop))
 app.config.globalProperties.$t=t
 async function boot(){
  await reloadLanguages(true)

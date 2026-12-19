@@ -207,6 +207,7 @@ async function replay(run_id:string,history:boolean){
 }
 let drain=Promise.resolve()
 function incoming(event:WorkflowEvent){
+ if(popup.value==='flow-history'&&(event.type==='started'||event.type==='finished'))void recent()
  if(launching){buffer.push(event);return}
  drain=drain.then(async()=>{
   if(event.run_id!==currentRun.value?.run_id||event.attempt!==currentRun.value.attempt)return
@@ -263,6 +264,10 @@ export async function recent(){
   for(const reason of result.problems)log('error',()=>diagnostic(reason),'',undefined,'','workflow')
   if(result.problems.length)inform(diagnostic(result.problems[0]))
  }catch(e){report('读取工作流记录失败',e)}
+}
+export async function cancelFromHistory({run_id,attempt}:WorkflowJob){
+ try{await api['workflow.cancel']({run_id,attempt})}
+ catch(e){inform(message(e));await recent()}
 }
 export async function review(run_id:string){
  if(workflowRunning.value||reviewing)return

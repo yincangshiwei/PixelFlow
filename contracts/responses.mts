@@ -87,6 +87,8 @@ export interface Responses {
   'history.list': {batches:{id:string,time:string,label:string}[],more:boolean}
   'history.query': {rows:HistoryRecord[],cursor:string|null}
   'workflow.plan': WorkflowPlan
+  'workflow.agentPlan': WorkflowPlan & {input_count:number, skipped:{path:string,reason:string}[], ignored_references:number}
+  'workflow.agentStart': WorkflowJob
   'workflow.start': WorkflowJob
   'workflow.cancel': {cancelling:boolean}
   'workflow.retry': WorkflowJob

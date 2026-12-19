@@ -20,6 +20,8 @@ export type FileRequest=Requests['file.manage']
 export type FileResult={index:number,done?:Responses['file.manage'],error?:string}
 export type FileReply={rows:FileResult[],collection?:import('../contracts/responses.mts').Collection}
 export type Host = {
+  agentSettings(enabled?:boolean):Promise<import('./agent.mts').AgentSettings>
+  onAgentTemplate(listener:(request:import('./agent.mts').AgentRequest)=>unknown):()=>void
   manageFiles(rows:FileRequest[]):Promise<FileReply|null>
   createFolder(parent:string,name:string):Promise<string|null>
   saveSingle(item:PickSingle,asCopy:boolean,name:string):Promise<Responses['single.save']|null>

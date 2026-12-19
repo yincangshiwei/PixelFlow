@@ -29,7 +29,7 @@ export function requireRecord(raw:unknown,keys:string[],label:string|FlowMessage
   }
 }
 
-const choices:Record<string,string[]>={
+export const choices:Record<string,string[]>={
   format:documentFormats,target_format:[...imageFormats,'bmp','tiff'],
   matting_model:['ben3','ben2','rmbg2'],ben3_hypothesis:['auto',...ben3Candidates],
   subject_position:positions,detail_restore:['normal','subtle','off'],
@@ -43,7 +43,7 @@ const choices:Record<string,string[]>={
   vertical:['flex-start','center','flex-end'],layoutMode:['anchor','free','percent'],
   boxUnit:['px','cm','percent'],anchor:positions,placement:['overlay','reserved']
 }
-const ranges:Record<string,[number,number]>={
+export const ranges:Record<string,[number,number]>={
   canvas_w:[1,99999],canvas_h:[1,99999],subject_percent:[1,100],alpha_threshold:[0,254],
   reserve_left_percent:[0,99],reserve_right_percent:[0,99],reserve_top_percent:[0,99],reserve_bottom_percent:[0,99],
   quality:[1,100],target_size_kb:[1,100000],dpi:[1,2400],digits:[1,8],start_index:[0,99999],

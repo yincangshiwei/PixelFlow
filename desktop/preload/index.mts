@@ -19,6 +19,13 @@ window.addEventListener('paste',event=>{
 },true)
 
 const host:Host={
+  agentSettings:enabled=>ipcRenderer.invoke('agent:settings',enabled),
+  onAgentTemplate:listener=>subscribe<import('../agent.mts').AgentRequest>('agent:template',request=>{
+    let reply:import('../agent.mts').AgentReply
+    try{reply={id:request.id,result:listener(request)}}
+    catch(error){reply={id:request.id,error:error instanceof Error?error.message:String(error)}}
+    void ipcRenderer.invoke('agent:reply',reply).catch(()=>{})
+  }),
   manageFiles:rows=>ipcRenderer.invoke('files:manage',rows),
   createFolder:(parent,name)=>ipcRenderer.invoke('files:mkdir',parent,name),
   saveSingle:(item,asCopy,name)=>ipcRenderer.invoke('single:save',item,asCopy,name),

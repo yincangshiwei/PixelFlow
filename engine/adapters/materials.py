@@ -24,7 +24,7 @@ EXTRA = {".avif",".heic",".heif",".jfif",".ico",".svg"}
 
 
 class Materials:
-    def __init__(self, data):
+    def __init__(self, data, *, cleanup=True):
         self._items = ImportCollection()
         self._snapshot = (uuid4().hex, ())
         self._by_path: dict[str, str] = {}
@@ -32,7 +32,8 @@ class Materials:
         self._roots: dict[str, Path] = {}
         self._lock = Lock()
         self.extractor = Extractor(data)
-        self._cleanup(data)
+        if cleanup:
+            self._cleanup(data)
 
     def _cleanup(self, data):
         if not (self.extractor.cache.exists() or self.extractor.clipboard.exists()):

@@ -37,7 +37,7 @@ export const runtime=reactive<RuntimeOptions>({
  python:'',mirror:mirrors[0][1],proxy:proxies[0][1],model:'ben3',device:'auto',enginePath:'',placeholder:false,skipGpu:false,batchAcceleration:'standard',ben3:'',ben2:'',rmbg2:'',
 })
 export const system=shallowRef<RuntimeState>()
-export const settingsPage=ref<'workspace'|Page>('workspace')
+export const settingsPage=ref<'workspace'|'agent'|Page>('workspace')
 export const viewedModel=ref<ModelId>('ben3')
 export const operation=ref<Maintenance>()
 const failure=shallowRef<()=>string>()

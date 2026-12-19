@@ -53,6 +53,8 @@
     "migration.undo": {"migration_id": "string"},
     "import.references": {"ids": "string[]", "page_size?": "nonnegative"},
     "workflow.plan": {"flow": "object", "entry_ids?": "string[]", "all_entries?": "string", "selected_ids?": "string[]", "selected_all?": "boolean", "desktop": "string", "concurrency": "nonnegative"},
+    "workflow.agentPlan": {"flow":"object", "inputs?":"string[]", "output_dir":"string"},
+    "workflow.agentStart": {"plan_id":"string"},
     "workflow.start": {"plan_id": "string", "confirm_overwrite?": "boolean", "name?": "string"},
     "workflow.cancel": {"run_id": "string", "attempt": "nonnegative"},
     "workflow.retry": {"run_id": "string", "attempt": "nonnegative", "execution_key": "string", "confirm_overwrite?": "boolean"},

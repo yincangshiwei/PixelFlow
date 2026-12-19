@@ -19,7 +19,7 @@ import NodePanel from './NodePanel.vue'
 import {nodePanelHidden,workflowRunning} from './session'
 import {graph,openSave,importFlow,exportFlow,dirty,fresh,
  undoStack,redoStack,historyStep,arrange} from './document'
-import {completed,receipt,preview,authorize,needsPermission,currentRun,canRetry,canStart,planning,refreshPlan,runs,recent,review,run,outcome,stop,stateOf,stateNames,limit,limits,active,failed,blocked,locateFailure} from './execution'
+import {completed,receipt,preview,authorize,needsPermission,currentRun,canRetry,canStart,planning,refreshPlan,runs,recent,review,run,outcome,stop,cancelFromHistory,stateOf,stateNames,limit,limits,active,failed,blocked,locateFailure} from './execution'
 import WorkflowTemplates from './WorkflowTemplates.vue'
 import {diagnostic,logDate,t} from '../i18n'
 const targets=computed(()=>{
@@ -120,10 +120,16 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keys))
  <div class="stack">
   <p>{{ $t("载入原始清单、提交记录和节点日志。未完成任务可按原参数继续。") }}</p>
   <small v-if="!runs.length">{{ $t("暂无运行记录") }}</small>
-  <button class="row spread" v-for="r in runs" :key="r.run_id" @click="review(r.run_id)">
+  <template v-for="r in runs" :key="r.run_id">
+  <div v-if="r.status==='running'" class="row spread">
+   <b>{{r.name}}</b><small>{{ $t("运行中") }}</small>
+   <button class="cancel" @click="cancelFromHistory(r)"><Square/>{{ $t("取消运行") }}</button>
+  </div>
+  <button v-else class="row spread" @click="review(r.run_id)">
    <b>{{r.name}}</b> <small>{{ $t("{0} · {1} · 第 {2} 轮", [logDate(r.time), r.run_id.slice(0,8), r.attempt]) }}</small>
    <span>{{({running:$t("运行中"),completed:$t("已完成"),failed:$t("失败"),interrupted:$t("中断"),cancelled:$t("已取消")})[r.status]}}</span>
   </button>
+  </template>
  </div>
 </Modal>
 <NodeEditor v-if="popup==='flow-node'"/>

@@ -51,6 +51,8 @@ export interface Requests {
   "migration.undo": { migration_id: string }
   "import.references": { ids: string[], page_size?: number }
   "workflow.plan": { flow: Record<string, unknown>, entry_ids?: string[], all_entries?: string, selected_ids?: string[], selected_all?: boolean, desktop: string, concurrency: number }
+  "workflow.agentPlan": { flow: Record<string, unknown>, inputs?: string[], output_dir: string }
+  "workflow.agentStart": { plan_id: string }
   "workflow.start": { plan_id: string, confirm_overwrite?: boolean, name?: string }
   "workflow.cancel": { run_id: string, attempt: number }
   "workflow.retry": { run_id: string, attempt: number, execution_key: string, confirm_overwrite?: boolean }

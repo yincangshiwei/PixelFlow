@@ -5,7 +5,7 @@ import {
   Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
   MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
   AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
-  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files,Bot
 } from '@lucide/vue'
 import {catalog,singleFeatures,type Feature} from '../domain/catalog.ts'
 
@@ -24,6 +24,8 @@ export const batchSettings:Tool={
 }
 export const workspaceLinks:Tool[]=[
   batchSettings,
+  {id:'agentSettings',name:'AI Agent',group:'顶栏',icon:Bot,
+    description:'打开 AI Agent 设置，复制工作流接入与更新指令',keywords:'D06 MCP CLI HTTP API Skill 自动化 安装 配置 更新 固定入口 版本检查'},
   {id:'singleMode',name:'单图模式',group:'顶栏',icon:FileImage,
     description:'单击看图，双击编辑',keywords:'钉住 置顶 另存为 原名另存 撤销 切换工具 临时预览 预览默认效果 取消调整 放弃调整 应用并切换 single pin viewer save as preview'},
   {id:'batchMode',name:'批量模式',group:'顶栏',icon:Files,

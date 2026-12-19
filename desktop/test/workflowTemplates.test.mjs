@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createNode,validateFlow} from '../renderer/domain/workflow.ts'
 import {newLayer} from '../renderer/domain/layers.ts'
 import {locations} from '../renderer/domain/workflowRemap.ts'
-import {packTemplate,unpackTemplate} from '../renderer/domain/workflowTemplate.ts'
+import {descriptionLimit,templateDescription,packTemplate,unpackTemplate} from '../renderer/domain/workflowTemplate.ts'
 import {officialTemplates} from '../renderer/workflow/official.ts'
 
 test('官方模板分组清楚，按当前素材和本机桌面规划，不携带绝对路径',()=>{
@@ -42,6 +42,21 @@ test('同一官方模板重新加载生成独立节点，抠图读取本次模�
 
 const draft=(...nodes)=>({version:2,name:'迁移测试',nodes,edges:[]})
 const desktop='C:\\Users\\甲\\Desktop'
+
+test('说明属于模板库，不改变工作流，兼容无说明旧条目和清空操作',()=>{
+ const flow=officialTemplates[0].create('ben3')
+ const entry=packTemplate(flow,'压缩',desktop,'   预览图\n适用于网页   ')
+ assert.equal(entry.description,'预览图\n适用于网页')
+ assert.deepEqual(unpackTemplate(entry,desktop,[]),flow)
+ assert.equal(packTemplate(flow,'压缩',desktop).description,'')
+ delete entry.description
+ assert.equal(templateDescription(entry.description),'')
+ assert.deepEqual(unpackTemplate(entry,desktop,[]),flow)
+ assert.equal(templateDescription('\n  '),'')
+ assert.equal(templateDescription('图'.repeat(descriptionLimit)).length,descriptionLimit)
+ for(const invalid of [null,123,'abc\0def','图'.repeat(descriptionLimit+1)])
+  assert.throws(()=>templateDescription(invalid),/说明/)
+})
 
 test('桌面本身和子目录跟随当前系统，忽略未启用的旧输出位置，保留原画布',()=>{
  const input=createNode('path',0,0),basic=createNode('basic_process',260,0),doc=createNode('img2doc',520,0)

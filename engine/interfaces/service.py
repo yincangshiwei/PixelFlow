@@ -104,7 +104,7 @@ class Engine:
                 self._outputs.pending.clear()
             if method in MATERIAL_CHANGES:
                 self._imports.pending.clear()
-            if method.startswith("batch.") or method in ("workflow.start","workflow.cancel","workflow.retry"):
+            if method.startswith("batch.") or method in ("workflow.start","workflow.agentStart","workflow.cancel","workflow.retry"):
                 digest = hashlib.sha256(encode(message, canonical=True)).digest()
                 if key in self._receipts:
                     saved, reply = self._receipts[key]
@@ -119,7 +119,7 @@ class Engine:
             if preview is not None:
                 preview.check()
             reply = {"protocol_version": VERSION, "request_id": key, "result": result}
-            if method.startswith("batch.") or method in ("workflow.start","workflow.cancel","workflow.retry"):
+            if method.startswith("batch.") or method in ("workflow.start","workflow.agentStart","workflow.cancel","workflow.retry"):
                 self._receipts[key] = (digest, reply)
                 if len(self._receipts) > 1024:
                     self._receipts.popitem(last=False)
@@ -156,9 +156,13 @@ class Engine:
             raise ValueError("请等待当前工作流结束")
         if method.startswith("workflow."):
             flow = self.workflows
-            if method in ("workflow.start","workflow.retry","workflow.plan") and (
+            if method in ("workflow.start","workflow.retry","workflow.plan","workflow.agentPlan","workflow.agentStart") and (
                     self.batches.busy or self.runtime.busy or flow.busy):
                 raise ValueError("请等待当前任务结束")
+            if method=="workflow.agentPlan":
+                return flow.agent_plan(check_size=check_size, **params)
+            if method=="workflow.agentStart":
+                return flow.agent_start(**params)
             if method=="workflow.plan":
                 if params.pop("selected_all", False):
                     if "selected_ids" in params or "entry_ids" not in params:

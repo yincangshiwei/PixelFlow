@@ -2,6 +2,10 @@ import {app,BrowserWindow,dialog,ipcMain,protocol,screen,session,shell,clipboard
 import {delimiter,join,resolve,isAbsolute,parse} from 'node:path'
 import {existsSync,mkdirSync,openSync,closeSync,unlinkSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
+import {agentGuidance,agentVersion,skillVersion,type AgentReply} from '../agent.mts'
+import {agentEntry} from './agent-entry.mts'
+import {AgentServer} from './agent-server.mts'
+import {AgentWorkflows} from './agent-workflows.mts'
 import {describeError,safeText} from '../diagnostics.mts'
 import {applicationRoot} from './storage.mts'
 import {t,setNativeLanguage,HostIssueError} from './native-i18n.mts'
@@ -110,7 +114,8 @@ async function open(){
   let languageCatalog=await readLanguages(languageDirectory,systemLanguage())
   let nativeLocale=chooseLocale(languageCatalog.packs.map(pack=>pack.locale),undefined,languageCatalog.systemLocale)
   setNativeLanguage(languageCatalog.packs.find(pack=>pack.locale===nativeLocale))
-  const engine=await EngineClient.connect(executable(),data,app.isPackaged,localRoot)
+  const enginePath=executable()
+  const engine=await EngineClient.connect(enginePath,data,app.isPackaged,localRoot)
   const resources=registerResources(data)
   const grants=new Grants()
   grants.grant(app.getPath('desktop'),'output')
@@ -264,6 +269,30 @@ async function open(){
     const conflict=paths.find(path=>draftPaths.has(pathKey(path)))
     if(conflict)throw Error(t('此原图有未保存的单图编辑，请先保存或选择其他输出位置')+' · '+conflict)
   }
+  // 安装目录可能由多个系统账号共用。连接凭据按当前账号和工作台资料隔离。
+  const entry=agentEntry(app.getPath('appData'),profile,enginePath,
+    app.isPackaged?undefined:resolve(import.meta.dirname,'../../engine/agent.py'))
+  const agentFlows=new AgentWorkflows({
+    engine,desktop:()=>app.getPath('desktop'),send:request=>send('agent:template',request),
+    confirm,busy,available:()=>!closing&&!closed&&!confirmingExit&&!web.isDestroyed(),
+    launching:value=>{launching=value;tray.refresh()},protect:protectDrafts
+  })
+  const agent=new AgentServer(entry.directory,agentFlows.handle.bind(agentFlows),entry.activate)
+  app.once('will-quit',()=>{
+    agentFlows.clear()
+    try{agent.stop()}catch(error){console.error(describeError(error))}
+  })
+  bind('agent:reply',(reply:AgentReply)=>agentFlows.reply(reply))
+  bind('agent:settings',async(enabled?:boolean)=>{
+    if(enabled!==undefined){
+      if(typeof enabled!=='boolean')throw Error(t('参数无效'))
+      await agent.configure(enabled)
+      if(!enabled)agentFlows.clear()
+    }
+    const {stable,command,args}=entry.client(agent.config)
+    return {enabled:agent.enabled,version:agentVersion,skillVersion,stable,endpoint:agent.endpoint,config:agent.config,command,args,
+      ...agentGuidance(command,args,nativeLocale.startsWith('en'),stable)}
+  })
   bind('workspace:dirty',(count:number,ids?:string[],paths?:string[])=>{
     if(!Number.isSafeInteger(count)||count<0)return
     dirty=count
@@ -595,4 +624,5 @@ async function open(){
     return result
   })
   await win.loadFile(page)
+  try{await agent.restore()}catch(error){console.error('PixelFlow Agent',describeError(error))}
 }

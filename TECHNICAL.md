@@ -122,6 +122,18 @@ flowchart TD
 - 覆盖上游要求直接上游未被分支共用，且文件一一对应、格式相同并经确认。同名覆盖不能代替此授权。跨分支目标冲突在预检时拦截并定位节点。失败标出阻塞源，无关分支继续。取消停止派发，重试前核对快照和已提交版本，必要中间文件缺失时重新规划。
 - [模板](desktop/renderer/domain/workflowTemplate.ts)按本机桌面还原相对位置，其他外部路径重新指定。导入不授予目录权限、不自动运行，不携带本机解释器、代理或安装状态。[工作流文件与恢复协议](contracts/README.md#工作流文件)独立于界面草稿。
 
+### AI Agent 接入
+
+[MCP 与 CLI](engine/agent.py)共用[动作定义](engine/agent_api.py)，连接桌面主进程的[本机 HTTP 服务](desktop/main/agent-server.mts)。成包后复用 `pixelflow-engine --agent`。服务默认关闭，启用时只在 127.0.0.1 动态端口监听，连接信息按系统用户和工作台资料分开。主进程按动作和字段白名单检查请求，拒绝浏览器 Origin。复制的命令只包含配置路径。升级时同步 [Agent 版本和安装指令](desktop/agent.mts)、客户端、动作表、使用说明和兼容测试。
+
+[固定启动入口](desktop/main/agent-entry.mts)沿用旧版按工作区路径派生的连接目录，启用时在 profile 写入不含凭据的标识。当前用户的 appData 保存归属、开关和运行期连接文件。程序切换版本或连同工作区搬迁后，启动时只为已开启的服务更新目录链接。Windows 使用目录联接，其他平台使用目录符号链接。只替换目标与登记记录一致的链接，被占用或不支持时回退到实际程序路径。原工作区仍在时分离副本，不共享授权。
+
+接口版本与 Skill 版本分别维护。同步更新 `desktop/agent.mts` 和 [Skill 检查器](engine/agent_skill.py) 的版本。MCP 初始化和能力发现、CLI 及工具调用按本次连接文件中的版本进行比较。只解析指定文件或常用技能目录内 PixelFlow 的前言，最多读取 8 KiB 加一个越界检测字节。输出客户端标识、版本与状态，不返回安装路径或正文。HTTP 只比较调用方主动传入的版本。检查不依赖网络、后台轮询或新增进程。
+
+[宿主](desktop/main/agent-workflows.mts)通过受限 IPC 复用[模板库](desktop/renderer/workflow/agentTemplates.ts)，在访问素材前核对路径、在保存和执行前确认。模板说明是库元数据，版本 2 的流程 JSON 及旧条目仍可用。主进程专用的 `workflow.agentPlan` 和 `workflow.agentStart` 不向渲染进程开放。隔离的素材集合和最多四份短期计划不替换桌面画布的当前计划。通过普通工作流执行器提交，沿用模型、历史与取消，状态查询按提交事件核对成品。外部接口和限制见[接入说明](docs/agent.md)。
+
+验证时执行[协议与桌面回归](contracts/README.md#复测)。其中 `desktop/test/agent.cjs` 使用隔离的 Electron 资料和真实本机客户端，指定 `PF_AGENT_TEST_EXE` 为独立引擎的绝对路径可同时验证冻结版客户端。
+
 ## 模型环境与加速
 
 - [模型状态](desktop/renderer/workspace/runtimeSettings.ts)区分可配置和可执行。BEN3、BEN2、RMBG 2.0 分别检查解释器、依赖、权重和设备。[权重加载](core/matting/workers/pixelflow_checkpoint.py)使用用户指定的实际文件。[BEN3 Worker](core/matting/workers/ben3_worker.py)与 BEN2 共用单次和常驻进程协议，使用官方 `predict_masks` 进行单图或批量推理。[模型注册表](core/matting/model_registry.py)锁定 BEN3 代码提交、权重版本和 SHA-256，安装包不内嵌模型。

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {nodeRenameLock,useDrafts} from './formContext'
 import {inject,watch} from 'vue'
+import {singleMode} from '../workspace/mode'
 import Group from '../shared/OptionGroup.vue'
 import Field from '../shared/ValueField.vue'
 const drafts=useDrafts()
@@ -29,7 +30,7 @@ watch(()=>p.enable_compress,enabled=>{
   <Field compact :label="$t('打印分辨率')" unit="dpi" :min="1" :max="2400" v-model="p.dpi"/>
   <small v-if="p.enable_dpi">{{ $t("只修改打印分辨率，像素尺寸不变。") }}</small>
  </Group>
- <Group data-shortcut="sequence" class="rename" :label="$t('批量重命名')" v-model="p.enable_rename" :locked="$t(renameLock)">
+ <Group v-if="!singleMode" data-shortcut="sequence" class="rename" :label="$t('批量重命名')" v-model="p.enable_rename" :locked="$t(renameLock)">
   <div class="pair prefix-row">
    <select :aria-label="$t('前缀方式')" v-model="p.prefix_mode"><option value="custom">{{ $t("自定义前缀") }}</option><option value="keep">{{ $t("保留原名") }}</option></select>
    <input v-if="p.prefix_mode==='custom'" :aria-label="$t('文件名前缀')" v-model="p.prefix" :placeholder="$t('留空仅用序号')">

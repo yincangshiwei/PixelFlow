@@ -2,19 +2,25 @@
 export const protocolVersion = 1
 export const maxBytes = 4194304
 export type Policy = { mode: "desktop" | "custom" | "copy" | "overwrite", root_dir?: string, auto_subfolder?: boolean, keep_structure?: boolean, file_overwrite?: boolean }
-export type Viewport = { max_size: number, tile?: Tile, encoding_preview?: boolean }
+export type Viewport = { max_size: number, tile?: Tile, encoding_preview?: boolean, interactive?: boolean }
 export type Tile = { x: number, y: number, width: number, height: number }
 export interface Requests {
   "hello": Record<string, never>
+  "single.apply": { entry_id: string, source_version: string, edit_id?: string, feature_id: string, options: Record<string, unknown> }
+  "single.info": { entry_id: string, source_version: string, edit_id?: string, target?: string }
+  "single.discard": { entry_id: string, source_version: string, edit_ids: string[] }
+  "single.save": { entry_id: string, source_version: string, edit_id?: string, target: string, target_version?: string }
   "feature.list": Record<string, never>
   "import.add": { paths: string[], source?: "paste" | "drop" | "file", page_size?: number }
   "import.page": { cursor: string }
   "import.clear": Record<string, never>
+  "file.manage": { entry_id: string, source_version: string, path: string, action: "properties" | "rename" | "copy" | "move" | "trash", destination?: string, auto_number?: boolean }
+  "file.mkdir": { parent: string, name: string }
   "preset.list": { feature_id: string, schema_version: 1 }
   "preset.load": { feature_id: string, schema_version: 1, name: string }
   "preset.save": { feature_id: string, schema_version: 1, name: string, options: Record<string, unknown>, overwrite?: boolean, legacy?: boolean }
   "preset.delete": { feature_id: string, schema_version: 1, name: string }
-  "output.plan": { feature_id: string, schema_version: 1, entry_ids?: string[], all_entries?: string, options: Record<string, unknown>, policy: Policy, page_size?: number }
+  "output.plan": { feature_id: string, schema_version: 1, entry_ids?: string[], all_entries?: string, options: Record<string, unknown>, policy: Policy, output_names?: Record<string, unknown>, page_size?: number }
   "output.page": { cursor: string }
   "batch.start": { plan_id: string, confirm_overwrite?: boolean, replace_unfinished?: boolean }
   "batch.cancel": { session_id: string, job_id: string }
@@ -22,14 +28,17 @@ export interface Requests {
   "job.replay": { feature_id?: string, job_id: string, after?: number }
   "import.remove": { entry_ids: string[] }
   "import.refresh": { entry_ids: string[] }
-  "preview.request": { entry_id: string, source_version: string, revision: number, feature_id: string, schema_version: 1, purpose: "source" | "draft", options: Record<string, unknown>, viewport: Viewport, slot?: string, order?: number, entry_ids?: string[], all_entries?: string, page?: number }
+  "preview.request": { entry_id: string, source_version: string, revision: number, feature_id: string, schema_version: 1, purpose: "source" | "draft", options: Record<string, unknown>, viewport: Viewport, slot?: string, order?: number, entry_ids?: string[], all_entries?: string, page?: number, edit_id?: string }
   "result.open": { feature_id: string, session_id: string, job_id: string, entry_id: string, output_version: string, artifact: "main" | "matting" | "source", viewport: Viewport, page?: number, revision?: number, slot?: string }
   "session.list": Record<string, never>
   "session.snapshot": { session_id: string, job_id: string, offset?: number, limit?: number }
-  "metadata.read": { entry_id: string, source_version: string }
+  "metadata.read": { entry_id: string, source_version: string, edit_id?: string }
   "font.list": Record<string, never>
   "asset.info": { path: string }
   "runtime.get": Record<string, never>
+  "runtime.matting": { model: "ben3" | "ben2" | "rmbg2", action: "load" | "release" }
+  "runtime.monitor": Record<string, never>
+  "runtime.visibility": { hidden: boolean }
   "runtime.update": { patch: Record<string, unknown> }
   "runtime.start": { action: "detect" | "check_env" | "verify" | "diagnose" | "install_uv" | "repair" | "rebuild" | "download" | "install_dlss" | "install_imagesr" | "download_imagesr" | "verify_imagesr", model?: "ben3" | "ben2" | "rmbg2" }
   "runtime.cancel": { id: string }

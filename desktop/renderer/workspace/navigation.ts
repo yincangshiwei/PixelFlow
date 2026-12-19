@@ -1,10 +1,10 @@
 import {computed,ref} from 'vue'
 import {features} from '../domain/catalog'
-import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,without,type Favorite} from '../domain/favorites'
+import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,restoreHiddenFavorites,visibleFavorites,without,type Favorite} from '../domain/favorites'
 import {load,persist} from '../shared/browser'
-import {pages} from './tools'
+import {pages,toolDirectory} from './tools'
+import {editingSingle,singleMode} from './mode'
 import {t} from '../i18n'
-export {pages}
 
 export const pageIcon=(id:string)=>pages[id].icon
 const defaultOrder:readonly string[]=[...features]
@@ -22,24 +22,33 @@ function initialLayout(){
  const fallback=Array.isArray(legacy)?known(legacy).filter(id=>id!=='workflow'):[...new Set([...old,...defaultOrder])]
  return readFavorites(load(layoutKey,null),Object.keys(pages),fallback)
 }
-export const favorites=ref<Favorite[]>(initialLayout())
+export const currentTools=computed(()=>toolDirectory(singleMode.value,editingSingle.value))
+export const visiblePages=computed(()=>currentTools.value.pages)
+const visible=(id:string)=>Object.hasOwn(visiblePages.value,id)
+const storedFavorites=ref<Favorite[]>(initialLayout())
+const storedGroups=computed(()=>folderList(storedFavorites.value))
+export const favorites=computed(()=>singleMode.value?visibleFavorites(storedFavorites.value,visible):storedFavorites.value)
 export const pinGroups=computed(()=>folderList(favorites.value))
 export const navigationOrder=computed(()=>flatten(favorites.value))
-export const atDefault=computed(()=>favorites.value.length===defaultOrder.length&&favorites.value.every((e,i)=>e===defaultOrder[i]))
-export const recent=ref(known(load('recentTools',[])).slice(0,12))
+const defaults=computed(()=>defaultOrder.filter(visible))
+export const atDefault=computed(()=>favorites.value.length===defaults.value.length&&favorites.value.every((e,i)=>e===defaults.value[i]))
+const visits=ref(known(load('recentTools',[])).slice(0,12))
+export const recent=computed(()=>visits.value.filter(visible))
 export const storageWarning=ref(false)
 export function recordVisit(id:string){
-  recent.value=[id,...recent.value.filter(k=>k!==id)].slice(0,12)
-  persist('recentTools',recent.value)
+  if(!visible(id))return
+  visits.value=[id,...visits.value.filter(k=>k!==id)].slice(0,12)
+  persist('recentTools',visits.value)
 }
-function save(layout:Favorite[]){
- if(layout===favorites.value)return
- favorites.value=layout
+function save(updated:Favorite[]){
+ if(updated===favorites.value)return
+ const layout=singleMode.value?restoreHiddenFavorites(storedFavorites.value,updated,visible):updated
+ storedFavorites.value=layout
  storageWarning.value=!persist(layoutKey,layout)
  if(!storageWarning.value)persist('pinnedTools',flatten(layout))
 }
 export function togglePin(id:string){
- if(id==='workflow'||!Object.hasOwn(pages,id))return
+ if(id==='workflow'||!visible(id))return
  save(navigationOrder.value.includes(id)?without(favorites.value,id):[...favorites.value,id])
 }
 export function movePin(key:string,parent:string,index=Number.MAX_SAFE_INTEGER){
@@ -49,7 +58,7 @@ export function groupError(name:string,except=''){
  const text=name.trim()
  if(!text)return '请输入分组名称'
  if(text.length>30)return '分组名称最多 30 个字符'
- if(pinGroups.value.some(g=>g.id!==except&&g.name===text))return '已有同名分组'
+ if(storedGroups.value.some(g=>g.id!==except&&g.name===text))return '已有同名分组'
  if(['全部工具','工作流','管理常用','直接显示在顶栏','新建分组'].includes(text))return '请换一个分组名称'
  return ''
 }
@@ -60,7 +69,7 @@ export function saveGroup(name:string,editing='',tool=''){
  if(editing)save(layout.map(e=>typeof e!=='string'&&e.id===editing?{...e,name:name.trim()}:e))
  else{
   let n=1
-  while(pinGroups.value.some(g=>g.id==='folder-'+n))n++
+  while(storedGroups.value.some(g=>g.id==='folder-'+n))n++
   id='folder-'+n
   const next=[...layout,{id,name:name.trim(),tools:[]}]
   save(tool?moveFavorite(next,tool,id,0):next)
@@ -69,8 +78,10 @@ export function saveGroup(name:string,editing='',tool=''){
 }
 export function removeGroup(id:string){save(dissolve(favorites.value,id))}
 export function resetOrder(){
- if(pinGroups.value.length&&!confirm(t('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？')))return
- save([...defaultOrder])
+ if(pinGroups.value.length&&!confirm(singleMode.value?
+    t('将恢复单图工具的默认顺序和分组，隐藏的工具保持原位。确定继续？'):
+    t('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？')))return
+ save(defaults.value.slice())
 }
 
 // The same drag rules apply to the horizontal menu and the vertical favorites list.

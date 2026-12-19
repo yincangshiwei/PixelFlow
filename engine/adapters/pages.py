@@ -33,15 +33,18 @@ def page_size(opts):
     return round(opts["width_cm"]*scale), round(opts["height_cm"]*scale)
 
 
-def raster(size, pictures):
+def raster(size, pictures, capture=None):
     paper = Image.new("RGBA", size, "white")
     for picture in pictures:
         x, y, w, h = picture.box
         scaled = (max(1, round(w)), max(1, round(h)))
         if scaled[0]*scaled[1] > 32000000:
             raise ValueError("页面图形超出渲染上限")
-        image = picture.decoded()
-        paper.alpha_composite(image.resize(scaled, Image.Resampling.LANCZOS), (round(x), round(y)))
+        image = picture.decoded().resize(scaled, Image.Resampling.LANCZOS)
+        if capture is not None and picture.layer_index is not None:
+            # compose 按照片、叠加层的顺序输出。第一层画上去前的纸面已包含占位后的排版。
+            capture(picture.layer_index, image, paper)
+        paper.alpha_composite(image, (round(x), round(y)))
     return paper
 
 

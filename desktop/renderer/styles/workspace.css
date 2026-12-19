@@ -3,9 +3,10 @@
 .brand{flex:none;font-size:20px;display:flex;align-items:center;gap:8px;font-weight:720;letter-spacing:-.8px}
 .brand svg{color:var(--accent)}
 .toolbar{flex:none;gap:4px}
-.toolbar .settings-trigger{gap:6px;font-size:13px;font-weight:550;padding-inline:10px;border-color:var(--edge);color:var(--ink)}
-.toolbar .settings-trigger:hover{color:var(--accent);background:var(--active);border-color:var(--accent)}
 main{display:grid;min-height:0;position:relative}
+.single-workspace{grid-row:2/4}
+.foot-origin{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:34%}
+.list-head .icon[aria-pressed=true]{background:var(--active);color:var(--accent)}
 .pane{min-width:0;min-height:0;overflow:hidden;background:var(--bg)}
 .panel-head,.presets{display:flex;justify-content:space-between;align-items:center;height:54px;padding:0 var(--pad);flex:none}
 .dialog-inner .panel-head,.presets{border-bottom:1px solid var(--border)}
@@ -17,12 +18,10 @@ main{display:grid;min-height:0;position:relative}
 .inspector{grid-column:2;border-left:1px solid var(--border)}
 .inspector-hidden :is(.inspector,.gutter.right){display:none!important}
 .inspector{container:inspector / inline-size}
-.toolbar .inspector-toggle{margin-inline:3px;color:var(--secondary);font-size:12px}
-.toolbar .inspector-toggle[aria-expanded=false]{color:var(--accent);background:var(--active);border-color:var(--accent)}
-@media(max-width:1100px){.toolbar .inspector-toggle span{display:none}}
+.toolbar .inspector-toggle[aria-expanded=false]{color:var(--accent);background:var(--active)}
 .count{color:var(--secondary);font:600 12px/1.7 'Segoe UI',sans-serif;background:var(--wash);padding:0 7px;border-radius:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media(max-width:1270px){
+@media(max-width:1680px){
  .topbar{padding-inline:14px;gap:12px}
  .brand{font-size:18px}
 }

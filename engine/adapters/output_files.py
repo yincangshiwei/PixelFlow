@@ -18,12 +18,19 @@ if os.name == "nt":
     from ctypes import wintypes
 
     _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    _open_directory = _kernel.CreateFileW
-    _open_directory.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
-    _open_directory.restype = wintypes.HANDLE
+    _open_path = _kernel.CreateFileW
+    _open_path.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    _open_path.restype = wintypes.HANDLE
     _kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
     _kernel.CloseHandle.restype = wintypes.BOOL
+
+    def _check_access(path: Path, access: int, flags=0):
+        share_all, open_existing = 7, 3
+        handle = _open_path(str(io_path(path)), access, share_all, None, open_existing, flags, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        _kernel.CloseHandle(handle)
 
 
 def _can_create(directory: Path, *, subfolder: bool) -> bool:
@@ -34,12 +41,7 @@ def _can_create(directory: Path, *, subfolder: bool) -> bool:
     # Windows 的 os.access(W_OK) 不检查目录 ACL。请求打开已有目录，
     # 已有目标目录需要 FILE_ADD_FILE，缺少下层目录时需要 FILE_ADD_SUBDIRECTORY。
     access = 0x0004 if subfolder else 0x0002
-    share_all, open_existing, backup_semantics = 7, 3, 0x02000000
-    handle = _open_directory(str(io_path(directory)), access, share_all, None, open_existing, backup_semantics, None)
-    if handle == wintypes.HANDLE(-1).value:
-        error = ctypes.get_last_error()
-        raise ctypes.WinError(error)
-    _kernel.CloseHandle(handle)
+    _check_access(directory, access, flags=0x02000000)  # FILE_FLAG_BACKUP_SEMANTICS
     return True
 
 
@@ -79,6 +81,25 @@ def file_stamp(path: Path | str) -> FileStamp | None:
     if not stat.S_ISREG(info.st_mode):
         raise NonFilePath(f"路径不是普通文件 {path}")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def is_readonly(path: Path) -> bool:
+    info = io_path(path).lstat()
+    if os.name == "nt":
+        return bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY)
+    return not (info.st_mode & 0o222) or not os.access(path, os.W_OK)
+
+
+def require_writable_file(path: Path, *, replace=True) -> None:
+    if is_readonly(path):
+        raise PermissionError(f"文件只读，可复制或另存到有写入权限的目录 {path}")
+    if os.name == "nt":
+        # 改名和移除需要 DELETE。替换内容还要检查 FILE_WRITE_DATA，不能只看只读属性。
+        # 共享打开可识别其他程序拒绝删除或写入的占用，不截断、不更改文件。
+        try:
+            _check_access(path, 0x10000 | (0x0002 if replace else 0))
+        except OSError as exc:
+            raise PermissionError(describe_error(exc, path=path)) from exc
 
 
 def check_folder(folder: Path, root: Path) -> None:

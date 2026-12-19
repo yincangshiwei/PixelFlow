@@ -3,6 +3,7 @@ import {computed,ref,shallowRef,watch,onBeforeUnmount} from 'vue'
 import {Eye,FolderOpen,ChevronLeft,ChevronRight} from '@lucide/vue'
 import {message} from '../shared/browser'
 import {receipt,currentRun} from './execution'
+import {trackPreview} from '../preview/pending'
 const props=defineProps<{paths:string[]}>()
 const path=ref(''),page=ref(0),url=ref(''),error=shallowRef<unknown>()
 const offset=ref(0),chunk=100
@@ -22,8 +23,8 @@ watch([path,page,record],async()=>{
  url.value='';error.value=''
  if(!selected||!run)return
  try{
-  const view=await window.pixelHost.engine['workflow.open']({run_id:run.run_id,path:path.value,
-    output_version:selected.version,revision:key,viewport:{max_size:1280},page:page.value})
+  const view=await trackPreview(window.pixelHost.engine['workflow.open']({run_id:run.run_id,path:path.value,
+    output_version:selected.version,revision:key,viewport:{max_size:1280},page:page.value}))
   if(key===revision)url.value='pf-preview://image/'+view.resource_id
  }catch(e){if(key===revision)error.value=e}
 })

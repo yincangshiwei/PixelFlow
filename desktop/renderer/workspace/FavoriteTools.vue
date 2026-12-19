@@ -4,7 +4,7 @@ import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,Folder,FolderInput,FolderMinu
 import ActionMenu from '../shared/ActionMenu.vue'
 import {t} from '../i18n'
 import {keyOf,locate,type Favorite} from '../domain/favorites'
-import {favorites,pinGroups,atDefault,navigationOrder,pages,togglePin,movePin,removeGroup,resetOrder,
+import {favorites,pinGroups,atDefault,navigationOrder,visiblePages as pages,togglePin,movePin,removeGroup,resetOrder,
  groupError,saveGroup,usePinDrag,storageWarning} from './navigation'
 
 defineProps<{current:string}>()

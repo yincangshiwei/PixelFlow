@@ -175,11 +175,13 @@ def render_layers(layers, canvas, filename, unit=None, *, notes=None):
                 yield item
 
 
-def overlay(image, options, filename):
+def overlay(image, options, filename, capture=None):
     output = image.convert("RGBA")
     details = {"original_size": image.size, "overlays": []}
     notes = set()
     for layer in render_layers(options["elements"], image.size, filename, notes=notes):
+        if capture is not None:
+            capture(layer.index, layer.image, image)
         output.alpha_composite(layer.image, dest=(layer.x, layer.y))
         details["overlays"].append(layer.detail)
     notes.update(l["warning"] for l in details["overlays"] if "warning" in l)

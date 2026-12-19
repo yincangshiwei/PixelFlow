@@ -29,6 +29,7 @@ class Materials:
         self._snapshot = (uuid4().hex, ())
         self._by_path: dict[str, str] = {}
         self._versions: dict[str, str] = {}
+        self._roots: dict[str, Path] = {}
         self._lock = Lock()
         self.extractor = Extractor(data)
         self._cleanup(data)
@@ -164,6 +165,8 @@ class Materials:
                 for row in entries:
                     self._by_path[path_key(Path(row["path"]))] = row["entry_id"]
                     self._versions[row["entry_id"]] = row["source_version"]
+                    if rel := row["relative_path"]:
+                        self._roots[row["entry_id"]] = Path(row["path"]).parents[len(Path(rel).parts) - 1]
                 self._snapshot = snapshot
             return response if response is not None else result
         except Exception:
@@ -186,6 +189,11 @@ class Materials:
             if key in self._by_path and key != path_key(Path(target.source)):
                 raise ValueError(f"目标冲突，不能覆盖工作区中的其他原图，请更改输出位置或文件名 {path}")
 
+    def is_temporary(self, entry_id: str) -> bool:
+        entry = self._items.entry_by_id(entry_id)
+        return not entry or entry.source not in (Source.LOCAL_FILE, Source.LOCAL_FOLDER,
+                                                  Source.DRAG_DROP, Source.PASTE_PATH)
+
     def committed(self, path: str, version: str):
         # 只认执行器报告的提交版本。重新读取磁盘可能误接纳提交后的外部改动。
         if path and version:
@@ -199,6 +207,25 @@ class Materials:
         if version != snapshot_id or not ids:
             raise ValueError("素材列表已变化或为空，请重新核对")
         return ids
+
+    def contains_path(self, path: Path) -> bool:
+        return path_key(path) in self._by_path
+
+    def relocate(self, source: OutputSource, destination: Path, version: str) -> dict:
+        """仅供文件管理器在成功改名或移动后使用。目录内移动仍保留导入层级。"""
+        old = Path(source.path)
+        relative = None
+        root = self._roots.get(source.entry_id)
+        if root and destination.is_relative_to(root):
+            relative = destination.relative_to(root).as_posix()
+        with self._lock:
+            self._items.relocate(source.entry_id, str(destination), relative)
+            self._by_path.pop(path_key(old))
+            self._by_path[path_key(destination)] = source.entry_id
+            self._versions[source.entry_id] = version
+            self._snapshot = uuid4().hex, self._snapshot[1]
+            return {"path": str(destination), "source_version": version, "relative_path": relative,
+                    "collection": {"id": self._snapshot[0], "count": len(self._snapshot[1])}}
 
     def select(self, ids: Sequence[str]) -> list[OutputSource]:
         if ids is not self._snapshot[1] and len(set(ids)) != len(ids):
@@ -222,6 +249,7 @@ class Materials:
             self._items.remove_paths([entry.path for entry in entries])
             for entry in entries:
                 self._versions.pop(entry.entry_id, None)
+                self._roots.pop(entry.entry_id, None)
                 self._by_path.pop(path_key(Path(entry.path)), None)
             self._snapshot = self._new_snapshot()
         return {"collection":{"id":self._snapshot[0],"count":len(self._items)}}
@@ -245,5 +273,6 @@ class Materials:
             self._items.clear()
             self._by_path.clear()
             self._versions.clear()
+            self._roots.clear()
             self._snapshot = self._new_snapshot()
         return {}

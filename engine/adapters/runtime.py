@@ -24,6 +24,7 @@ from engine.adapters.imagesr import ImageSR
 from engine.adapters.state import atomic_json, current_version
 
 _BATCH_LEVELS = ("off", "standard", "high")
+_IDLE_POLICIES = ("10", "30", "hidden", "off")
 
 
 def _read(path):
@@ -47,6 +48,8 @@ class Runtime:
         legacy_batch = self.settings.pop("autoBatch", None)
         if self.settings.get("batchAcceleration") not in _BATCH_LEVELS:
             self.settings["batchAcceleration"] = "off" if legacy_batch is False else "standard"
+        if self.settings.get("mattingIdle") not in _IDLE_POLICIES:
+            self.settings["mattingIdle"] = "10"
         self.scan = {}
         self._lock = threading.RLock()
         self.job = None
@@ -147,6 +150,8 @@ class Runtime:
                 raise ValueError("仅支持自动、CPU 或 CUDA")
             if key == "batchAcceleration" and value not in _BATCH_LEVELS:
                 raise ValueError("批量加速档位无效")
+            if key == "mattingIdle" and value not in _IDLE_POLICIES:
+                raise ValueError("抠图模型释放选项无效")
             if key in ("mirror","proxy") and value:
                 url = urlsplit(value)
                 if url.scheme not in ("https","http") or not url.hostname or url.username is not None or url.password is not None \
@@ -163,8 +168,8 @@ class Runtime:
                     raise ValueError("请从本机检测到的解释器中选择")
         previous = self.settings
         candidate = {**previous,**patch}
-        if patch.keys() == {"batchAcceleration"}:
-            # 调度偏好只写工作区，不重写模型设置或结束常驻推理进程。
+        if patch and patch.keys() <= {"batchAcceleration", "mattingIdle"}:
+            # 调度与释放偏好只写工作区，不重写模型设置或结束常驻推理进程。
             atomic_json(self.profile, candidate)
             self.settings = candidate
             return self.get()

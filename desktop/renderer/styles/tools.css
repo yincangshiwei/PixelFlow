@@ -1,4 +1,5 @@
 .tool-library{width:min(1160px,94vw);height:min(762px,91dvh);max-height:94dvh;overflow:hidden}
+@media(min-width:1011px){.tool-library.single-catalog{height:min(562px,91dvh)}}
 .library-frame{
  height:100%;display:grid;grid-template-columns:188px minmax(0,1fr);
  grid-template-rows:72px minmax(0,1fr) 42px
@@ -58,6 +59,15 @@
 .library-guide svg.lucide{color:var(--accent);width:14px}
 .tool-empty{min-height:234px}
 .tool-empty svg.lucide[width]{width:31px;height:31px;color:var(--low)}
+.single-catalog .tool-categories>button.quiet{
+ white-space:normal;line-height:1.2;text-align:left;min-height:36px;overflow-wrap:anywhere
+}
+.single-catalog .tool-categories button small{flex:none}
+.single-catalog .tool-card .tool-open{height:100%;min-height:80px}
+.single-catalog .tool-label{padding-right:26px}
+.single-catalog .tool-label b{min-width:0;white-space:normal;line-height:1.2;overflow-wrap:anywhere}
+.single-catalog .tool-label small{flex:none}
+.single-catalog:lang(en) .tool-categories>button.quiet{gap:6px;padding-inline:6px;font-size:12px}
 @media(max-width:1160px){
  .library-frame{grid-template-columns:158px minmax(0,1fr)}
  .library-head h2{width:138px}
@@ -75,4 +85,5 @@
  .tool-categories{padding:10px;gap:2px}
  .tool-categories>button.quiet{height:33px}
  .tool-card .tool-open{height:72px}
+ .single-catalog .tool-card .tool-open{min-height:72px;padding-block:7px}
 }

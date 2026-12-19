@@ -28,6 +28,7 @@ function suite(name){
  async function window(test){
   const app=await _electron.launch({executablePath:require('electron'),args:[path.resolve('test/fixture.cjs')],
      env:{...process.env,PF_TEST_HOME:home},timeout:30000})
+  const child=app.process()
   let p
   try{
    p=await app.firstWindow({timeout:22000})
@@ -52,7 +53,15 @@ function suite(name){
     await p.screenshot({path:path.join(home,'failure.png')}).catch(()=>{})
    }
    throw e
-  }finally{await app.close()}
+  }finally{
+   // 断言中止时可能还留着脏草稿，夹具默认取消确认。只回收本套件启动的隔离实例。
+   // Playwright 开始关闭后可能已经断开调试通道，须提前在测试主进程安排兜底。
+   await app.evaluate(({app})=>{
+    setTimeout(()=>app.exit(91),15000).unref()
+   }).catch(()=>{})
+   await app.close()
+   if(child.exitCode===91)throw Error('测试实例未能正常退出')
+  }
  }
  function done(){
   const actual=fs.realpathSync(home)

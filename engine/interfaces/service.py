@@ -10,11 +10,14 @@ from services.features.transparent_service import FEATURE_ID
 from engine.features.registry import Features
 from engine.adapters.state import current_version
 from engine.adapters.runtime import Runtime
+from engine.adapters.runtime_monitor import RuntimeMonitor
 from engine.adapters.journal import Journal
 from engine.adapters.history import History
 from engine.adapters.sessions import Sessions
 from engine.adapters.previews import Previews
 from engine.adapters.materials import Materials
+from engine.adapters.single import SingleEdits
+from engine.adapters.source_files import create_folder, manage, named_sources
 from engine.adapters.paths import io_path
 from engine.adapters.presets import Presets
 from engine.adapters.migration import Migration
@@ -25,7 +28,7 @@ from engine.domain.batch import Plan
 from .paging import ResponsePages, fit_page
 from .protocol import MAX_BYTES, VERSION, encode, request_id, validate
 
-PREVIEW_METHODS = ("preview.request", "result.open", "workflow.open")
+PREVIEW_METHODS = ("preview.request", "result.open", "workflow.open", "runtime.matting")
 MATERIAL_CHANGES = ("import.add", "import.references", "import.clear", "import.remove", "import.refresh")
 
 
@@ -39,6 +42,7 @@ class Engine:
         self.materials = Materials(data_dir)
         self.runtime = Runtime(data_dir)
         self.features = Features(self.runtime)
+        self.single = SingleEdits(data_dir, self.materials, self.features)
         ids = self.features.enabled
         self.libraries = {f: Presets(data_dir, f, self.features.normalizer(f)) for f in ids}
         self.presets = self.libraries[FEATURE_ID]
@@ -69,12 +73,15 @@ class Engine:
                                parallel=process is None, features=self.features,
                                protect_target=self.materials.protect_target)
         self.workflows = Workflows(data_dir, self.features, self.materials, lambda e: publish("workflow.event", e))
+        self.monitor = RuntimeMonitor(self.runtime, self.features.compute,
+                                      lambda: self.runtime.busy or self.batches.busy or self.workflows.busy)
         self._plan: Plan | None = None
         self._imports = ResponsePages("entries", "skipped", "references")
         self._outputs = ResponsePages("targets")
         self._receipts = OrderedDict()
 
     def close(self):
+        self.monitor.close()
         self.previews.cancel()
         self.workflows.close()
         self.batches.close()
@@ -91,7 +98,8 @@ class Engine:
                 if not scheduled:
                     preview = self.previews.register(params.get("slot"), params.get("revision", 0))
                 preview.check()
-            if method in MATERIAL_CHANGES or method in ("preset.load", "output.plan"):
+            disk_change = method == "file.manage" and params["action"] in ("rename", "move", "trash")
+            if disk_change or method in MATERIAL_CHANGES or method in ("preset.load", "output.plan"):
                 self._plan = None
                 self._outputs.pending.clear()
             if method in MATERIAL_CHANGES:
@@ -134,9 +142,9 @@ class Engine:
         if feature not in self.journals:
             raise ValueError("该功能尚未接入无界面引擎")
         params.pop("schema_version", None)
-        scheduling = method == "runtime.update" and params["patch"].keys() == {"batchAcceleration"}
-        if method in MATERIAL_CHANGES or (not scheduling and method in (
-                "runtime.start","runtime.update","migration.import","migration.undo","workflow.plan")):
+        scheduling = (method == "runtime.update" and params["patch"]
+                      and params["patch"].keys() <= {"batchAcceleration", "mattingIdle"})
+        if method in MATERIAL_CHANGES or method in ("migration.import","migration.undo","workflow.plan"):
             self.workflows.prepared = None
         if "all_entries" in params:
             if "entry_ids" in params:
@@ -174,11 +182,44 @@ class Engine:
             return action(**params, check_size=lambda data: self._imports.prepare(data, limit, check_size))
         if method == "import.page":
             return self._imports.read(params["cursor"], check_size)
+        if method in ("file.mkdir", "file.manage"):
+            if params.get("action") != "properties" and (self.batches.busy or self.workflows.busy):
+                raise ValueError("请等待当前任务完成")
+            if method == "file.mkdir":
+                return create_folder(**params)
+            if params["action"] in ("rename", "move", "trash"):
+                self.workflows.prepared = None
+                self._imports.pending.clear()
+            return manage(self.materials, **params, pending_source=self.batches.needs_source)
         if method == "import.remove":
             return self.materials.remove(**params)
         if method == "import.refresh":
             return self.materials.refresh(**params, check_size=check_size)
+        if method == "single.discard":
+            with self.previews.lock:
+                return self.single.discard(**params)
+        if method == "single.info":
+            info = self.single.info(**params)
+            if self.batches.needs_source(Path(info["source"])):
+                info["allow_overwrite"] = False
+            return info
+        if method in ("single.apply", "single.save"):
+            if self.batches.busy or self.workflows.busy or self.runtime.busy:
+                raise ValueError("请等待当前任务完成")
+            with self.previews.lock:
+                if method == "single.apply":
+                    return self.single.apply(feature, **params)
+                if self.batches.needs_source(Path(params["target"])):
+                    raise ValueError("未完成的批次需要此文件，请另存为")
+                result = self.single.save(**params)
+                self._plan = None
+                self._outputs.pending.clear()
+                self.workflows.prepared = None
+                return result
         if method == "preview.request":
+            edit = params.pop("edit_id", None)
+            if edit:
+                _, params["base"] = self.single.base(params["entry_id"], params["source_version"], edit)
             return self.previews.request(feature, task=preview, **params)
         if method == "preview.cancel":
             return self.previews.cancel(**params)
@@ -199,6 +240,15 @@ class Engine:
             return self.materials.clear()
         if method == "runtime.get":
             return self.runtime.get()
+        if method == "runtime.monitor":
+            return self.monitor.snapshot()
+        if method == "runtime.visibility":
+            return self.monitor.visibility(**params)
+        if method == "runtime.matting":
+            # 与预览共用单独的任务队列，加载权重时仍可读取状态与处理取消。
+            with self.previews.lock:
+                preview.check()
+                return self.monitor.matting(**params)
         if method == "runtime.cancel":
             return self.runtime.cancel(**params)
         if method in ("runtime.start", "runtime.update"):
@@ -206,13 +256,16 @@ class Engine:
                 raise ValueError("请等待当前图像任务结束")
             if scheduling:
                 return self.runtime.update(**params)
-            self._plan = None
-            self._outputs.pending.clear()
             if not self.previews.lock.acquire(blocking=False):
                 raise ValueError("预览仍在计算，请在完成后再修改运行环境")
             try:
+                result = self.runtime.start(**params) if method == "runtime.start" else self.runtime.update(**params)
+                # 未取得预览锁、配置校验失败时，仍应能执行原来的输出清单。
+                self._plan = None
+                self._outputs.pending.clear()
+                self.workflows.prepared = None
                 self.previews.images.clear()
-                return self.runtime.start(**params) if method == "runtime.start" else self.runtime.update(**params)
+                return result
             finally:
                 self.previews.lock.release()
         if method == "font.list":
@@ -229,7 +282,8 @@ class Engine:
             source, = self.materials.select([params["entry_id"]])
             if current_version(source.path) != params["source_version"]:
                 raise ValueError("原图已修改，请刷新原图再读取")
-            fields = self.features.services["metadata_edit"].load_selected(str(io_path(source.path)))
+            base = self.single.base(**params)[1][0] if params.get("edit_id") else source.path
+            fields = self.features.services["metadata_edit"].load_selected(str(io_path(base)))
             if fields and fields.get("_load_path"):
                 fields["_load_path"] = source.path
             return fields
@@ -251,6 +305,10 @@ class Engine:
             return commands[method](**params)
         if method == "output.plan":
             sources = self.materials.select(params["entry_ids"])
+            if params.get("output_names"):
+                if feature == "img2doc":
+                    raise ValueError("合并文档不能逐张指定输出名")
+                sources = named_sources(sources, params["output_names"])
             plan = self.features.plan(feature, sources, OutputPolicy(**params["policy"]), params["options"])
             for target in plan.targets:
                 self.materials.protect_target(target)

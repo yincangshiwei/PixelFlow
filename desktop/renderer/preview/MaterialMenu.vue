@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square} from '@lucide/vue'
+import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square,FolderOpen,FileSearch} from '@lucide/vue'
+import {fileMenu,fileBusy,manage,showFile} from '../workspace/fileActions'
+import {singleMode,editingSingle} from '../workspace/mode'
 import {full,type Item} from '../domain/catalog'
 import {copy} from '../shared/browser'
 import {active,checked,sourceIds} from '../workspace/materials'
@@ -21,9 +23,10 @@ const actions=computed(()=>{
  const isChecked=checked.value.has(it.id)
  const single=mode.value==='single'
  const path=target(it)
- const locked=running.value
+ const locked=running.value||fileBusy.value
  const comparing=single&&compare.value&&stage.value!=='source'
  return [
+  ...(singleMode.value?[]:[
   {label:single?'返回总览':'单张查看',icon:single?Grid2x2:Scan,run:()=>{if(single)mode.value=previousMode.value;else pick(it.id)}},
   {label:comparing?'结束对比':'与原图对比',icon:Columns2,disabled:results.value&&!completed(it),run:()=>{
    if(stage.value==='source')stage.value='draft'
@@ -31,10 +34,15 @@ const actions=computed(()=>{
   }},
   {label:isChecked?'取消勾选此项':'勾选此项',icon:isChecked?Square:CheckSquare,divider:true,disabled:locked||!sourceIds.value.has(it.id),run:()=>toggle(it.id)},
   {label:'勾选同目录可见项',icon:FolderCheck,disabled:locked||!sourceIds.value.has(it.id),run:()=>selectVisible(true,it.dir)},
+  ]),
   ...(results.value?[]:[{label:'刷新原图',icon:Scan,disabled:locked,run:()=>refreshSource(it)}]),
   {label:'素材详情',icon:Info,divider:true,run:()=>inspect(it)},
+  ...(results.value?[]:[{label:'文件属性',icon:FileSearch,disabled:locked,run:()=>manage('properties',[it])}]),
+  {label:it.origin?'在文件夹中显示缓存文件':'在文件夹中显示原图',icon:FolderOpen,run:()=>showFile(full(it))},
+  ...(results.value?[{label:'在文件夹中显示成片',icon:FolderOpen,disabled:!path||!completed(it),run:()=>showFile(path)}]:[]),
   {label:'复制源路径',icon:Copy,run:()=>copy(full(it))},
-  {label:results.value?'复制本批目标路径':'复制预计输出路径',icon:Copy,disabled:!path,run:()=>copy(path)},
+  ...(singleMode.value?[]:[{label:results.value?'复制本批目标路径':'复制预计输出路径',icon:Copy,disabled:!path,run:()=>copy(path)}]),
+  ...(results.value||editingSingle.value?[]:fileMenu([it])),
   ...(results.value?[]:[{label:'移出此项',icon:Trash2,danger:true,divider:true,disabled:locked,run:()=>dropEntries([it.id])}])
  ]
 })

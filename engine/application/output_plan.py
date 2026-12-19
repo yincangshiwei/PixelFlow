@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engine.adapters.output_files import (
-    absolute_path, check_folder, file_stamp, image_format, path_key,
+    absolute_path, check_folder, file_stamp, image_format, path_key, require_writable_file,
 )
 from engine.adapters.state import version
 from engine.domain.output import (
@@ -27,6 +27,7 @@ class _Prepared:
     root: Path
     folder: Path
     source_stamp: FileStamp | None
+    output_name: str
 
 
 def _prepare(sources: Iterable[OutputSource], policy: OutputPolicy,
@@ -59,7 +60,7 @@ def _prepare(sources: Iterable[OutputSource], policy: OutputPolicy,
         stamp = file_stamp(source)
         if item.source_version and (source != Path(item.path) or version(stamp) != item.source_version):
             raise ValueError(f"原图已修改，请刷新并核对后再处理 {item.path}")
-        entries.append(_Prepared(item.entry_id, order, source, root, folder, stamp))
+        entries.append(_Prepared(item.entry_id, order, source, root, folder, stamp, item.output_name))
         ids.add(item.entry_id)
         orders.add(order)
         inputs.add(key(source))
@@ -84,7 +85,9 @@ def plan_outputs(
         if entry.source_stamp is None:
             notes.append("源文件不存在，执行前需重新导入")
         own = key(source) if policy.mode == "overwrite" else None
-        stem = build_stem(source.stem, options, entry.order)
+        stem = entry.output_name or build_stem(source.stem, options, entry.order)
+        if entry.output_name:
+            notes.append("已单独指定输出名")
         # 同格式写回保留源文件的大小写及 JPEG、TIF 别名。
         ext = fmt
         suffix = source.suffix.lstrip(".")
@@ -95,6 +98,8 @@ def plan_outputs(
         )
         if renamed:
             notes.append("主图自动避让")
+        if stamp is not None:
+            require_writable_file(main)
         if key(main) == own:
             notes.append("写回源图")
         elif stamp is not None:
@@ -107,6 +112,7 @@ def plan_outputs(
             if renamed:
                 notes.append("透明副本自动避让")
             if extra_stamp is not None:
+                require_writable_file(extra)
                 notes.append("覆盖已有透明副本")
         targets[entry.entry_id] = OutputTarget(
             entry_id=entry.entry_id, source=str(source), order=entry.order,

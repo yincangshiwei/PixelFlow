@@ -9,9 +9,10 @@ import {stage,recalculate} from './editor'
 import {plannedPage} from './navigation'
 import {importOrigin} from '../../engine-text.mts'
 import {diagnostic,t} from '../i18n'
+import {editingSingle,singleBusy} from './mode'
 
 export const importing=ref(false)
-export const importLocked=()=>!!(running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value)
+export const importLocked=()=>!!(editingSingle.value||singleBusy.value||running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value)
 async function receive(get:()=>Promise<ImportResult>){
   if(importLocked())return
   importing.value=true

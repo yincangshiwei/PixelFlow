@@ -8,6 +8,8 @@ import {acceptImages} from '../domain/importFormats'
 import {ratioOf,rounded} from '../domain/layers'
 import {useDrafts} from './formContext'
 import {current} from '../workspace/materials'
+import {workingImage} from '../workspace/single'
+import {canvasOrigin} from '../workspace/layerSelection'
 import {layerAssets,assetFor,loadLayerFile,fonts,selectFile} from '../workspace/layerAssets'
 import {layerBox} from '../preview/overlays'
 const props=defineProps<{layer:Layer,doc:boolean}>()
@@ -27,9 +29,9 @@ const anchors=['左对齐','居中对齐','右对齐']
 const fileFont=ref<HTMLInputElement>()
 const allFonts=computed(()=>[...new Set([...fonts.value,l.fontFamily])])
 function free(){
- const it=current.value
+ const it=current.value&&workingImage(current.value)
  if(it){
-  const box=layerBox(l,it,doc?page.width_cm:it.w||1,doc?page.height_cm:it.h||1,doc)
+  const box=canvasOrigin.value?.(l)??layerBox(l,it,doc?page.width_cm:it.w||1,doc?page.height_cm:it.h||1,doc)
   l.x=rounded(Math.max(0,box.left),doc)
   l.y=rounded(Math.max(0,box.top),doc)
  }
@@ -132,10 +134,10 @@ watch([ratio,()=>l.width,()=>l.keepRatio],()=>{
     <Field compact :label="$t('边距')" :decimal="doc" v-model="l.margin"/>
    </div>
    <div v-else class="prop-line">
-    <Field compact label="X" :decimal="doc" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.x"/>
-    <Field compact label="Y" :decimal="doc" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.y"/>
+    <Field compact label="X" :decimal="doc||l.layoutMode==='percent'" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.x"/>
+    <Field compact label="Y" :decimal="doc||l.layoutMode==='percent'" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.y"/>
    </div>
-   <small>{{ $t("{0} · 单张预览可拖动", [anchored?$t("偏移与边距单位为 ")+unit:$t("点击左侧九宫格切换锚定")]) }}</small>
+   <small :title="anchored?$t('偏移与边距单位为 ')+unit:$t('点击左侧九宫格切换锚定')">{{ $t("单张预览可拖动 · 方向键 {0} · Shift 加速", [doc?'0.01 cm':'1 px']) }}</small>
   </div>
  </div>
 </div>

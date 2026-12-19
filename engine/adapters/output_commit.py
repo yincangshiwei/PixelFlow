@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from core.image_io import is_raw_path
-from engine.adapters.output_files import check_folder, file_stamp
+from engine.adapters.output_files import check_folder, file_stamp, require_writable_file
 from engine.adapters.paths import io_path, resolved_path
 from engine.domain.output import OutputTarget
 
@@ -39,6 +39,8 @@ def _check_target(item: OutputTarget, extra: bool, confirmed: bool) -> Path:
         check_source(item)
     if file_stamp(dest) != stamp:
         raise FileExistsError(f"目标文件已变化，请重新规划：{dest}")
+    if stamp is not None:
+        require_writable_file(dest)
     return dest
 
 

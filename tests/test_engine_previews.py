@@ -347,6 +347,150 @@ class PreviewCache(LocalCase):
         path.unlink()
         self.assertIn("外部资源", self.preview("image_overlay", options, error=True)["message"])
 
+    def assert_motion_matches(self, preview):
+        motion = preview["motion"]
+        boxes = preview["details"]["layer_boxes"]
+        self.assertEqual(set(motion["layers"]), {str(box[0]) for box in boxes})
+        with Image.open(self.file({"resource_id": motion["background"]})) as background:
+            rebuilt = background.convert("RGBA")
+        for i, x, y, width, height in boxes:
+            with Image.open(self.file({"resource_id": motion["layers"][str(i)]})) as layer:
+                self.assertEqual(layer.size, (width, height))
+                rebuilt.alpha_composite(layer, (x, y))
+        if preview["format"] == "jpg":
+            rebuilt = Image.alpha_composite(Image.new("RGBA", rebuilt.size, "white"), rebuilt)
+        with Image.open(self.file(preview)) as full:
+            self.assertEqual(full.size, rebuilt.size)
+            self.assertEqual(full.convert("RGBA").tobytes(), rebuilt.tobytes())
+
+    def test_interactive_layers_keep_uncropped_alpha_text_ink_offset_and_visible_order(self):
+        logo = self.root / "logo.png"
+        Image.new("RGBA", (80, 40), (23, 202, 15, 220)).save(logo)
+        picture = dict(type="image", asset=str(logo), width=80, margin=0, offsetX=-12,
+                       opacity=50, keepInside=False)
+        text = dict(type="text", content="Pixel", layoutMode="free", naturalText=True,
+                    size=18, x=6, y=9, color="#A00000BA")
+        options = dict(elements=[dict(type="image", visible=False), picture, dict(type="text"), text])
+        view = {"max_size": 512, "interactive": True}
+        plain = self.preview("image_overlay", options)
+        self.assertNotIn("motion", plain)
+        first = self.preview("image_overlay", options, viewport=view)
+        self.assertEqual(self.file(plain).read_bytes(), self.file(first).read_bytes())
+        self.assertEqual(first["details"], plain["details"])
+        self.assertEqual(first["details"]["layer_boxes"][0], [1, -12, 0, 80, 40])
+        self.assertEqual(set(first["motion"]["layers"]), {"1", "3"})
+        with Image.open(self.file({"resource_id": first["motion"]["layers"]["1"]})) as layer:
+            self.assertEqual(layer.getpixel((0, 0)), (23, 202, 15, 110))
+        self.assert_motion_matches(first)
+        picture["offsetX"] = 11
+        moved = self.preview("image_overlay", options, revision=2, viewport=view)
+        self.assertNotEqual(first["resource_id"], moved["resource_id"])
+        self.assertEqual(first["motion"], moved["motion"])
+        self.assert_motion_matches(moved)
+        jpg = self.preview("image_overlay", {**options, "output_format": "jpg"}, viewport=view)
+        self.assert_motion_matches(jpg)
+        self.assertEqual(moved["motion"], jpg["motion"])
+        for args in (dict(purpose="source", viewport=view),
+                     dict(viewport={**view, "tile": {"x": 0, "y": 0, "width": 10, "height": 10}})):
+            self.assertNotIn("motion", self.preview("image_overlay", options, **args))
+        self.assertNotIn("motion", self.preview("image_overlay", {"elements": [{"type": "text"}]}, viewport=view))
+
+    def test_motion_uses_the_last_applied_canvas_and_matches_single_save(self):
+        source = dict(entry_id=self.ids[0], source_version=self.entries[0]["source_version"])
+        base = self.call("single.apply", **source, feature_id="transparent_image",
+                         options=dict(enable_layout=True, canvas_w=320, canvas_h=180))
+        layer = dict(type="text", content="Example", size=20, boxWidth=50, margin=6,
+                     anchor="bottom_right", offsetX=-7, offsetY=-5)
+        options = dict(elements=[layer])
+        view = {"max_size": 512, "interactive": True}
+        original = self.preview("image_overlay", options, viewport=view)
+        draft = self.preview("image_overlay", options, viewport=view, edit_id=base["edit_id"])
+        self.assertNotEqual(original["motion"]["background"], draft["motion"]["background"])
+        self.assertEqual(draft["details"]["layer_boxes"][0][1], 320 - 160 - 6 - 7)
+        self.assert_motion_matches(draft)
+        step = self.call("single.apply", **source, edit_id=base["edit_id"],
+                         feature_id="image_overlay", options=options)
+        path = self.root / "save.png"
+        self.call("single.save", **source, edit_id=step["edit_id"], target=str(path))
+        with Image.open(path) as saved, Image.open(self.file(draft)) as preview:
+            self.assertEqual(saved.size, (320, 180))
+            self.assertEqual(saved.convert("RGBA").tobytes(), preview.convert("RGBA").tobytes())
+
+    def test_motion_cache_handles_expiry_replacement_and_missing_resources(self):
+        def request():
+            return self.preview("image_overlay", {"elements": [{"type": "text", "content": "A"}]},
+                                viewport={"max_size": 512, "interactive": True})
+
+        with patch("engine.adapters.previews.time") as clock:
+            clock.time.return_value = clock.monotonic.return_value = 100
+            first = request()
+            clock.time.return_value = clock.monotonic.return_value = 100 + TTL - 1
+            renewed = request()
+            self.assertEqual(first["motion"], renewed["motion"])
+            clock.time.return_value = clock.monotonic.return_value = 100 + TTL + 1
+            self.assertEqual(first["resource_id"], request()["resource_id"])
+            self.file({"resource_id": first["motion"]["background"]}).write_bytes(b"changed")
+            second = request()
+            self.assertNotEqual(first["motion"]["background"], second["motion"]["background"])
+            self.assertEqual(first["motion"]["layers"], second["motion"]["layers"])
+            self.file({"resource_id": second["motion"]["layers"]["0"]}).unlink()
+            third = request()
+            self.assertNotEqual(second["motion"]["layers"], third["motion"]["layers"])
+            self.assert_motion_matches(third)
+            clock.time.return_value = clock.monotonic.return_value = 100 + 3 * TTL
+            expired = request()
+            self.assertNotEqual(third["motion"]["background"], expired["motion"]["background"])
+            self.assertNotEqual(third["motion"]["layers"], expired["motion"]["layers"])
+            self.assert_motion_matches(expired)
+        self.engine.previews.outputs.clear()
+        with patch.object(self.engine.previews, "_publish_motion", side_effect=OSError):
+            fallback = request()
+        self.assertNotIn("motion", fallback)
+        self.assertTrue(self.file(fallback).exists())
+
+    def test_motion_thumbnails_are_bounded_independently_of_full_preview_and_layer_boxes(self):
+        self.files[0].unlink()
+        Image.new("RGB", (1640, 1440), "red").save(self.files[0])
+        version = self.call("import.refresh", entry_ids=self.ids)["versions"][self.ids[0]]
+        logo = self.root / "big-logo.png"
+        Image.new("RGBA", (1200, 1200), (64, 89, 31, 80)).save(logo)
+        layer = dict(type="image", asset=str(logo), width=1200, margin=0)
+        draft = self.preview("image_overlay", dict(elements=[layer] * 6), source_version=version,
+                             viewport={"max_size": 3072, "interactive": True})
+        self.assertEqual((draft["pixel_width"], draft["pixel_height"]), (1640, 1440))
+        self.assertEqual(draft["details"]["layer_boxes"][0][-2:], [1200, 1200])
+        with Image.open(self.file({"resource_id": draft["motion"]["background"]})) as background:
+            self.assertLessEqual(max(background.size), 1536)
+        pixels = 0
+        for token in draft["motion"]["layers"].values():
+            with Image.open(self.file({"resource_id": token})) as part:
+                self.assertLessEqual(max(part.size), 1024)
+                pixels += part.width * part.height
+        self.assertLessEqual(pixels, 4 * 1024 * 1024)
+
+    def test_interactive_page_has_clean_background_and_reflows_reserved_layers_except_word(self):
+        title = dict(type="text", content="Page", size=12, margin=0, anchor="top_center",
+                     boxWidth=2, boxHeight=.6, placement="reserved")
+        options = dict(width_cm=5, height_cm=4, count_per_page=2, max_cols=2, overlay_layers=[title])
+
+        def page(fmt, interactive=True):
+            return self.preview("img2doc", {**options, "format": fmt}, entry_ids=self.ids,
+                                viewport={"max_size": 512, "interactive": interactive})
+
+        for fmt in ("PDF", "PPTX"):
+            title["offsetY"] = 0
+            plain = page(fmt, False)
+            first = page(fmt)
+            self.assertNotIn("motion", plain)
+            self.assert_motion_matches(first)
+            self.assertEqual(self.file(first).read_bytes(), self.file(plain).read_bytes())
+            title["offsetY"] = .3
+            shifted = page(fmt)
+            self.assert_motion_matches(shifted)
+            self.assertNotEqual(first["motion"]["background"], shifted["motion"]["background"])
+            self.assertEqual(first["motion"]["layers"], shifted["motion"]["layers"])
+        self.assertNotIn("motion", page("DOCX"))
+
     def test_document_dependencies_include_other_members(self):
         options = dict(format="PDF", count_per_page=2, max_cols=2)
         first = self.preview("img2doc", options, entry_ids=self.ids)

@@ -1,0 +1,13 @@
+import {ref,shallowReactive} from 'vue'
+export const singleMode=ref(false)
+export const editingSingle=ref(false)
+export const singleBusy=ref(false)
+export const singleTrial=ref<''|'default'|'matting'|'matting-off'>('')
+export const editIds=shallowReactive(new Map<string,string>())
+export const unsaved=shallowReactive(new Set<string>())
+export const savedImages=shallowReactive(new Set<string>())
+export const hasDraft=(id:string)=>unsaved.has(id)
+export const folderView=ref(false)
+export const directory=ref('')
+export const recursive=ref(true)
+export const folderOnly=ref(false)

@@ -2,6 +2,7 @@
 import {Save,Ellipsis,Download,FileUp,RotateCcw,Trash2,PenLine} from '@lucide/vue'
 import {ref} from 'vue'
 import {feature} from './editor'
+import {mattingBusy} from './mattingSession'
 import {catalog} from '../domain/catalog'
 import {popup} from '../shared/browser'
 import {profiles,selectedName,modified,selectPreset,openSave,importPreset,exportPreset,removePreset,save,editMode,nameInput,nameError,collision} from './presets'
@@ -15,13 +16,13 @@ const changed=(e:Event)=>{
 }
 </script>
 <template>
-<fieldset class="presets row" :disabled="locked">
+<fieldset class="presets row" :disabled="locked||(feature==='transparent_image'&&mattingBusy)">
   <b>{{ $t("预设") }}</b>
   <select :aria-label="$t('功能预设')" :value="selectedName" @change="selectPreset(($event.target as HTMLSelectElement).value)">
     <option value="default">{{ $t("默认预设{0}", [modified&&selectedName==='default'?' *':'']) }}</option>
     <option v-for="p in profiles" :key="p.name" :value="p.name">{{p.name}}{{modified&&selectedName===p.name?' *':''}}</option>
   </select>
-  <button :title="$t('命名保存当前功能参数')" @click="openSave()"><Save/>{{ $t("保存预设") }}</button>
+  <button class="icon" :aria-label="$t('保存预设')" :title="$t('保存预设')" @click="openSave()"><Save/></button>
   <button :title="$t('管理预设')" :aria-label="$t('管理预设')" class="icon" @click="popup='presets'"><Ellipsis/></button>
   <input hidden type="file" accept=".json" ref="picker" @change="changed">
 </fieldset>

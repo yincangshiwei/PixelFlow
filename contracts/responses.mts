@@ -28,6 +28,7 @@ export type Collection = {id: string, count: number}
 
 export type Preview = {
   resource_id: string, expires_at: number, revision: number, width: number, height: number,
+  motion?: {background:string, layers:Record<string,string>},
   pixel_width: number, pixel_height: number, format: string, details: Options, version: string
 }
 export type SessionInfo = Job & {
@@ -39,7 +40,10 @@ export type SessionInfo = Job & {
 
 type MaintenanceRow={id:string,action:string,model:string,stage:string,seq:number,message:string,percent:number,status:'running'|'completed'|'cancelled'|'failed'}
 export type Maintenance=MaintenanceRow & {events?:(MaintenanceRow & {time:string})[],log_error?:string}
-export type RuntimeOptions={python:string,mirror:string,proxy:string,model:'ben3'|'ben2'|'rmbg2',device:'auto'|'cuda'|'cpu',ben3:string,ben2:string,rmbg2:string,enginePath:string,placeholder:boolean,skipGpu:boolean,batchAcceleration:'off'|'standard'|'high'}
+export type RuntimeOptions={python:string,mirror:string,proxy:string,model:'ben3'|'ben2'|'rmbg2',device:'auto'|'cuda'|'cpu',ben3:string,ben2:string,rmbg2:string,enginePath:string,placeholder:boolean,skipGpu:boolean,batchAcceleration:'off'|'standard'|'high',mattingIdle:'10'|'30'|'hidden'|'off'}
+export type ResidentModel={model:RuntimeOptions['model'],device:string}
+export type MemoryUsage={used:number,total:number}
+export type ResourceSnapshot={cpu:number|null,memory:MemoryUsage|null,gpu:(MemoryUsage & {name:string})|null,session:ResidentModel|null}
 export type ModelEnvironment={exists:boolean,ready:boolean,env_dir:string,python:string,default_dir:string,weight:string,torch:string,cuda:boolean,detail:string,packages:string[],install_specs:string[]}
 export type RuntimeState={
   imagesr:{env_dir:string,default_dir:string,exists:boolean,ready:boolean,weights:boolean,detail:string,
@@ -74,6 +78,12 @@ export type HistoryRecord = {
   job:string, text:string, detail:string, item:string|null, node:string|null
 }
 export interface Responses {
+  'single.apply': {edit_id:string,format:string,width:number,height:number,warnings:string[]}
+  'single.info': {source:string,format:string,allow_overwrite:boolean,target_version:string}
+  'single.discard': {removed:number}
+  'single.save': {path:string,version:string,overwritten:boolean}
+  'file.manage': {path:string, source_version:string, relative_path?:string|null, size?:number, mtime?:number, readonly?:boolean, temporary?:boolean, warning?:string, collection?:Collection}
+  'file.mkdir': {path:string}
   'history.list': {batches:{id:string,time:string,label:string}[],more:boolean}
   'history.query': {rows:HistoryRecord[],cursor:string|null}
   'workflow.plan': WorkflowPlan
@@ -94,6 +104,9 @@ export interface Responses {
   'migration.latest': {report:MigrationReport|null}
   'migration.undo': MigrationReport
   'runtime.get': RuntimeState
+  'runtime.matting': {session:ResidentModel|null,error:string}
+  'runtime.monitor': ResourceSnapshot
+  'runtime.visibility': {session:ResidentModel|null}
   'runtime.update': RuntimeState
   'runtime.start': Maintenance
   'runtime.cancel': {cancelling:boolean}

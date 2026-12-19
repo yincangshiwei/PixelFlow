@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,watch,watchEffect,onMounted,onBeforeUnmount} from 'vue'
-import {Moon,Sun,Settings2,PanelRightClose,PanelRightOpen} from '@lucide/vue'
+import {Moon,Sun,Settings as SettingsIcon,PanelRightClose,PanelRightOpen} from '@lucide/vue'
 import Navigation from './workspace/Navigation.vue'
 import PlannedWorkspace from './workspace/PlannedWorkspace.vue'
 import {plannedPage} from './workspace/navigation'
@@ -23,6 +23,11 @@ import Studio from './preview/Studio.vue'
 import Inspector from './features/Inspector.vue'
 import LogPanel from './jobs/LogPanel.vue'
 import Actions from './jobs/Actions.vue'
+import SingleActions from './workspace/SingleActions.vue'
+import {singleMode,editingSingle,singleBusy} from './workspace/mode'
+import ModeSwitch from './workspace/ModeSwitch.vue'
+import {importing} from './workspace/imports'
+import {ready} from './workspace/editor'
 const inspectorHidden=computed({
  get:()=>workflowOpen.value?nodePanelHidden.value:toolHidden.value,
  set:v=>{if(workflowOpen.value)nodePanelHidden.value=v;else toolHidden.value=v}
@@ -31,14 +36,14 @@ const {panes,sizes,drag,reset,resetDock,outputCollapsed}=useSplit()
 document.title=product.TITLE
 watchEffect(()=>{document.documentElement.dataset.theme=dark.value?'dark':'light'})
 watch(dark,v=>persist('dark',v))
-watch(feature,()=>{layerIndex.value=0;stage.value='draft'})
+watch(feature,()=>{layerIndex.value=0;stage.value='draft'},{flush:'sync'})
 function selectShortcut(e:KeyboardEvent){
  if(e.defaultPrevented||e.isComposing||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=='a')return
  const target=e.target
  if(!(target instanceof HTMLElement)||target.isContentEditable||target.closest('textarea,input:not([type=checkbox],[type=radio],[type=range]),select[multiple]'))return
  // 全局拦下 Chromium 的整页文字全选，包括会截断冒泡的右键菜单。
  e.preventDefault()
- if(e.repeat||popup.value||workflowOpen.value||plannedPage.value||mode.value==='single'||running.value)return
+ if(e.repeat||singleMode.value||popup.value||workflowOpen.value||plannedPage.value||mode.value==='single'||running.value)return
  if(!target.closest('.studio')&&!(target===document.body&&document.querySelector('.studio:hover')))return
  window.getSelection()?.removeAllRanges()
  selectAll()
@@ -53,33 +58,35 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
   <svg width="29" height="29" viewBox="0 0 28 28" aria-hidden="true"><path fill="currentColor" d="M2 2h16.5a8 8 0 1 1 0 16H14l-5 7V12h9.5a2 2 0 0 0 0-4H2Z"/><path fill="currentColor" opacity=".58" d="M2 12h4.8v8.3L2 26Z"/></svg>
   {{product.NAME}}
  </div>
+ <ModeSwitch v-if="!workflowOpen" :disabled="!ready||running||singleBusy||importing"/>
  <Navigation/>
  <div class="row toolbar">
-  <button class="inspector-toggle" :aria-expanded="!inspectorHidden" :aria-label="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))"
+  <button v-if="!singleMode||editingSingle" class="icon quiet inspector-toggle" :aria-expanded="!inspectorHidden" :aria-label="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))"
     :title="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))" @click="inspectorHidden=!inspectorHidden">
-   <PanelRightOpen v-if="inspectorHidden"/><PanelRightClose v-else/><span>{{ $t("{0}操作栏", [inspectorHidden?$t("展开"):$t("收起")]) }}</span>
+   <PanelRightOpen v-if="inspectorHidden"/><PanelRightClose v-else/>
   </button>
-  <BatchAcceleration/>
+  <BatchAcceleration v-if="!singleMode"/>
   <button class="icon quiet" :title="(dark?$t('切换浅色'):$t('切换深色'))" @click="dark=!dark"><Sun v-if="dark"/><Moon v-else/></button>
-  <button class="quiet settings-trigger" :aria-label="$t('工作区设置')" :title="$t('工作区、开发环境、抠图模型配置与高清放大引擎')" @click="popup='settings'"><Settings2/>{{ $t("设置") }}</button>
+  <button class="icon quiet settings-trigger" :aria-label="$t('工作区设置')" :title="$t('工作区设置')" @click="popup='settings'"><SettingsIcon/></button>
   <About/>
  </div>
 </header>
 <Workflow v-if="workflowOpen" @resize="drag($event,'dock')" @reset-dock="resetDock"/>
 <template v-else>
 <PlannedWorkspace v-if="plannedPage" :key="plannedPage.id" :tool="plannedPage" :collapsed="inspectorHidden" @browse="popup='tools'"/>
-<main v-else :style="panes" :class="{'inspector-hidden':inspectorHidden}">
+<main v-else :style="singleMode&&!editingSingle?{gridTemplateColumns:'minmax(0,1fr)'}:panes" :class="{'inspector-hidden':inspectorHidden||singleMode&&!editingSingle,'single-workspace':singleMode}">
  <Studio/>
  <div class="gutter right" :title="$t('拖动调整参数栏宽度，双击恢复')" @pointerdown="drag($event,'right')" @dblclick="sizes.right=0"></div>
  <ResultInfo v-if="stage==='results'"/>
- <Inspector v-show="stage!=='results'" :locked="running"/>
+ <Inspector v-show="stage!=='results'" :locked="running||singleBusy"/>
 </main>
 <!-- Keep the settings maintenance log dialog available independently of the output controls. -->
-<div v-show="!plannedPage" class="dock" :class="{folded:outputCollapsed}">
+<div v-show="!plannedPage&&!singleMode" class="dock" :class="{folded:outputCollapsed}">
  <div class="dock-resize" :title="$t('拖动调整下方面板高度，双击恢复')" @pointerdown="drag($event,'dock')" @dblclick="resetDock"></div>
- <OutputPanel v-if="!plannedPage" v-model:collapsed="outputCollapsed"/><LogPanel/>
+ <OutputPanel v-if="!plannedPage&&!singleMode" v-model:collapsed="outputCollapsed"/><LogPanel/>
 </div>
-<Actions v-if="!plannedPage"/>
+<SingleActions v-if="singleMode"/>
+<Actions v-else-if="!plannedPage"/>
 </template>
 <AppStatus/>
 <div class="toast" v-if="notice&&!popup" role="status">{{$t(notice)}}</div>

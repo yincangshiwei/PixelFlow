@@ -1,8 +1,11 @@
 import {computed,ref,shallowRef,shallowReactive,onMounted,onBeforeUnmount,watch,type Ref} from 'vue'
 import {clone,type Item} from '../domain/catalog'
+import {editingSingle,editIds} from '../workspace/mode'
 import {feature,mode,options,scope,scopeParams,ready,epoch,refreshSource} from '../workspace/editor'
 import {resultIndex,results} from '../workspace/gallery'
-import {message,popup,inform} from '../shared/browser'
+import {message,inform} from '../shared/browser'
+import {trackPreview,previewPaused} from './pending'
+import {mattingBlocked} from '../workspace/mattingSession'
 import {t} from '../i18n'
 import type {Preview} from '../../../contracts/responses.mts'
 import type {Viewport} from '../../../contracts/requests.mts'
@@ -12,9 +15,8 @@ export const pageNumber=ref(0)
 export const refreshVersion=ref(0)
 
 // 等到引擎释放预览锁再允许修改设备。图块可能与主图共用同一版请求。
-const imageSrRequests=shallowReactive(new Set<{slot:string,revision:number}>())
-export const imageSrPending=computed(()=>imageSrRequests.size>0)
-const settingsOpen=computed(()=>popup.value==='settings')
+const requests=shallowReactive(new Set<{slot:string,revision:number,imageSr:boolean}>())
+export const imageSrPending=computed(()=>[...requests].some(job=>job.imageSr))
 
 let inFlight=0
 const waiting:{slot:string,grant:(granted:boolean)=>void}[]=[]
@@ -37,16 +39,20 @@ async function bounded<T>(slot:string,run:()=>Promise<T>,priority:boolean){
 }
 const host=window.pixelHost.engine
 const indices=computed(()=>new Map(scope.value.map((item,index)=>[item.id,index+1])))
-export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLElement|undefined>){
+export function usePreview(props:{item:Item,original?:boolean,base?:boolean},element:Ref<HTMLElement|undefined>){
  const slot=crypto.randomUUID()
  const visible=ref(false),url=ref(''),error=shallowRef<unknown>(),info=ref<Preview>()
  const retry=ref(0)
+ const modelHint=computed(()=>!results.value&&!props.original&&!props.base&&feature.value==='transparent_image'&&options.value.enable_matting?
+   mattingBlocked(String(options.value.matting_model)):'')
  const args=computed(()=>{
-   if(!ready.value||!visible.value)return
+   if(!ready.value||!visible.value||previewPaused.value||modelHint.value)return
    const item=props.item
    const single=mode.value==='single'
-   const f=feature.value
+   // 对比左侧始终读取最初的原图。右侧只有在试看或调整时才计算工具效果。
    const original=!!props.original
+   const f=props.base||editingSingle.value&&original?'basic_process':feature.value
+   const sourceOnly=original||!!props.base
    const preview={entry_id:item.id,feature_id:f,slot,page:single?pageNumber.value:0}
    if(results.value){
      const file=resultIndex.value.get(item.id)?.result
@@ -54,26 +60,31 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
      const extra=single&&artifact.value==='matting'&&!!file.matting_version
      const which=original?'source':extra?'matting':'main'
      const version=original?file.source_version:extra?file.matting_version:file.output_version
-     return async (revision:number,viewport:Viewport)=>host['result.open']({...preview,viewport,revision,
-       session_id:file.session_id,job_id:file.job_id,output_version:version||'missing',artifact:which})
+     return async (revision:number,viewport:Viewport)=>trackPreview(host['result.open']({...preview,viewport,revision,
+       session_id:file.session_id,job_id:file.job_id,output_version:version||'missing',artifact:which}))
    }
    const source_version=item.version||'missing'
-   const values=original?{}:options.value
-   const imageSr=!original&&f==='upscale'&&values.engine==='imagesr'
-   if(imageSr&&settingsOpen.value)return
-   const members=f==='img2doc'&&!original?scopeParams.value:{}
-   const order=original?1:indices.value.get(item.id)??1
+   const edit_id=editingSingle.value&&!original?editIds.get(item.id):undefined
+   const values=sourceOnly?{}:options.value
+   const imageSr=!sourceOnly&&f==='upscale'&&values.engine==='imagesr'
+   const members=f==='img2doc'&&!sourceOnly?scopeParams.value:{}
+   const order=sourceOnly?1:indices.value.get(item.id)??1
+   const interactive=single&&!sourceOnly&&(f==='image_overlay'||f==='img2doc'&&values.format!=='DOCX')
    return async (revision:number,viewport:Viewport)=>{
-     const job={slot,revision}
-     if(imageSr)imageSrRequests.add(job)
+     const job={slot,revision,imageSr}
+     requests.add(job)
      try{
-       return await host['preview.request']({...preview,source_version,
-         schema_version:1,viewport:f==='basic_process'&&!original?{...viewport,encoding_preview:single}:viewport,
-         revision,options:clone(values),purpose:original?'source':'draft',...members,order})
-     }finally{if(imageSr)imageSrRequests.delete(job)}
+       return await trackPreview(host['preview.request']({...preview,source_version,...(edit_id?{edit_id}:{}),
+         schema_version:1,viewport:f==='basic_process'&&!sourceOnly?{...viewport,encoding_preview:single}:
+           interactive&&!viewport.tile?{...viewport,interactive:true}:viewport,
+         revision,options:clone(values),purpose:sourceOnly?'source':'draft',...members,order}))
+     }finally{requests.delete(job)}
    }
  })
  let revision=0,tileSeq=0
+ const tile=ref<{url:string,style:Record<string,string>,clip:string,loaded:boolean}>()
+ const updating=ref(false)
+ let displayed=''
  const observer=new IntersectionObserver(entries=>{visible.value=entries[0].isIntersecting},{rootMargin:'90px'})
  onMounted(()=>{if(element.value)observer.observe(element.value)})
  onBeforeUnmount(()=>{observer.disconnect();revision++;tileSeq++})
@@ -81,35 +92,50 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
    const seq=++revision
    const single=mode.value==='single'
    const viewport={max_size:single?3072:mode.value==='list'?112:440}
-   url.value='';error.value='';info.value=undefined
+   // 连续调节同一效果时保留上一帧。换图、换工具和历史回退不能沿用旧结果。
+   const item=props.item
+   const key=single&&!results.value&&!props.original&&!props.base?
+     JSON.stringify([item.id,item.version,editIds.get(item.id),feature.value,pageNumber.value,editingSingle.value]):''
+   updating.value=!!(request&&key&&key===displayed&&url.value&&!error.value)
+   if(!updating.value){url.value='';info.value=undefined;displayed=''}
+   tileSeq++;tile.value=undefined;error.value=''
    if(!request)return
    let expiry=0
    const timer=window.setTimeout(async()=>{
      try{
        const data=await bounded(slot,async()=>seq===revision?request(seq,viewport):undefined,single)
        if(!data||seq!==revision||data.revision!==seq)return
+       const next='pf-preview://image/'+data.resource_id
+       if(updating.value&&next!==url.value){
+         // 新合成图解码完再撤掉本地拖动帧，避免在交接时闪回旧坐标。
+         const image=new Image()
+         image.src=next
+         await image.decode().catch(()=>{})
+         if(seq!==revision)return
+       }
        const sourceSize=data.details.source_size as number[]|undefined
-       if(sourceSize||props.original){
+       if((sourceSize||props.original)&&(!editingSingle.value||props.original||!editIds.has(props.item.id))){
          props.item.w=sourceSize?.[0]??data.width
          props.item.h=sourceSize?.[1]??data.height
        }
        if(!props.original)props.item.resultSize=[data.width,data.height]
+       displayed=key
        info.value=data
-       url.value='pf-preview://image/'+data.resource_id
+       url.value=next
        expiry=window.setTimeout(()=>{retry.value++},Math.max(1000,data.expires_at-Date.now()-5000))
      }catch(e){if(seq===revision)error.value=e}
+     finally{if(seq===revision)updating.value=false}
    },single?60:130)
    cleanup(()=>{
      clearTimeout(timer);clearTimeout(expiry);dequeue(slot)
-     if([...imageSrRequests].some(job=>job.slot===slot&&job.revision===seq))
+     if([...requests].some(job=>job.slot===slot&&job.revision===seq&&(key||job.imageSr||previewPaused.value||!!modelHint.value)))
        void host['preview.cancel']({slot,revision:seq}).catch(error=>inform(t('取消预览失败 · ')+message(error)))
    })
  },{immediate:true})
- const tile=ref<{url:string,style:Record<string,string>,clip:string,loaded:boolean}>()
  async function inspect(paper:HTMLElement){
    const request=args.value, data=info.value, seq=++tileSeq
    tile.value=undefined
-   if(!request||!data||mode.value!=='single'||(data.pixel_width===data.width&&data.pixel_height===data.height))return
+   if(!request||!data||updating.value||mode.value!=='single'||(data.pixel_width===data.width&&data.pixel_height===data.height))return
    dequeue(slot)
    const rect=paper.getBoundingClientRect()
    const view=paper.closest('.viewport')?.getBoundingClientRect()
@@ -124,7 +150,7 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
    try{
      const result=await bounded(slot,async()=>data===info.value&&tileSeq===seq?
        request(revision,{max_size:4096,tile:region}):undefined,true)
-     if(!result||data!==info.value||tileSeq!==seq)return
+     if(!result||data!==info.value||tileSeq!==seq||updating.value)return
      const left=x*100/data.width+'%',top=y*100/data.height+'%'
      const right=(x+width)*100/data.width+'%',bottom=(y+height)*100/data.height+'%'
      // 图块加载后从缩图中挖去对应区域，避免半透明像素合成两次。
@@ -140,5 +166,5 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
    if(results.value)retry.value++
    else void refreshSource(props.item)
  }
- return {url,error,info,tile,inspect,reload}
+ return {url,error,info,tile,inspect,reload,modelHint,updating}
 }

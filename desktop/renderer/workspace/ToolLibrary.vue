@@ -7,8 +7,11 @@ import {
 import {popup} from '../shared/browser'
 import {drafts} from './editor'
 import {mattingStatus,upscaleStatus,imageSrStatus,system} from './runtimeSettings'
-import {navigationOrder,recent,togglePin} from './navigation'
-import {batchSettings,groups,pages,searchTools,tools} from './tools'
+import {currentTools,previewKey,navigationOrder,recent,togglePin} from './navigation'
+import {folderView,editingSingle,singleMode} from './mode'
+import {leaveEdit} from './single'
+import {workflowOpen} from '../workflow/session'
+import {groups,searchTools} from './tools'
 import FavoriteTools from './FavoriteTools.vue'
 import '../styles/tools.css'
 import {diagnostic,t as translate} from '../i18n'
@@ -21,21 +24,24 @@ const list=ref<HTMLElement>()
 const category=ref(props.startInFavorites?'我的常用':'全部工具')
 const query=ref('')
 const icons=[SlidersHorizontal,Folders,Layers,ScanLine,Files,Workflow]
+const categories=computed(()=>groups.map((name,i)=>({
+  name,icon:icons[i],items:currentTools.value.items.filter(t=>t.group===name)
+})).filter(group=>group.items.length))
 const tabs=computed(()=>[
-  {name:'全部工具',icon:LayoutGrid,count:tools.length},
+  {name:'全部工具',icon:LayoutGrid,count:currentTools.value.items.length},
   {name:'我的常用',icon:Star,count:navigationOrder.value.length},
   {name:'最近使用',icon:Clock3,count:recent.value.length},
-  ...groups.map((name,i)=>({name,icon:icons[i],count:tools.filter(t=>t.group===name).length}))
+  ...categories.value.map(({name,icon,items})=>({name,icon,count:items.length}))
 ])
 const searching=computed(()=>!!query.value.trim())
 const sections=computed(()=>{
-  if(searching.value)return [{name:'搜索结果',items:searchTools(query.value,translate)}]
+  if(searching.value)return [{name:'搜索结果',items:searchTools(query.value,translate,currentTools.value)}]
   const name=category.value
   if(name==='最近使用'){
-    return [{name,items:recent.value.map(id=>pages[id])}]
+    return [{name,items:recent.value.map(id=>currentTools.value.pages[id])}]
   }
-  return groups.filter(group=>name==='全部工具'||name===group)
-    .map(group=>({name:group,items:tools.filter(t=>t.group===group)}))
+  if(singleMode.value&&name==='全部工具')return [{name:'单图模式',items:currentTools.value.items}]
+  return categories.value.filter(group=>name==='全部工具'||name===group.name)
 })
 const first=computed(()=>sections.value[0]?.items[0])
 function choose(name:string){
@@ -47,8 +53,15 @@ function reset(){
   search.value?.focus()
 }
 function open(id:string){
-  if(id!==batchSettings.id)return emit('select',id)
+  if(!currentTools.value.links.some(tool=>tool.id===id))return emit('select',id)
   popup.value=''
+  if(id!=='batchAcceleration')workflowOpen.value=false
+  if(id==='folderView'){
+    if(editingSingle.value)leaveEdit()
+    previewKey.value=''
+    folderView.value=true
+    return
+  }
   nextTick(()=>document.getElementById(id)?.click())
 }
 function submit(event:KeyboardEvent){
@@ -73,13 +86,13 @@ onMounted(()=>{
 </script>
 <template>
 <Teleport to="#modals">
- <dialog class="tool-library" ref="dialog" :aria-label="$t('全部工具')" @cancel.prevent="popup=''" @click.self="popup=''">
+ <dialog class="tool-library" :class="{'single-catalog':singleMode}" ref="dialog" :aria-label="$t('全部工具')" @cancel.prevent="popup=''" @click.self="popup=''">
   <div class="library-frame">
    <header class="library-head">
     <h2><LayoutGrid/>{{ $t("全部工具") }}</h2>
     <div class="tool-search">
      <Search/>
-     <input type="search" :aria-label="$t('搜索工具')" :placeholder="$t('搜索工具、用途或清单编号，如改名、压缩、A01')" v-model="query" ref="search"
+     <input type="search" :aria-label="$t('搜索工具')" :placeholder="singleMode?$t('搜索工具或用途，如抠图、压缩、DPI'):$t('搜索工具、用途或清单编号，如改名、压缩、A01')" v-model="query" ref="search"
        @keydown.enter.prevent="submit" @keydown.down.prevent="focusFirst" @keydown.esc.prevent="popup=''">
      <button v-if="query" class="icon quiet" :aria-label="$t('清空搜索')" @click="query='';search?.focus()"><X/></button>
      <kbd v-else>Ctrl / ⌘ K</kbd>
@@ -112,7 +125,7 @@ onMounted(()=>{
          <small>{{$t(t.description)}}</small>
         </span>
        </button>
-       <button v-if="t.id!=='workflow'&&t.id!==batchSettings.id" class="icon quiet pin-tool"
+       <button v-if="t.id!=='workflow'&&!currentTools.links.some(tool=>tool.id===t.id)" class="icon quiet pin-tool"
         :aria-label="(navigationOrder.includes(t.id)?$t('取消固定'):$t('固定'))+$t(t.name)"
         :title="(navigationOrder.includes(t.id)?$t('取消固定'):$t('固定到顶栏'))"
         :aria-pressed="navigationOrder.includes(t.id)" @click="togglePin(t.id)">
@@ -129,7 +142,9 @@ onMounted(()=>{
     </section>
     </template>
    </div>
-   <footer class="library-guide"><Star/> {{ $t("在「我的常用」中拖动排序、管理分组") }} <span class="flex"></span><i class="planned-dot"/> {{ $t("待开发工具仅展示布局示例") }}</footer>
+   <footer class="library-guide"><Star/> {{ $t("在「我的常用」中拖动排序、管理分组") }}
+    <template v-if="!singleMode"><span class="flex"></span><i class="planned-dot"/> {{ $t("待开发工具仅展示布局示例") }}</template>
+   </footer>
   </div>
  </dialog>
 </Teleport>

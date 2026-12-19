@@ -21,6 +21,9 @@ from .transparent import flatten_jpg, jpg_background, load_source, _SRGB_BYTES
 TTL = 300
 MAX_EDGE = 4096
 MB = 1024 * 1024
+BACKGROUND_EDGE = 1536
+LAYER_EDGE = 1024
+LAYER_PIXELS = 4 * 1024 * 1024
 
 
 class Cache:
@@ -78,6 +81,52 @@ class Cache:
 
 def _measure(image):
     return image.width * image.height * 4
+
+
+def _thumbnail(image, edge, pixels):
+    scale = min(edge / max(image.size), (pixels / (image.width * image.height)) ** .5)
+    if scale >= 1:
+        return image
+    size = tuple(max(1, int(side * scale)) for side in image.size)
+    return image.resize(size, Image.Resampling.LANCZOS, reducing_gap=3)
+
+
+class Motion:
+    """分层缩图只供拖动使用。等原图和外部资源复核通过后再与合成预览一同发布。"""
+    def __init__(self, count, source_key):
+        self.pixels = LAYER_PIXELS // count
+        self.source_key = source_key
+        self.background = None
+        self.layers = {}
+        self.disabled = False
+
+    def __call__(self, index, layer, background):
+        if self.disabled:
+            return
+        try:
+            if self.background is None:
+                # 位图底图由解码缓存持有且只读。页面将在原纸面上继续绘制，先留下干净的缩图。
+                if self.source_key:
+                    self.background = background
+                else:
+                    base = _thumbnail(background, BACKGROUND_EDGE, BACKGROUND_EDGE ** 2)
+                    self.background = base.copy() if base is background else base
+            self.layers[str(index)] = _thumbnail(layer, LAYER_EDGE, self.pixels)
+        except (MemoryError, OSError, ValueError):
+            self.disabled = True
+            self.background = None
+            self.layers.clear()
+
+    def size(self):
+        return sum(_measure(image) for image in self.layers.values()) + (
+            _measure(self.background) if self.background is not None else 0)
+
+
+def _motion(viewport, layers, source_key=None):
+    if viewport.get("interactive") and not viewport.get("tile"):
+        count = sum(layer["visible"] for layer in layers)
+        if count:
+            return Motion(count, source_key)
 
 
 def _remove(path):
@@ -201,9 +250,12 @@ class Previews:
         row = self.outputs.find(key)
         if not row:
             return None
-        path, stamp, info = row
+        path, stamp, info, parts = row
         try:
-            if current_version(path) == stamp:
+            # 一个底图可供多次移动复用。命中合成图时，子图也要续期并检查是否被替换。
+            if current_version(path) == stamp and all(
+                    (self.cached(tag, revision) or {}).get("resource_id") == token
+                    for tag, token in parts.items()):
                 return {**info,"revision":revision,"expires_at":int((time.time()+TTL)*1000)}
         except (OSError,ValueError):
             pass
@@ -226,13 +278,20 @@ class Previews:
             return {**existing, "version": source_version,
                     "details": {**existing["details"], "source_size": original_size}}
 
+        motion = _motion(viewport, options["overlay_layers"]) if options["format"] != "DOCX" else None
+        page_key = ("page", draft_key)
+        if motion and (cached := self.images.find(page_key)) and cached[3] is None:
+            # 从宫格进入单张时补充分层；随后缩放、切换同页素材及原尺寸图块继续复用。
+            self.images.discard(page_key)
+
         def build():
             task.check()
-            result = self.features.render_page(page, options, task.stopped.is_set)
+            result = self.features.render_page(page, options, task.stopped.is_set, motion)
             task.check()
-            return result
+            return *result, motion
 
-        image, details, fmt = self.images.get(("page", draft_key), build, lambda row: _measure(row[0]))
+        image, details, fmt, parts = self.images.get(
+            page_key, build, lambda row: _measure(row[0]) + (row[3].size() if row[3] else 0))
         for path, expected in assets.items():
             _validate(path, expected, "外部资源")
         _validate(member.path, source_version, "原图")
@@ -240,10 +299,10 @@ class Previews:
             raise ValueError("排版素材已修改，请刷新并核对文件")
         task.check()
         return self.render(image, viewport, revision, fmt, source_version,
-                           {**details, "source_size": original_size}, output_key)
+                           {**details, "source_size": original_size}, output_key, parts if motion else None)
 
     def request(self, feature_id, entry_id, source_version, revision, purpose, options,
-                viewport, slot=None, order=1, entry_ids=None, page=0, *, task=None):
+                viewport, slot=None, order=1, entry_ids=None, page=0, *, task=None, base=None):
         if task is None:
             task = PreviewTask(slot, revision)
         source, = self.materials.select([entry_id])
@@ -251,6 +310,9 @@ class Previews:
         with self.lock:
             task.check()
             _validate(path, source_version, "原图")
+            if base is not None:
+                path, source_version = base
+                _validate(path, source_version, "编辑副本")
             key = (path, source_version)
             if feature_id != "img2doc" and self.pages.key is not None:
                 self.pages.clear()
@@ -278,12 +340,16 @@ class Previews:
                 output_key = _fingerprint((key,"source",viewport))
             if existing := self.cached(output_key, revision):
                 return existing
+            motion = None
             if purpose == "draft":
+                if feature_id == "image_overlay":
+                    motion = _motion(viewport, options["elements"], key)
+
                 def build():
                     original = self.source(path, source_version)
                     task.check()
                     image, details, fmt = self.features.render(
-                        self, feature_id, original, key, options, order, task.stopped.is_set,
+                        self, feature_id, original, key, options, order, task.stopped.is_set, motion,
                     )
                     if compress:
                         image = preview_encoding(image, fmt, options, details, task.stopped.is_set)
@@ -309,7 +375,7 @@ class Previews:
             task.check()
             _validate(path, source_version, "原图")
             return self.render(image, viewport, revision, fmt, source_version,
-                               {**details, "source_size": source_size},output_key)
+                               {**details, "source_size": source_size}, output_key, motion)
 
     def open(self, feature_id, session_id, job_id, entry_id, output_version, artifact,
              viewport, revision=0, page=0, slot=None):
@@ -338,7 +404,20 @@ class Previews:
             _validate(path, output_version, label)
             return self.render(image, viewport, revision, fmt, output_version, {},key)
 
-    def render(self, image, viewport, revision, fmt, version, details, key):
+    def _publish_motion(self, motion, parts):
+        def publish(image, source_key=None):
+            # 位图底图按已核验的文件版本复用，避免随位置变化再次缩放和编码。
+            # 其余只对受限的小图取摘要，能区分页面占位重排、文字、字体、透明度等变化。
+            tag = ("motion", source_key or (image.size, hashlib.sha256(image.tobytes()).digest()))
+            resource = self.cached(tag, 0) or self.render(image, {"max_size": BACKGROUND_EDGE},
+                                                         0, "png", "", {}, tag)
+            parts[tag] = resource["resource_id"]
+            return parts[tag]
+
+        return {"background": publish(motion.background, motion.source_key),
+                "layers": {index: publish(image) for index, image in motion.layers.items()}}
+
+    def render(self, image, viewport, revision, fmt, version, details, key, motion=None):
         limit = viewport["max_size"]
         if not 1 <= limit <= MAX_EDGE:
             raise ValueError(f"预览最长边应在 1–{MAX_EDGE} 像素内")
@@ -361,7 +440,17 @@ class Previews:
             info = {"resource_id":token,"width":original[0],"height":original[1],
                     "pixel_width":image.width,"pixel_height":image.height,
                     "format":fmt,"version":version,"details":details}
-            self.outputs.get(key, lambda:(path,current_version(path),info), lambda row:row[0].stat().st_size)
+            parts = {}
+            if motion and motion.layers and len(motion.layers) + 2 <= self.outputs.limit:
+                try:
+                    info["motion"] = self._publish_motion(motion, parts)
+                except (MemoryError, OSError, ValueError):
+                    parts.clear()  # 分层失败时仍能查看和校准完整合成图。
+            self.outputs.get(key, lambda: (path, current_version(path), info, parts),
+                             lambda row: row[0].stat().st_size)
+            if parts and not all(tag in self.outputs.items for tag in parts):
+                info.pop("motion", None)
+                parts.clear()
         except Exception:
             _remove(path)
             raise

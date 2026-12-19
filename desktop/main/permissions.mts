@@ -1,5 +1,6 @@
 import type {BrowserWindow} from 'electron'
-import {isAbsolute,normalize} from 'node:path'
+import {dirname,isAbsolute,normalize} from 'node:path'
+import {lstat,realpath} from 'node:fs/promises'
 import {HostIssueError,t} from './native-i18n.mts'
 import {permissionTitles as titles} from '../host-issue.mts'
 
@@ -14,6 +15,32 @@ export function pathKey(path:string){
 
 export class Grants {
   readonly revealable = new Set<string>()
+  private readonly folders=new Map<string,string>()
+  registerFolder(path:string){
+    this.folders.set(pathKey(path).replace(/[\\/]$/,''),normalize(path))
+  }
+  registerSource(path:string,relative?:string|null){
+    // 引擎返回的相对路径包含文件名。单独导入只登记所在目录，不开放上级目录。
+    let dir=dirname(path)
+    this.registerFolder(dir)
+    if(!relative)return
+    for(const part of relative.split('/').slice(0,-1).reverse()){
+      const parent=dirname(dir)
+      if(!part||parent===dir||dir.slice(parent.length).replace(/^[\\/]/,'')!==part)break
+      this.registerFolder(parent)
+      dir=parent
+    }
+  }
+  async requireFolder(path:string){
+    const key=pathKey(path).replace(/[\\/]$/,'')
+    const known=this.folders.get(key)
+    if(!known)throw Error(t('未登记的文件'))
+    // 从登记到点击之间，用户可能在外部移动了目录或用目录联接替换了某一级。
+    const stat=await lstat(known)
+    if(!stat.isDirectory()||stat.isSymbolicLink()||pathKey(await realpath(known)).replace(/[\\/]$/,'')!==key)
+      throw Error(t('目录不可用或已重定向 {0}',[known]))
+    return known
+  }
   private paths = new Map<Purpose, Set<string>>()
   grant(path:string,purpose:Purpose){
     const set=this.paths.get(purpose)??new Set()
@@ -30,13 +57,10 @@ export class Grants {
     if(!Object.hasOwn(titles,purpose)||!Array.isArray(paths)||!paths.length||paths.length>1024)throw Error(t('路径无效'))
     const missing=[...new Set(paths.filter(path=>!this.has(path,purpose)))]
     if(!missing.length)return true
-    const {dialog}=await import('electron')
+    const {ask}=await import('./confirm.mts')
     for(let i=0;i<missing.length;i+=10){
-      const {response}=await dialog.showMessageBox(win,{
-        type:'question',message:t('允许 PixelFlow 在本次会话中{0}？',[t(titles[purpose])]),
-        detail:missing.slice(i,i+10).join('\n'),buttons:[t('取消'),t('允许')],cancelId:0,defaultId:0,
-      })
-      if(response!==1)return false
+      if(!await ask(win,t('允许 PixelFlow 在本次会话中{0}？',[t(titles[purpose])]),
+        missing.slice(i,i+10).join('\n'),t('允许')))return false
     }
     missing.forEach(path=>this.grant(path,purpose))
     return true

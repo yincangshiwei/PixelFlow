@@ -1,7 +1,10 @@
 import {ref,onBeforeUnmount,onMounted} from 'vue'
 import {layerIndex,inspectorHidden} from './editor'
+import type {Layer} from '../domain/catalog'
 
 export const editingPageLayers=ref(false)
+// 仅正在编辑的效果区提供实测位置，节点参数和总览继续沿用本地估算。
+export const canvasOrigin=ref<(layer:Layer)=>{left:number,top:number}|undefined>()
 type Handler=(event:MouseEvent|KeyboardEvent,index:number)=>void
 let openMenu:Handler|undefined
 

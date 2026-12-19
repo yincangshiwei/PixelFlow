@@ -5,6 +5,7 @@ import Modal from '../shared/Modal.vue'
 import LogPanel from '../jobs/LogPanel.vue'
 import {popup} from '../shared/browser'
 import {runtime} from '../workspace/runtimeSettings'
+import ResourceMeters from '../workspace/ResourceMeters.vue'
 import {nodeLabel} from '../domain/workflow'
 import {History,FolderSync,RefreshCw,PanelLeft} from '@lucide/vue'
 import Remap from './Remap.vue'
@@ -109,8 +110,9 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keys))
  </div>
  <button v-if="needsPermission&&!workflowRunning" @click="authorize">{{ $t("授权路径") }}</button>
  <button v-if="!workflowRunning" class="quiet icon" :title="$t('刷新清单')" :aria-label="$t('刷新清单')" :disabled="planning||!graph.nodes.length" @click="refreshPlan"><RefreshCw/></button>
- <button class="cancel" v-if="workflowRunning" @click="stop"><Square/>{{ $t("取消运行") }}</button>
  <button v-if="!workflowRunning&&canRetry" class="retry-branch" @click="run(true)">{{failed.length?$t("重试失败分支"):$t("继续未完成")}}</button>
+ <ResourceMeters/>
+ <button class="cancel" v-if="workflowRunning" @click="stop"><Square/>{{ $t("取消运行") }}</button>
  <button v-if="!workflowRunning" class="primary run" @click="currentRun?refreshPlan():run()" :title="(!graph.nodes.length?$t('请先选择模板或添加节点'):preview.errors[0]||$t('使用当前清单处理文件'))" :disabled="!graph.nodes.length||(!currentRun&&!canStart)"><Play/>{{currentRun?$t("重新规划"):$t("运行流程")}}</button>
 </footer>
 <Remap v-if="popup==='flow-remap'"/>

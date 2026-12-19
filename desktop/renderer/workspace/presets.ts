@@ -1,14 +1,16 @@
 import {computed,reactive,ref} from 'vue'
-import {catalog,clone,defaults,features,type Feature,type Drafts} from '../domain/catalog'
+import {catalog,clone,defaults,singleDefaults,features,type Feature,type Drafts} from '../domain/catalog'
+import {changedSingleParams} from '../domain/singleParams'
 import {feature,drafts,layerIndex,formOK,optionsFor,recalculate} from './editor'
 import {inform,message,popup,download} from '../shared/browser'
 import {log} from '../jobs/logs'
 import {runtime} from './runtimeSettings'
+import {singleMode,editingSingle,singleTrial} from './mode'
 import {t} from '../i18n'
 
 type Profile={name:string,data:Drafts[Feature]}
 const records=reactive<Partial<Record<Feature,Profile[]>>>({})
-const chosen=reactive<Partial<Record<Feature,string>>>({})
+export const chosen=reactive<Partial<Record<Feature,string>>>({})
 const base=reactive(defaults())
 const api=window.pixelHost.engine
 const args=(f:Feature)=>({feature_id:f,schema_version:1 as const})
@@ -23,6 +25,8 @@ const signature=(data:unknown)=>JSON.stringify(data,(_,item)=>item&&typeof item=
 export const modified=computed(()=>{
   const f=feature.value
   const saved=profiles.value.find(x=>x.name===selectedName.value)
+  if(singleTrial.value==='matting')return false
+  if(editingSingle.value&&!saved)return changedSingleParams(f,drafts)
   return signature(drafts[f])!==signature(saved?.data??base[f])
 })
 const imported=ref<Record<string,unknown>>({})
@@ -44,7 +48,7 @@ function apply(f:Feature,name:string){
    base.transparent_image.matting_model=runtime.model
    base.transparent_image.matting_refine=false
  }
- Object.assign(drafts[f],clone(profile?.data??base[f]))
+ Object.assign(drafts[f],clone(profile?.data??(editingSingle.value?singleDefaults(runtime.model)[f]:base[f])))
  chosen[f]=profile?.name??'default'
  renderKey.value++
  layerIndex.value=0
@@ -72,10 +76,15 @@ export async function readPresets(refresh=false){
  }
  recalculate()
 }
+let presetRequest=0
 export async function selectPreset(name:string){
- const f=feature.value
+ const f=feature.value,version=renderKey.value,seq=++presetRequest
+ const single=singleMode.value,editing=editingSingle.value
  try{
-  await api['preset.load']({...args(f),name})
+  // 单图草稿只读预设内容，保留批量工作台下次启动时的选择。
+  await api[single?'preset.peek':'preset.load']({...args(f),name})
+  if(seq!==presetRequest||version!==renderKey.value||single!==singleMode.value||editing!==editingSingle.value||
+     single&&feature.value!==f)return
   apply(f,name)
  }catch(e){inform(message(e))}
 }

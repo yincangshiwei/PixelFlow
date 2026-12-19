@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from 'vue'
-import {Info,History,RefreshCw,ExternalLink,ChevronDown,Monitor} from '@lucide/vue'
+import {Info,History,RefreshCw,ExternalLink,Monitor} from '@lucide/vue'
 import ActionMenu from '../shared/ActionMenu.vue'
 import {popup} from '../shared/browser'
 import Modal from '../shared/Modal.vue'
@@ -14,7 +14,7 @@ const entries=[
 ]
 </script>
 <template>
- <button class="quiet about-trigger" :aria-label="$t('关于')" aria-haspopup="menu" @click="menu?.open($event)" @keydown.down.prevent="menu?.open($event)">{{ $t("关于") }}<ChevronDown/></button>
+ <button class="icon quiet about-trigger" :aria-label="$t('关于')" :title="$t('关于')" aria-haspopup="menu" @click="menu?.open($event)" @keydown.down.prevent="menu?.open($event)"><Info/></button>
  <ActionMenu ref="menu" :items="entries"/>
  <Modal v-if="popup==='about'" :title="$t('关于 ')+product.NAME" small>
   <div class="product-info">
@@ -43,8 +43,6 @@ const entries=[
  <Changelog v-if="popup==='changelog'"/>
 </template>
 <style scoped>
-.about-trigger{gap:3px;padding-inline:6px}
-.about-trigger svg.lucide{width:14px}
 .identity{color:var(--accent);gap:10px;font-size:17px}
 .identity svg.lucide{width:24px;height:24px}
 dl{margin:17px 0;display:grid;grid-template-columns:auto 1fr;gap:11px 16px;border-block:1px solid var(--border);padding-block:14px;user-select:text}

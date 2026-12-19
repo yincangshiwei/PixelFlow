@@ -4,6 +4,7 @@ import {drafts,feature} from '../workspace/editor'
 import {focused as current,results} from '../workspace/gallery'
 import {lastBatch} from '../jobs/run'
 import {layersFor} from '../workspace/layerAssets'
+import {workingImage} from '../workspace/single'
 import {type Item,dim,metaNames,stem,type MetaKey} from '../domain/catalog'
 import {geometry,upscale} from '../domain/layout'
 
@@ -13,15 +14,16 @@ export const page=computed(()=>options.value.img2doc)
 export const layers=computed(()=>layersFor(feature.value,options.value))
 
 export function frame(item:Item,original=false){
- const w=item.w||1,h=item.h||1
+ const source=original?item:workingImage(item)
+ const w=source.w||1,h=source.h||1
  if(!original&&feature.value==='img2doc')return {w:page.value.width_cm,h:page.value.height_cm,x:0,y:0,px:100,py:100,color:'#fff'}
  const process=!original&&feature.value==='transparent_image'
  const rect=process?geometry(layout.value,w,h):{w,h,x:0,y:0,px:100,py:100}
  return {...rect,color:process&&layout.value.enable_layout?layout.value.canvas_color:'transparent'}
 }
 export const sizeLabel=computed(()=>{
- const it=current.value
- if(!it)return ''
+ if(!current.value)return ''
+ const it=workingImage(current.value)
  if(feature.value==='img2doc')return page.value.width_cm+' × '+page.value.height_cm+' cm'
  if(!results.value&&feature.value==='upscale'&&options.value.upscale.engine==='imagesr'&&it.w){
   const {w,h,overLimit}=upscale(it,options.value.upscale)

@@ -57,6 +57,7 @@
 }
 .meta-actions{padding:12px var(--op-pad) 14px;border-bottom:1px solid var(--border)}
 .meta-actions label{min-height:21px}
+.meta-info{display:block;padding:8px var(--op-pad) 0;overflow-wrap:anywhere}
 .meta-convert select{width:86px}
 .meta-convert .fields,.meta-row .fields{margin:0}
 .meta-head,.op-grid .meta-row{

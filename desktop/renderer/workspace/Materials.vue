@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {diagnostic} from '../i18n'
+import {FolderTree} from '@lucide/vue'
+import {singleMode,editingSingle,folderView,directory} from './mode'
 import {ref,computed} from 'vue'
 import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,ClipboardCheck,Eye,RotateCcw} from '@lucide/vue'
 import {full,statusText,dim} from '../domain/catalog'
@@ -12,12 +14,16 @@ import {running,selectFailed,summary} from '../jobs/run'
 import {popup,copy} from '../shared/browser'
 import ActionMenu from '../shared/ActionMenu.vue'
 import Modal from '../shared/Modal.vue'
+import FileActions from './FileActions.vue'
+import {fileMenu} from './fileActions'
+import {selected} from './materials'
 const current=focused
 const batchMenu=ref<InstanceType<typeof ActionMenu>>()
 const batchActions=computed(()=>[
  {label:'反选可见项',icon:CheckSquare,disabled:running.value||!selectable.value.length,run:()=>selectVisible('invert')},
  {label:'取消全部勾选',icon:ListX,disabled:running.value||!checked.value.size,run:()=>checked.value=new Set()},
  ...(results.value?[]:[
+  ...fileMenu(selected.value,true),
   {label:'移除所选',icon:Trash2,danger:true,divider:true,disabled:running.value||!checked.value.size,run:()=>dropEntries([...checked.value],true)},
   {label:'清空工作区',icon:Trash2,danger:true,disabled:running.value||!items.value.length,run:()=>dropEntries(items.value.map(i=>i.id),true)}
  ])
@@ -25,9 +31,10 @@ const batchActions=computed(()=>[
 const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
 </script>
 <template>
-<header class="materials">
+<header v-show="!editingSingle" class="materials">
  <div class="view-bar row">
-  <div class="stage-tabs row" :aria-label="$t('查看内容')">
+  <div v-if="singleMode" class="row"><Images/><b>{{$t("素材预览")}}</b><span class="count">{{items.length}}</span></div>
+  <div v-else class="stage-tabs row" :aria-label="$t('查看内容')">
    <button :aria-pressed="stage==='source'" :aria-label="$t('原始素材')" @click="stage='source'"><Files/>{{ $t("原始素材") }} <small>{{items.length}}</small></button>
    <button :aria-pressed="stage==='draft'" @click="stage='draft'"><Eye/>{{ $t("效果预览") }}</button>
    <button :aria-pressed="results" :aria-label="$t('处理结果')" @click="stage='results'"><ClipboardCheck/>{{ $t("处理结果") }} <small>{{summary.done}}</small></button>
@@ -38,10 +45,11 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
   </fieldset>
  </div>
  <div class="list-head row">
-  <label :title="$t('Ctrl / ⌘ + A 全选或取消勾选当前可见素材')"><input type="checkbox" :aria-label="$t('全选当前结果')" :checked="all" :indeterminate="some" @change="selectAll" :disabled="running||!selectable.length">{{ $t("全选 {0}", [selectable.length]) }}</label>
-  <span class="picked-count">{{ $t("已选 {0}", [checked.size]) }}</span>
+  <button class="quiet icon" :aria-pressed="folderView" :title="$t('按文件夹浏览')" :aria-label="$t('按文件夹浏览')" @click="folderView=!folderView"><FolderTree/></button>
+  <label v-if="!singleMode" :title="$t('Ctrl / ⌘ + A 全选或取消勾选当前可见素材')"><input type="checkbox" :aria-label="$t('全选当前结果')" :checked="all" :indeterminate="some" @change="selectAll" :disabled="running||!selectable.length">{{ $t("全选 {0}", [selectable.length]) }}</label>
+  <span v-if="!singleMode" class="picked-count">{{ $t("已选 {0}", [checked.size]) }}</span>
   <div class="search"><Search/><input type="search" :placeholder="$t('搜索文件名或目录')" v-model="query" :aria-label="$t('搜索文件名或目录')"></div>
-  <select :aria-label="$t('素材筛选')" v-model="filter"><option value="all">{{results?$t("全部状态"):$t("全部素材")}}</option><option value="dupe">{{ $t("同名文件") }}</option><option value="selected">{{ $t("已勾选") }}</option><option v-for="(label,s) in statusText" :key="s" :value="s">{{$t(label)}}</option></select>
+  <select :aria-label="$t('素材筛选')" v-model="filter"><option value="all">{{results?$t("全部状态"):$t("全部素材")}}</option><option value="dupe">{{ $t("同名文件") }}</option><template v-if="!singleMode"><option value="selected">{{ $t("已勾选") }}</option><option v-for="(label,s) in statusText" :key="s" :value="s">{{$t(label)}}</option></template></select>
   <span class="flex"/>
   <select v-if="mode==='grid'" class="grid-density" v-model="density" :aria-label="$t('宫格大小')" :title="$t('Ctrl / ⌘ + 滚轮连续缩放')">
     <option v-if="density==='custom'" value="custom" disabled>{{ $t("自定") }}</option>
@@ -51,13 +59,13 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
   <div class="segment" :aria-label="$t('预览方式')">
    <button :aria-pressed="mode==='grid'" :title="$t('宫格')" :aria-label="$t('宫格')" @click="mode='grid'"><LayoutGrid/><span>{{ $t("宫格") }}</span></button>
    <button :aria-pressed="mode==='list'" :title="$t('列表')" :aria-label="$t('列表')" @click="mode='list'"><List/><span>{{ $t("列表") }}</span></button>
-   <button :aria-pressed="mode==='single'" :title="$t('单张')" :aria-label="$t('单张')" @click="mode='single'"><Scan/><span>{{ $t("单张") }}</span></button>
+   <button v-if="!singleMode" :aria-pressed="mode==='single'" :title="$t('单张')" :aria-label="$t('单张')" @click="mode='single'"><Scan/><span>{{ $t("单张") }}</span></button>
   </div>
  </div>
 </header>
-<div class="list-foot row" v-if="mode!=='single'">
+<div class="list-foot row" v-if="mode!=='single'&&!singleMode">
  <span v-if="results" class="muted">{{ $t("处理结果 · 本批 {0} 张", [resultRows.length]) }}</span>
- <span v-else class="foot-origin"><Images/>{{ $t("{0} 个目录", [folders]) }}</span>
+ <span v-else class="foot-origin" :title="directory"><Images/>{{directory&&!directory.startsWith('@')?directory:$t("{0} 个目录", [folders])}}</span>
  <button class="link warning" v-if="duplicates.size&&!results" @click="query='';filter=filter==='dupe'?'all':'dupe'">{{ $t("{0} 组同名", [duplicates.size]) }}</button>
  <button class="link error" :disabled="running" v-if="summary.failed" @click="selectFailed();query='';filter='error'">{{ $t("选中失败 {0}", [summary.failed]) }}</button>
  <span class="flex"/>
@@ -67,6 +75,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
  <button class="link" aria-haspopup="menu" @click="batchMenu?.open($event)"><ListChecks/>{{ $t("批量操作") }}</button>
  <ActionMenu ref="batchMenu" :items="batchActions"/>
 </div>
+<FileActions/>
 <Modal v-if="popup==='details'&&current" :title="$t('素材详情')" small>
  <div class="row"><div class="thumb"><Asset :item="current"/></div><b>{{current.name}}</b></div>
  <p>{{current.w?dim(current.w,current.h)+' px':diagnostic(current.previewWarning)||$t("无法解码")}} · {{$t(statusText[statuses[current.id]||'waiting'])}}</p>

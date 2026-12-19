@@ -77,7 +77,7 @@ async function benchmark(count){
      return Math.round(performance.now()-before)
    })
    await wait(()=>!!document.querySelector('.actions .run:not(:disabled)'))
-   assert.match(await q('.actions .run').innerText(),new RegExp('· '+count+'$'))
+   assert.match(await q('.actions .run').getAttribute('aria-label'),new RegExp('· '+count+'$'))
    await click('输出清单')
    assert.equal(await q('tbody tr').count(),100)
    if(count>100){

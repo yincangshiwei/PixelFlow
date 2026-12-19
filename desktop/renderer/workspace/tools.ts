@@ -5,9 +5,9 @@ import {
   Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
   MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
   AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
-  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files
 } from '@lucide/vue'
-import {catalog,type Feature} from '../domain/catalog.ts'
+import {catalog,singleFeatures,type Feature} from '../domain/catalog.ts'
 
 export const groups=['基础处理','文件管理','图片制作','智能工具','文档工具','工作流'] as const
 type Category=typeof groups[number]
@@ -22,6 +22,15 @@ export const batchSettings:Tool={
   id:'batchAcceleration',name:'批量加速',group:'顶栏',icon:Zap,
   description:'打开顶栏闪电菜单，选择加速档位',keywords:'自动批量加速 标准加速 高级加速 批次 并行 并发 batch CPU 内存 显存'
 }
+export const workspaceLinks:Tool[]=[
+  batchSettings,
+  {id:'singleMode',name:'单图模式',group:'顶栏',icon:FileImage,
+    description:'单击看图，双击编辑',keywords:'钉住 置顶 另存为 原名另存 撤销 切换工具 临时预览 预览默认效果 取消调整 放弃调整 应用并切换 single pin viewer save as preview'},
+  {id:'batchMode',name:'批量模式',group:'顶栏',icon:Files,
+    description:'勾选素材，统一处理',keywords:'批次 batch mode'},
+  {id:'folderView',name:'按文件夹浏览',group:'文件管理',icon:FolderTree,
+    description:'按目录查看素材，右键管理原文件',keywords:'打开目录 文件夹 树 重命名 移动 复制 回收站 folder rename move trash'}
+]
 function page(id:Feature,group:Category,icon:Component,description:string,keywords:string):Tool{
   return {id,name:catalog[id].name,feature:id,group,icon,description,keywords}
 }
@@ -35,12 +44,12 @@ const available:Tool[]=[
   shortcut('dpi','修改 DPI',Printer,'设置打印分辨率','打印 像素密度'),
   {...shortcut('sequence','批量重命名',Hash,'基础处理中的前缀与编号','序号 补零 改名'),name:'批量编号'},
   page('metadata_edit','文件管理',Tags,'读取、填写或清空图片信息','EXIF 作者 版权 标题'),
-  page('transparent_image','图片制作',ScanLine,'去背景、裁边与画布布局','抠图 透明 PNG 主体'),
-  page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel'),
+  page('transparent_image','图片制作',ScanLine,'去背景、裁边与画布布局','抠图 透明 PNG 主体 九宫格 方向键'),
+  page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel 图层 拖动 方向键 微调'),
   shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔','transparent_image'),
   shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
   page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率'),
-  page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT'),
+  page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT 页面元素 方向键 微调'),
   {id:'extract',name:'文档抽图',group:'文档工具',icon:FileSearch,description:'导入 PDF、DOCX 或 HTML 内嵌图',keywords:'提取图片'},
   {id:'workflow',name:'工作流',group:'工作流',icon:Workflow,description:'串联处理步骤与并行输出',keywords:'节点 自动化'}
 ]
@@ -99,14 +108,28 @@ export const plannedTools:Tool[]=[
   ])
 ]
 export const tools=[...available,...plannedTools]
-export const pages:Record<string,Tool>=Object.fromEntries(tools.map(t=>[t.id,t]))
+function directory(items:Tool[],links:Tool[]){
+  const pages:Record<string,Tool>=Object.fromEntries(items.map(t=>[t.id,t]))
+  return {items,pages,links,searchable:[...items,...links]}
+}
+const batch=directory(tools,workspaceLinks)
+// 单图只收录能直接作用于当前图的工具。文档抽图是素材导入操作，只放在总览。
+const singleItems=available.filter(t=>t.feature&&singleFeatures.includes(t.feature)&&t.id!=='sequence')
+  .map(t=>t.id==='basic_process'?{...t,description:'转换格式、压缩图片和修改 DPI',keywords:'格式 大小'}:t)
+const singleLinks=workspaceLinks.filter(t=>t.id==='folderView')
+const browse=directory([...singleItems,batch.pages.extract],singleLinks)
+const edit=directory(singleItems,singleLinks)
+export const pages=batch.pages
+export function toolDirectory(single:boolean,editing:boolean){
+  return !single?batch:editing?edit:browse
+}
 
-export function searchTools(query:string,translate:(source:string)=>string){
+export function searchTools(query:string,translate:(source:string)=>string,scope=batch){
   const text=query.trim().toLowerCase().replace(/\s+/g,' ')
   if(!text)return []
   const terms=text.split(' ')
   const variants=(label:string)=>[label.toLowerCase(),translate(label).toLowerCase()]
-  return [...tools,batchSettings].flatMap(tool=>{
+  return scope.searchable.flatMap(tool=>{
     // A shortcut can have a different name on the parameter panel (e.g. 批量编号).
     const names=variants(tool.name)
     if(tool.target&&tool.target!==tool.name)names.push(...variants(tool.target))

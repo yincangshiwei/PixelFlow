@@ -22,14 +22,42 @@ for(const key of ['appData','userData','sessionData','desktop','temp','logs']){
  app.setPath(key,dir)
 }
 app.commandLine.appendSwitch('disable-gpu')
+// 常规自动化窗口不可见，绝不能在用户桌面注册一个无法打开的同名托盘图标。
+if(!process.env.PF_TEST_PANELS)app.commandLine.appendSwitch('no-startup-window')
 if(process.env.PF_TEST_SCALE)app.commandLine.appendSwitch('force-device-scale-factor',process.env.PF_TEST_SCALE)
-app.commandLine.appendSwitch('disable-background-timer-throttling')
-app.commandLine.appendSwitch('disable-renderer-backgrounding')
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
-BrowserWindow.prototype.show=function(){}
+// 只有专用测试桌面中的托盘验收使用真实 show / focus 和后台节流。
+if(process.env.PF_TRAY_DESKTOP){
+ const desktop=require('node:child_process').execFileSync(process.env.PF_PYTHON,[
+   '-B',path.resolve('../tools/acceptance/windows_input.py'),'--check-tray'
+ ],{encoding:'utf8',windowsHide:true}).trim()
+ if(desktop!==process.env.PF_TRAY_DESKTOP)throw Error('桌面不匹配')
+ global.trayDesktop=desktop
+ const setAppId=app.setAppUserModelId.bind(app)
+ app.setAppUserModelId=id=>{
+  setAppId(id)
+  global.testAppId=id
+ }
+ // 独立桌面可正常绘制编辑器，即使无托盘测试通过 no-startup-window 启动。
+ if(!process.env.PF_TEST_PANELS)app.on('browser-window-created',(_,win)=>win.once('ready-to-show',()=>win.show()))
+}else{
+ app.commandLine.appendSwitch('disable-background-timer-throttling')
+ app.commandLine.appendSwitch('disable-renderer-backgrounding')
+ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+ BrowserWindow.prototype.show=function(){}
+}
 global.testDialogs=[]
 global.testWarnings=[]
 global.testOpenDialogs=[]
+global.testSaveDialogs=[]
+if(process.env.PF_TRACE_PREVIEWS){
+ const {ipcMain}=require('electron')
+ const handle=ipcMain.handle.bind(ipcMain)
+ global.previewKinds=[]
+ ipcMain.handle=(channel,listener)=>handle(channel,channel!=='engine:preview.request'?listener:(event,args,...rest)=>{
+  global.previewKinds.push({purpose:args.purpose,feature:args.feature_id,matting:!!args.options?.enable_matting})
+  return listener(event,args,...rest)
+ })
+}
 dialog.showErrorBox=(title,text)=>{console.error(title,text);process.exit(1)}
 dialog.showMessageBox=async(_,opts)=>{
  global.testWarnings.push(opts)
@@ -46,7 +74,13 @@ dialog.showOpenDialog=async(...args)=>{
  const filePaths=global.testDialogs.shift()||[]
  return {filePaths,canceled:!filePaths.length}
 }
-dialog.showSaveDialog=async()=>{
+const nativeSave=dialog.showSaveDialog.bind(dialog)
+dialog.showSaveDialog=async(...args)=>{
+ global.testSaveDialogs.push(args.at(-1))
+ if(global.trayDesktop&&global.inspectSave){
+  global.inspectSave=false
+  return nativeSave(...args)
+ }
  const filePath=global.testDialogs.shift()
  return {filePath,canceled:!filePath}
 }

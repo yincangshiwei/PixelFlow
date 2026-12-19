@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import {diagnostic} from '../i18n'
-import {ref,watch} from 'vue'
+import {ref,watch,onBeforeUnmount} from 'vue'
+import {openFloating} from './floating'
+import {enterEdit} from '../workspace/single'
+import {singleMode,unsaved,savedImages} from '../workspace/mode'
+import {t} from '../i18n'
+import type {Item} from '../domain/catalog'
 import {useVirtualGallery} from './virtualGallery'
 import {Check,Ellipsis,AlertCircle,LoaderCircle,Clock3,Pause,ImageOff} from '@lucide/vue'
 import MaterialMenu from './MaterialMenu.vue'
@@ -23,8 +28,25 @@ function navigate(index:number){
  reveal(index,true)
 }
 let firstClick:{id:string,undo:()=>void}|undefined
+let waiting=0
+function clearClick(){clearTimeout(waiting)}
+onBeforeUnmount(clearClick)
+watch(singleMode,clearClick)
+function openItem(it:Item){
+ clearClick()
+ if(singleMode.value)enterEdit(it)
+ else pick(it.id)
+}
 function clickRow(event:MouseEvent,id:string){
  active.value=id
+ if(singleMode.value){
+  clearClick()
+  if(event.detail<2)waiting=window.setTimeout(()=>{
+   const item=visible.value.find(i=>i.id===id)
+   if(item&&active.value===id)openFloating(item)
+  },280)
+  return
+ }
  if(event.detail===2&&firstClick?.id===id){
    firstClick.undo()
    firstClick=undefined
@@ -63,17 +85,18 @@ function wheel(event:WheelEvent){
  <div ref="gallery" @wheel="wheel" @scroll.passive="scroll" :style="{'--grid-zoom':gridZoom}"
       :class="[mode==='grid'?'grid-preview':'path-list',gridZoom<=1.2?'small':gridZoom<1.8?'normal':'large',{virtual,'showing-results':results}]">
   <div class="table-head" v-if="mode==='list'">
-   <span></span><span>{{ $t("源文件 / 目录") }}</span><span>{{ $t("原图尺寸") }}</span><span>{{results?$t("本批输出路径"):$t("预计输出路径")}}</span><span>{{ $t("状态") }}</span><span></span>
+   <span></span><span>{{ $t("源文件 / 目录") }}</span><span>{{ $t("原图尺寸") }}</span><span>{{singleMode?$t("输出名"):results?$t("本批输出路径"):$t("预计输出路径")}}</span><span>{{ $t("状态") }}</span><span></span>
   </div>
   <div v-if="range.before" aria-hidden="true" class="spacer" :style="{height:range.before+'px'}"/>
   <article v-for="(it,index) in rows" :key="it.id" class="file-row" :data-index="range.start+index"
-           :aria-posinset="range.start+index+1" :aria-setsize="visible.length" @click="clickRow($event,it.id)" @dblclick="pick(it.id)"
+           :aria-posinset="range.start+index+1" :aria-setsize="visible.length" @click="clickRow($event,it.id)" @dblclick="openItem(it)"
            @mousedown.left.shift.prevent
            @contextmenu="menu?.open($event,it)" @keydown.shift.f10.prevent="menu?.open($event,it)"
-           :class="{chosen:it.id===active,selected:checked.has(it.id),bad:statuses[it.id]==='error'}">
-   <label class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="$t('勾选 ')+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
-   <button class="file-open" :title="(pathOf(it)+(sourceIds.has(it.id)?$t(' · 单击勾选 · Shift 连选'):'')+$t(' · 双击或按 Enter 单张查看'))" :aria-current="it.id===active"
-           @keydown.enter.prevent="pick(it.id)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
+           :class="{chosen:it.id===active,selected:!singleMode&&checked.has(it.id),bad:!singleMode&&statuses[it.id]==='error'}">
+   <label v-if="!singleMode" class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="$t('勾选 ')+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
+   <span v-else-if="mode==='list'"></span>
+   <button class="file-open" :title="singleMode?pathOf(it)+' · '+t('单击看图，双击编辑'):(pathOf(it)+(sourceIds.has(it.id)?$t(' · 单击勾选 · Shift 连选'):'')+$t(' · 双击或按 Enter 单张查看'))" :aria-current="it.id===active"
+           @keydown.enter.prevent="openItem(it)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
            @keydown.home.prevent="navigate(0)" @keydown.end.prevent="navigate(visible.length-1)">
     <span class="tile">
      <Scene v-if="showImage(it)" :item="it" :original="original"/>
@@ -88,9 +111,13 @@ function wheel(event:WheelEvent){
    </button>
    <template v-if="mode==='list'">
     <span class="resolution">{{it.w?dim(it.w,it.h):'—'}}</span>
-    <span class="target-path" :title="target(it)">{{target(it)||$t("不在处理范围")}}</span>
+    <span v-if="singleMode" class="target-path">{{it.outputName||'—'}}</span>
+    <span v-else class="target-path" :title="target(it)">{{target(it)||$t("不在处理范围")}}</span>
    </template>
-   <span v-if="mode==='list'||results||statuses[it.id]" class="status" :class="statuses[it.id]">
+   <span v-if="singleMode&&(mode==='list'||unsaved.has(it.id)||savedImages.has(it.id))" class="status" :class="unsaved.has(it.id)?'warning':'ok'">
+     {{unsaved.has(it.id)?$t('未保存'):savedImages.has(it.id)?$t('已保存'):'—'}}
+   </span>
+   <span v-else-if="!singleMode&&(mode==='list'||results||statuses[it.id])" class="status" :class="statuses[it.id]">
     <Check v-if="statuses[it.id]==='ok'"/><AlertCircle v-else-if="statuses[it.id]==='error'"/>
     <LoaderCircle class="spin" v-else-if="statuses[it.id]==='busy'"/><Pause v-else-if="statuses[it.id]==='stopped'"/><Clock3 v-else/>
     {{$t(label(it))}}

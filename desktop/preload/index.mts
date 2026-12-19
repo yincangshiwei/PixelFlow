@@ -1,6 +1,7 @@
 import {contextBridge,ipcRenderer,webUtils} from 'electron'
 import {commands,type Host} from '../host.mts'
 import {unwrapEngineReply} from '../host-issue.mts'
+import type {AuxHost} from '../windows.mts'
 
 const subscribe=<T,>(name:string,callback:(data:T)=>void)=>{
   const handler=(_:unknown,value:T)=>callback(value)
@@ -18,6 +19,14 @@ window.addEventListener('paste',event=>{
 },true)
 
 const host:Host={
+  manageFiles:rows=>ipcRenderer.invoke('files:manage',rows),
+  createFolder:(parent,name)=>ipcRenderer.invoke('files:mkdir',parent,name),
+  saveSingle:(item,asCopy,name)=>ipcRenderer.invoke('single:save',item,asCopy,name),
+  canReplace:item=>ipcRenderer.invoke('single:canReplace',item),
+  dirtyCount:(count,ids,paths)=>ipcRenderer.invoke('workspace:dirty',count,ids,paths),
+  closeToTray:enabled=>ipcRenderer.invoke('workspace:tray',enabled),
+  openViewer:item=>ipcRenderer.invoke('viewer:open',item),
+  onViewer:listener=>subscribe('event:viewer',listener),
   readLanguages:()=>ipcRenderer.invoke('languages:read'),
   openLanguages:()=>ipcRenderer.invoke('languages:open'),
   selectLanguage:locale=>ipcRenderer.invoke('languages:select',locale),
@@ -44,9 +53,17 @@ const host:Host={
   chooseOutput:()=>ipcRenderer.invoke('path:output'),
   chooseRuntimeDirectory:()=>ipcRenderer.invoke('path:runtime'),
   reveal:path=>ipcRenderer.invoke('path:reveal',path),
+  revealFolder:path=>ipcRenderer.invoke('path:revealFolder',path),
   exportHistory:filter=>ipcRenderer.invoke('history:export',filter),
   saveText:(name,text)=>ipcRenderer.invoke('text:save',name,text),
   copy:text=>ipcRenderer.invoke('text:copy',text),
   authorize:(paths,purpose)=>ipcRenderer.invoke('path:authorize',paths,purpose),
 }
-contextBridge.exposeInMainWorld('pixelHost',host)
+if(location.pathname.endsWith('/auxiliary.html')){
+  const panel:AuxHost={
+    watch:listener=>subscribe('panel:data',listener),
+    act:(action,revision)=>ipcRenderer.send('panel:action',action,revision),
+    move:(dx,dy,start)=>ipcRenderer.send('panel:move',dx,dy,start),
+  }
+  contextBridge.exposeInMainWorld('pixelPanel',panel)
+}else contextBridge.exposeInMainWorld('pixelHost',host)

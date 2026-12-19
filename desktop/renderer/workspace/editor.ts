@@ -3,10 +3,13 @@ import {defaults,type Feature,clone,full,type Item} from '../domain/catalog'
 import {policyDefaults,atSource,rootPath,type Target} from '../domain/plan'
 import {marginError} from '../domain/layout'
 import {current,items,selected,itemFromPath,refresh,entryScope} from './materials'
+import {folderOnly,singleMode,unsaved} from './mode'
+import {folderScope} from './folders'
 import {layersFor,layerIssue,assetFor,fonts,resources} from './layerAssets'
 import {load,inform,message,rawMessage} from '../shared/browser'
 import {isHostIssue,type HostIssue} from '../../host-issue.mts'
 import {diagnostic,t} from '../i18n'
+import {mattingBlocked} from './mattingSession'
 
 import type {Requests,Policy} from '../../../contracts/requests.mts'
 import type {Responses} from '../../../contracts/responses.mts'
@@ -24,7 +27,7 @@ export async function initialize(){
   for(const f of list.features)available[f.feature_id as Feature]=f.available?'':f.reason
 }
 // 保留输入顺序供相同排序键使用。预览、输出清单和工作流统一由引擎排版。
-export const scope=computed(()=>policy.selected?selected.value:items.value)
+export const scope=computed(()=>singleMode.value?(current.value?[current.value]:[]):policy.selected?selected.value:folderOnly.value?folderScope.value:items.value)
 export const scopeParams=computed(()=>entryScope(scope.value))
 
 type Plan=Responses['output.plan']
@@ -89,19 +92,27 @@ const blocked=computed(()=>fault.value||(!ready.value?'正在载入本机服务�
     !atSource(policy)&&!rootPath(policy)?'请填写输出目录':''))
 export const issue=computed(()=>{
   if(blocked.value)return diagnostic(blocked.value)
+  if(feature.value==='transparent_image'&&drafts.transparent_image.enable_matting){
+    const reason=mattingBlocked(drafts.transparent_image.matting_model)
+    if(reason)return reason
+  }
   const problem=planning.value
   if(problem)return message(problem)
+  if(unsaved.size&&result.value?.targets.some(row=>unsaved.has(row.entry_id)&&row.path===row.source))
+    return t('此原图有未保存的单图编辑，请先保存或选择其他输出位置')
   return !result.value?t('正在核对清单…'):''
 })
+const outputNames=computed(()=>Object.fromEntries(scope.value.filter(it=>it.outputName).map(it=>[it.id,it.outputName])))
 export const planArgs=computed<Requests['output.plan']>(()=>({
   feature_id:feature.value,schema_version:1,...scopeParams.value,
+  ...(feature.value==='img2doc'?{}:{output_names:outputNames.value}),
   policy:outputPolicy(),options:options.value,
 }))
 // 大批清单可能仍在分页读取。等待时只保留最新的一次改动。
 let inFlight:Promise<Plan>|undefined
 watch([planArgs,blocked,epoch],([args,error],_,cleanup)=>{
   result.value=undefined;planning.value=''
-  if(error)return
+  if(error||singleMode.value)return
   let current=true
   const timer=window.setTimeout(async()=>{
     try{

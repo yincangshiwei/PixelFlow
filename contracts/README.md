@@ -26,6 +26,13 @@ try {
     node test/features.cjs
     node test/settings.cjs
     node test/preview.cjs
+    node test/single.cjs
+    node test/single-names.cjs
+    node test/single-motion.cjs
+    node test/single-switch.cjs
+    node test/single-model.cjs
+    node test/desktop-windows.cjs
+    node test/source-files.cjs
     node test/encoding.cjs
     node test/scale.cjs 100
     node test/imagesr.cjs
@@ -39,7 +46,17 @@ try {
 }
 ```
 
-Windows 的原生选择器、剪贴板、维护中断、单功能和工作流恢复另有[成包验收](../tools/release/README.md#验收)。可为窗口测试进程设置 `PF_TEST_SCALE` 为 `1`、`1.25`、`1.5` 或 `2`。预览测试额外设置 `PF_TEST_COMPACT=1`，可核对小屏适配后 1:1 显示。测试使用专用目录，完成后清除测试变量。
+Windows 下可在仓库根目录运行 `& $env:PF_PYTHON -B -X utf8 tools/acceptance/windows_input.py --single`。下表各项只替换最后一个参数，均在独立桌面使用临时素材，不切换用户桌面或读写系统剪贴板。
+
+| 参数 | 覆盖范围 |
+| --- | --- |
+| `--single` | 顶栏滑动与点击、[原生另存框的默认名及转格式](../desktop/test/single-names.cjs)、工具切换、临时预览、保留或应用当前效果、跨重启恢复、权限失败和窄窗。读取 Windows 原生文件名后取消，其他另存路径由测试夹具提供 |
+| `--motion` | [拖动和微调](../desktop/test/single-motion.cjs)、另存回读及 [4096 × 2304 连续移动采样](../desktop/test/motion-sampling.cjs)。统计文字位置变化、可见性、帧回调间隔及预览请求数，不测显示器实际帧率 |
+| `--single-matting` | 可选离线验收。使用已有的 `models/matting/ben3` 权重和 `runtime/envs/ben3/.venv` 中的库。验证首次加载、已驻留模型试看、全尺寸结果逐像素比对和模型释放 |
+| `--panels` | 独立看图、正反向连续拖动、放大后平移、缩放锚点、钉图、托盘和退出确认。可配合 `PF_TEST_SCALE` 验证不同显示比例 |
+| `--tray` | 核对 Windows 应用标识传参，拦截并检查中英文首次后台提示。在真实 Electron 窗口上触发通知点击、托盘事件和菜单命令，检查主窗及退出确认窗的可见性、焦点和进程退出 |
+
+Windows 的原生选择器、剪贴板、维护中断、单功能和工作流恢复另有[成包验收](../tools/release/README.md#验收)。可为窗口测试进程设置 `PF_TEST_SCALE` 为 `1`、`1.25`、`1.5`、`1.75` 或 `2`。预览测试额外设置 `PF_TEST_COMPACT=1`，可核对小屏适配后 1:1 显示。测试使用专用目录，完成后清除测试变量。
 
 [请求定义](./requests.json)同时驱动 Python 校验和[请求类型](./requests.mts)生成。改变字段时运行 `node contracts/generate.mjs`，同步核对[响应类型](./responses.mts)、Node 测试和 Python 测试。
 
@@ -91,7 +108,10 @@ try {
 | --- | --- |
 | `hello`、`feature.list` | 启动时核对版本与长度。返回六项功能及默认参数。模型与放大后端的可用性在预览、规划和运行时另行检查 |
 | `import.add / references / remove / clear / refresh` | 添加已授权的绝对路径，递归目录并保留相对路径，支持 HTML、DOCX、PDF 抽图。外部引用另行确认。刷新返回条目版本并使旧计划失效，需同步重算清单及关联页面预览 |
-| `preview.request` | 指定条目及源版本、原图或草稿、选项、视口和 revision。排版同时传 entry_ids 或 all_entries。基础处理启用压缩时，单张按实际编码试压，宫格和列表传 `viewport.encoding_preview: false` 跳过试压。相同 slot 的新版本会取消旧预览 |
+| `single.apply` | 按 entry_id、source_version 和可选 edit_id 核对输入，应用单图工具，返回全尺寸副本的 edit_id、尺寸、格式和提示。独立于批次续跑记录 |
+| `single.info / single.save` | 宿主核对原件、覆盖能力与目标版本，由用户选择路径并确认替换。写入前再次校验原图和目标，提交后返回路径与版本 |
+| `single.discard` | 回收已被替换的历史步骤。只移除清单、来源、文件版本均匹配的指定缓存副本 |
+| `preview.request` | 指定条目及源版本、原图或草稿、选项、视口和 revision。单图与 `metadata.read` 可传 edit_id 读取已应用的步骤。排版同时传 entry_ids 或 all_entries。基础处理启用压缩时，单张按实际编码试压，宫格和列表传 `viewport.encoding_preview: false` 跳过试压。相同 slot 的新版本会取消旧预览 |
 | `preview.cancel` | 按 slot 和 revision 取消排队或计算中的预览。返回 cancelling，原请求单独返回 cancelled。ImageSR 会终止该次推理，其他位置的预览和正式批处理不受影响 |
 | `result.open`、`workflow.open` | 用成功记录和文件版本回读实际产物。单功能区分 main、matting 和 source，工作流按 run_id 和已提交路径定位。文档页码从 0 开始 |
 | `preset.list / load / save / delete` | 传 feature_id 与 schema_version。default 为只读出厂值。重名保存需 overwrite。显式导入旧字段时传 legacy，未知键报错。内容与选中项一起原子更新至 `presets/<feature_id>/library.json` |
@@ -105,6 +125,8 @@ try {
 | `workflow.plan / start / cancel / retry` | 先预检输入、节点依赖、目标冲突和目录权限，再按 plan_id 开始。start 可附最终显示名称 name。重试传原 run_id、attempt 和 execution_key，覆盖需要重新确认 |
 | `workflow.list / snapshot / replay` | 从运行历史恢复流程、计划、节点状态和按序号追加的事件。重放用 after_seq 翻页 |
 | `runtime.get / update / start / cancel` | 探测、校验和维护本机环境。用 `runtime.update` 的 `patch.batchAcceleration` 修改本机档位。`off` 逐项执行，`standard`（默认）按步骤分批处理，`high` 在相同的抠图资源上限内并行执行下一批推理和上一批后处理，其他批量任务可使用更多 CPU 和内存。旧配置 `autoBatch=false` 沿用关闭。运行中禁止修改。单独切换不重载模型，不改变预设与任务指纹。维护期间由服务限制冲突操作 |
+| `runtime.matting` | 传 model 与 action（load 或 release），在预览队列中加载或释放常驻模型。返回实际会话 session（无则为 null）及 error。客户端等加载成功后发起抠图预览或普通处理。用 `runtime.update` 的 `patch.mattingIdle` 保存释放策略，字符串 10、30 代表空闲分钟数，hidden 代表隐藏且任务结束后释放，off 关闭自动释放 |
+| `runtime.monitor / visibility` | 工作台显示时低频查询系统 CPU 百分比、内存及首张 NVIDIA 显卡显存（已用与总字节数），未知为 null。显存由后台线程读取，返回最近一次完成的采样。启动和窗口可见性变化时传 hidden，隐藏期间停止查询。两条命令均返回常驻抠图会话 |
 
 ### 素材范围
 
@@ -125,6 +147,8 @@ try {
 ### 预览资源
 
 预览返回 `resource_id`、`expires_at`、当前请求的 `revision`、原始和预览尺寸等。主进程登记后可通过 `pf-preview://image/<resource_id>` 读取。相同内容的新请求可以复用同一 PNG，界面按 revision 丢弃迟到应答。文件缺失或版本变化时重新生成缓存，原图或实际成片版本不匹配时要求核对文件。
+
+图片叠加、PDF 和 PPTX 的单张草稿可在非图块请求中传 `viewport.interactive: true`。主资源仍为完整合成图。存在可见元素时，响应可另带 `motion.background` 和以图层下标为键的 `motion.layers`，值为同一有效期的临时 PNG 资源 ID。底图最长边 1536 像素，图层最长边 1024 像素并共享 4194304 像素预算。拖动时按 `details.layer_boxes` 顺序和原始尺寸投影，松手再请求完整预览。若无分层资源，选框仍可移动。宫格、列表、原图、DOCX、图块与正式输出不依赖这些资源。
 
 [服务入口](../engine/interfaces/stdio.py)为预览、单功能结果和工作流结果共用一个工作线程，同时最多接纳 32 个尚未完成的请求。队列满时返回 `busy`，调用方只需重试当前视口仍需要的请求。[预览服务](../engine/adapters/previews.py)限制 `viewport.max_size` 为 1–4096 像素，局部图块的宽高也不能超过 4096 像素。
 

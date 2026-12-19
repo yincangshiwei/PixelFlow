@@ -8,6 +8,8 @@ export const catalog = {
 }
 export type Feature = keyof typeof catalog
 export const features=Object.keys(catalog) as Feature[]
+// 与引擎 single.apply 支持的处理器保持一致。新工具须先具备单图处理能力。
+export const singleFeatures:readonly Feature[]=['basic_process','transparent_image','image_overlay','metadata_edit','upscale']
 export const positions=['top_left','top_center','top_right','middle_left','center','middle_right','bottom_left','bottom_center','bottom_right']
 export const placeNames=['左上','居上','右上','靠左','居中','靠右','左下','居下','右下']
 
@@ -59,10 +61,17 @@ export function defaults(){
   }
 }
 export type Drafts=ReturnType<typeof defaults>
+export function singleDefaults(model:string){
+  const params=defaults()
+  params.transparent_image.matting_model=model
+  params.metadata_edit.enable_convert=false
+  return params
+}
 export type Transparent=Drafts['transparent_image']
 export const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x))
 
 export type Item={
+  outputName?:string,
   id:string, name:string, dir:string, rel:string, w:number, h:number, version?:string, resultSize?:number[], origin?:string,
   url?:string, previewWarning?:string, problem?:string, 
 }

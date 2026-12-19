@@ -4,6 +4,37 @@ export const keyOf=(entry:Favorite)=>typeof entry==='string'?entry:entry.id
 export const flatten=(layout:Favorite[])=>layout.flatMap(entry=>typeof entry==='string'?[entry]:entry.tools)
 export const folderList=(layout:Favorite[])=>layout.filter((entry):entry is FavoriteGroup=>typeof entry!=='string')
 
+// 只含其他模式工具的分组不占位置。用户刚创建的空组仍要能拖入工具。
+export function visibleFavorites(layout:Favorite[],visible:(key:string)=>boolean):Favorite[]{
+ return layout.flatMap<Favorite>(entry=>{
+  if(typeof entry==='string')return visible(entry)?[entry]:[]
+  const tools=entry.tools.filter(visible)
+  return tools.length||!entry.tools.length?[{...entry,tools}]:[]
+ })
+}
+
+// 拖动和上下移都按眼前的顺序计算。保存前把不可见的固定项放回原来的组和位置。
+export function restoreHiddenFavorites(original:Favorite[],updated:Favorite[],visible:(key:string)=>boolean):Favorite[]{
+ const result=[...updated]
+ for(const [index,entry] of original.entries()){
+  if(typeof entry==='string'){
+   if(!visible(entry))result.splice(index,0,entry)
+   continue
+  }
+  const hidden=entry.tools.filter(id=>!visible(id))
+  if(!hidden.length)continue
+  const group=folderList(result).find(g=>g.id===entry.id)
+  if(!group){
+   result.splice(index,0,{...entry,tools:hidden})
+   continue
+  }
+  const tools=[...group.tools]
+  entry.tools.forEach((id,i)=>{if(!visible(id))tools.splice(i,0,id)})
+  result[result.indexOf(group)]={...group,tools}
+ }
+ return result
+}
+
 // One tool can occupy one position. A folder only contains tool IDs, never folders.
 export function readFavorites(saved:unknown,allowed:readonly string[],fallback:readonly string[]):Favorite[]{
  if(!Array.isArray(saved))return [...fallback]

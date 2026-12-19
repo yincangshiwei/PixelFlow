@@ -28,13 +28,25 @@ def check(value):
     return value
 
 
-def station_name(user):
-    handle = check(winapi(user,"GetProcessWindowStation",w.HANDLE)())
+def object_name(user,handle):
     text = c.create_unicode_buffer(512)
     size = w.DWORD()
     info = winapi(user,"GetUserObjectInformationW",w.BOOL,w.HANDLE,c.c_int,w.LPVOID,w.DWORD,w.LPVOID)
     check(info(handle,2,text,c.sizeof(text),c.byref(size)))
     return text.value
+
+
+def station_name(user):
+    return object_name(user,check(winapi(user,"GetProcessWindowStation",w.HANDLE)()))
+
+
+def require_tray_desktop(user):
+    thread = winapi(c.WinDLL("kernel32"),"GetCurrentThreadId",w.DWORD)()
+    handle = check(winapi(user,"GetThreadDesktop",w.HANDLE,w.DWORD)(thread))
+    name = object_name(user,handle)
+    if not name.startswith("PFTray_") or name != os.environ.get("PF_TRAY_DESKTOP"):
+        raise RuntimeError("托盘测试需要独立测试桌面")
+    return name
 
 
 def require_private(user):
@@ -45,13 +57,18 @@ def require_private(user):
 
 
 def choose(user,params):
-    """只操作本次窗口站中指定 Electron 进程的“打开”对话框。"""
-    require_private(user)
+    """专用窗口站内选取文件。独立测试桌面仅检查另存默认名并取消。"""
+    inspect_save = params.get("inspectSave",False)
+    if inspect_save:
+        require_tray_desktop(user)
+    else:
+        require_private(user)
     root = Path(params["root"]).resolve()
     file = Path(params["path"]).resolve()
     if (not (root/".isolated").is_file() or not file.is_relative_to(root) or not file.exists()
             or root.parent!=(ROOT/"desktop/test-results").resolve()):
         raise RuntimeError("原生对话框只能选取本次验收文件")
+    titles = ("另存为",) if inspect_save else ("添加图片、相机 RAW 或文档","递归添加文件夹")
     process_id = winapi(user,"GetWindowThreadProcessId",w.DWORD,w.HWND,w.LPVOID)
     get_class = winapi(user,"GetClassNameW",c.c_int,w.HWND,w.LPWSTR,c.c_int)
     get_title = winapi(user,"GetWindowTextW",c.c_int,w.HWND,w.LPWSTR,c.c_int)
@@ -80,10 +97,9 @@ def choose(user,params):
         get_title(hwnd,title,len(title))
         if visible(hwnd) or kind(hwnd)=="#32770":
             seen.add((pid.value,kind(hwnd),title.value[:64]))
-        # Electron 在部分 Windows 版本用独立的文件选择器进程。窗口须位于本次专用
-        # 窗口站，且同时满足原生对话框类名和应用传入的完整标题。
-        if (kind(hwnd)=="#32770" and
-                title.value in ("添加图片、相机 RAW 或文档","递归添加文件夹")):
+        # Electron 在部分 Windows 版本用独立的文件选择器进程。窗口须位于本次
+        # 隔离桌面，且同时满足原生对话框类名和应用传入的完整标题。
+        if kind(hwnd)=="#32770" and title.value in titles:
             dialogs.append(hwnd)
         return True
 
@@ -99,9 +115,9 @@ def choose(user,params):
         enum(callback(owned),0)
         if len(dialogs)==1:
             children(dialogs[0],callback(controls),0)
-            # 文件名位于 cmb13，选择目录时 Windows 改用 edt1。
+            # 旧版文件名位于 cmb13，现代另存对话框使用 1001，选择目录时改用 edt1。
             edit = next((h for h,k,i,p in items if k=="Edit" and
-                         (p==1148 or i==1148 or (file.is_dir() and i==1152))),None)
+                         (p==1148 or i==1148 or (inspect_save and i==1001) or (file.is_dir() and i==1152))),None)
             ok = next((h for h,k,i,p in items if k=="Button" and i==1),None)
             if edit and ok:
                 # 父窗口以隐藏方式启动。仅在独立测试桌面激活文件对话框，等它填好初始目录。
@@ -109,8 +125,16 @@ def choose(user,params):
                 show(dialog,1)
                 activate(dialog)
                 time.sleep(.7)
-                text = c.create_unicode_buffer(str(file))
                 result = c.c_size_t()
+                if inspect_save:
+                    try:
+                        current = c.create_unicode_buffer(1024)
+                        check(send(edit,0x000D,len(current),current,2,3000,c.byref(result)))  # WM_GETTEXT
+                        print(current.value,flush=True)
+                    finally:
+                        check(post(dialog,0x0010,0,0))  # WM_CLOSE，不确认写入
+                    return
+                text = c.create_unicode_buffer(str(file))
                 check(send(edit,0x000C,0,text,2,3000,c.byref(result)))  # WM_SETTEXT
                 time.sleep(.2)
                 check(post(dialog,0x0111,1,ok))  # WM_COMMAND, IDOK
@@ -190,7 +214,7 @@ def fill(user,content):
         user.CloseClipboard()
 
 
-def launch(desktop_name):
+def launch(desktop_name, test="windows-input"):
     # CPython 的 STARTUPINFO 未暴露 lpDesktop。进程启动前明确绑定命名窗口站和桌面。
     import msvcrt
 
@@ -213,7 +237,7 @@ def launch(desktop_name):
     node = shutil.which("node.exe")
     if not node:
         raise RuntimeError("需要 Node.js")
-    cmd = c.create_unicode_buffer(subprocess.list2cmdline([node,"test/windows-input.cjs"]))
+    cmd = c.create_unicode_buffer(subprocess.list2cmdline([node,f"test/{test}.cjs"]))
     with tempfile.TemporaryFile() as output, open(os.devnull,"rb") as empty:
         dest = msvcrt.get_osfhandle(output.fileno())
         src = msvcrt.get_osfhandle(empty.fileno())
@@ -236,6 +260,18 @@ def launch(desktop_name):
             close(child.process)
             output.seek(0)
             print(output.read().decode("utf-8",errors="replace"),flush=True)
+
+
+def run_tray(user, test="tray-exit"):
+    # 不切换用户桌面。此测试只操作测试应用的窗口，不读写剪贴板或发送系统按键。
+    name = "PFTray_"+uuid4().hex
+    desktop = winapi(user,"CreateDesktopW",w.HANDLE,w.LPCWSTR,w.LPCWSTR,w.LPVOID,w.DWORD,w.DWORD,w.LPVOID)
+    area = check(desktop(name,None,None,0,0x0002 | 0x0001 | 0x0080 | 0x0040,None))
+    try:
+        os.environ.update(PF_TRAY_DESKTOP=name,PF_PYTHON=sys.executable)
+        launch(name, test)
+    finally:
+        winapi(user,"CloseDesktop",w.BOOL,w.HANDLE)(area)
 
 
 def run(user):
@@ -270,6 +306,21 @@ if __name__=="__main__":
         choose(api,json.loads(sys.stdin.buffer.read()))
     elif sys.argv[1:]==["--check"]:
         print(require_private(api),flush=True)
+    elif sys.argv[1:]==["--tray"]:
+        run_tray(api)
+    elif sys.argv[1:]==["--panels"]:
+        run_tray(api, "desktop-windows")
+    elif sys.argv[1:]==["--single"]:
+        run_tray(api, "single")
+        run_tray(api, "single-names")
+        run_tray(api, "single-switch")
+    elif sys.argv[1:]==["--motion"]:
+        run_tray(api, "single-motion")
+        run_tray(api, "motion-sampling")
+    elif sys.argv[1:]==["--single-matting"]:
+        run_tray(api, "single-matting")
+    elif sys.argv[1:]==["--check-tray"]:
+        print(require_tray_desktop(api),flush=True)
     elif not sys.argv[1:]:
         run(api)
     else:

@@ -164,7 +164,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  await click(en['透明图处理'])
  await dialogs([empty])
  await q('.imports button').first().click()
- await wait(()=>document.querySelector('.imports button:not([disabled])')&&document.querySelector('.actions .run:not(:disabled)')?.innerText.includes('3'))
+ await wait(()=>document.querySelector('.imports button:not([disabled])')&&document.querySelector('.actions .run:not(:disabled)')?.getAttribute('aria-label')?.includes('3'))
  await run()
  await q('.open-log').click()
  const transparent=await copy('复制')

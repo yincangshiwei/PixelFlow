@@ -77,6 +77,19 @@ async function smoke(restart){
      await click('返回工作区')
      await q('.file-row .mark input').first().check()
      await p.getByText(/仅选中 1/).click()
+     await q('.actions .run:enabled').waitFor()
+     for(const name of ['收起操作栏','保存预设','完整日志','开始处理 · 1']){
+       const control=button(name)
+       assert.equal(await control.innerText(),'')
+       assert.equal(await control.getAttribute('title'),name)
+       assert.equal(await control.locator('svg').count(),1)
+       assert.ok((await control.boundingBox()).width<=56)
+     }
+     await button('收起操作栏').press('Enter')
+     assert.equal(await button('展开操作栏').getAttribute('aria-expanded'),'false')
+     assert.equal(await q('.inspector').isVisible(),false)
+     await click('展开操作栏')
+     await q('.inspector').waitFor()
      for(const [name,value] of [['宽','300'],['高','150']]){
        const field=label(name);await field.fill(value);await field.press('Enter')
      }

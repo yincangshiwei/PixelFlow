@@ -4,9 +4,16 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EngineClient } from '../main/engine-client.mts'
+import { waitForPreviews } from '../preview-wait.mts'
 import { defaults, features } from '../renderer/domain/catalog.ts'
 
 const python = process.env.PF_PYTHON
+test('切换环境等待旧预览结束，失联的预览不会阻塞后续操作', async()=>{
+  const pending=new Set([new Promise(()=>{})])
+  await assert.rejects(waitForPreviews(pending,10),/预览仍在计算/)
+  pending.clear()
+  await waitForPreviews(pending,10)
+})
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
 
 test('主进程客户端通过真实 Python 管道导入、写出、重连回放', {timeout: 30_000}, async t => {
@@ -27,6 +34,16 @@ test('主进程客户端通过真实 Python 管道导入、写出、重连回放
     assert.deepEqual(catalog.features[0].defaults, {...defaults().transparent_image, keep_matting: false})
     assert.equal(imported.entries[0].path, source)
     const entry = imported.entries[0].entry_id
+    // 模拟独立看图窗口与工作台同时操作。后者不可在引擎仍持有预览锁时提交环境变更。
+    const order=[]
+    const viewing=client.request('preview.request',{
+      feature_id:'basic_process',schema_version:1,entry_id:entry,
+      source_version:imported.entries[0].source_version,revision:1,slot:'floating',
+      purpose:'source',viewport:{max_size:4096},options:{},
+    }).then(()=>order.push('image'))
+    const saving=client.request('runtime.update',{patch:{device:'cpu'}}).then(()=>order.push('device'))
+    await Promise.all([viewing,saving])
+    assert.deepEqual(order,['image','device'])
     const args = {
       feature_id: 'transparent_image', schema_version: 1,
       entry_ids: [entry], options: {canvas_w: 32, canvas_h: 16},

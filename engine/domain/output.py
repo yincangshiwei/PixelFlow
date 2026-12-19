@@ -19,6 +19,7 @@ class OutputSource:
     relative_path: str | None = None  # 包含文件名
     order: int | None = None          # 原批次序号，从 1 开始
     source_version: str = ""         # 工作区明确导入或刷新过的版本
+    output_name: str = ""            # 仅本次计划，单独指定的无后缀名称
 
 
 @dataclass(frozen=True)

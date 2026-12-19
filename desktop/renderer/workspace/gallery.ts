@@ -6,6 +6,8 @@ import {mode,stage,compare,planned} from './editor'
 import {log} from '../jobs/logs'
 import {load,persist,popup} from '../shared/browser'
 import {t} from '../i18n'
+import {singleMode,hasDraft,directory,singleBusy} from './mode'
+import {within} from './folders'
 
 export const results=computed(()=>stage.value==='results')
 export const resultRows=computed(()=>lastBatch.value?.rows??[])
@@ -13,8 +15,8 @@ export const resultIndex=computed(()=>new Map(resultRows.value.map(row=>[row.ite
 export const collection=computed(()=>results.value?resultRows.value.map(row=>row.item):items.value)
 // “已勾选”视图里暂留刚取消的行，防止双击的第二下落到下一张图。
 const heldRow=ref('')
-export const visible=computed(()=>filter.value==='all'&&!query.value.trim()?collection.value:
- collection.value.filter(it=>it.id===heldRow.value||matches(it,results.value?output(it):'')))
+export const visible=computed(()=>!directory.value&&filter.value==='all'&&!query.value.trim()?collection.value:
+ collection.value.filter(it=>within(it)&&(it.id===heldRow.value||matches(it,results.value?output(it):''))))
 // 历史结果或合并后的文档可能没有对应的当前源图，仍可双击查看。
 export const selectable=computed(()=>results.value?visible.value.filter(it=>sourceIds.value.has(it.id)):visible.value)
 export const all=computed(()=>!!selectable.value.length&&(checked.value.size===items.value.length||
@@ -65,7 +67,7 @@ function setRows(rows:Item[],value:boolean|'invert'){
  checked.value=next
 }
 export function selectAll(){
- if(running.value||!selectable.value.length)return
+ if(singleMode.value||running.value||!selectable.value.length)return
  anchor=''
  if(selectable.value.length===items.value.length)checked.value=all.value?new Set():sourceIds.value
  else setRows(selectable.value,!all.value)
@@ -76,7 +78,7 @@ export function selectVisible(value:boolean|'invert',directory?:string){
  setRows(selectable.value.filter(it=>directory===undefined||it.dir===directory),value)
 }
 export function toggle(id:string,shift=false,photo=false){
- if(running.value||!sourceIds.value.has(id))return
+ if(singleMode.value||running.value||!sourceIds.value.has(id))return
  const previous=checked.value,priorAnchor=anchor
  const rows=selectable.value
  const start=shift&&anchor?rows.findIndex(it=>it.id===anchor):-1
@@ -100,7 +102,8 @@ export function toggle(id:string,shift=false,photo=false){
 }
 export function clearFilter(){query.value='';filter.value='all'}
 export async function dropEntries(ids:string[],ask=false){
- if(running.value||!ids.length)return
+ if(running.value||singleBusy.value||!ids.length)return
+ if(ids.some(hasDraft)&&!confirm(t('所选素材包含未保存的单图编辑，仍要移出列表？')))return
  if(ask&&!confirm(t('从工作区移出 {0} 张素材？不会删除本地文件。',[ids.length])))return
  if(!await remove(ids))return
  const count=ids.length

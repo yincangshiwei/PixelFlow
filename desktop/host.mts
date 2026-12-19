@@ -3,8 +3,10 @@ import type {JobEvent,WorkflowEvent,Responses} from '../contracts/responses.mts'
 
 // 显式选择可调用的命令。导入路径、剪贴板以及写文件的确认始终在宿主处理。
 export const commands = [
+  'single.apply','single.discard',
   'workflow.plan','workflow.start','workflow.cancel','workflow.retry','workflow.snapshot','workflow.list','workflow.replay','workflow.open',
   'runtime.get','runtime.update','runtime.start','runtime.cancel',
+  'runtime.matting','runtime.monitor','runtime.visibility',
   'font.list','asset.info','metadata.read','feature.list','import.remove','import.clear','import.refresh',
   'preset.peek','preset.rename','preset.validate','preset.list','preset.save','preset.load','preset.delete',
   'output.plan','batch.start','batch.cancel','batch.resume','job.replay',
@@ -14,7 +16,18 @@ export type Command = typeof commands[number]
 type Api = {[K in Command]:(params:Requests[K])=>Promise<Responses[K]>}
 export type Pick = 'files'|'folders'
 export type ImportResult = Responses['import.add']
+export type FileRequest=Requests['file.manage']
+export type FileResult={index:number,done?:Responses['file.manage'],error?:string}
+export type FileReply={rows:FileResult[],collection?:import('../contracts/responses.mts').Collection}
 export type Host = {
+  manageFiles(rows:FileRequest[]):Promise<FileReply|null>
+  createFolder(parent:string,name:string):Promise<string|null>
+  saveSingle(item:PickSingle,asCopy:boolean,name:string):Promise<Responses['single.save']|null>
+  canReplace(item:PickSingle):Promise<boolean>
+  dirtyCount(count:number,ids?:string[],paths?:string[]):Promise<void>
+  closeToTray(enabled?:boolean):Promise<boolean>
+  openViewer(item:import('./windows.mts').ViewerItem):Promise<void>
+  onViewer(listener:(event:import('./windows.mts').ViewerEvent)=>void):()=>void
   readLanguages():Promise<import('./locale.mts').LanguageCatalog>
   openLanguages():Promise<void>
   selectLanguage(locale:string):Promise<void>
@@ -35,8 +48,10 @@ export type Host = {
   chooseOutput():Promise<string|null>
   chooseRuntimeDirectory():Promise<string|null>
   reveal(path:string):Promise<void>
+  revealFolder(path:string):Promise<void>
   exportHistory(filter:Requests['history.query']):Promise<number|null>
   saveText(name:string,text:string):Promise<boolean>
   copy(text:string):Promise<void>
   authorize(paths:string[],purpose:'output'|'assets'|'workflow'):Promise<boolean>
 }
+export type PickSingle=Omit<Requests['single.info'],'target'>

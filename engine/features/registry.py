@@ -187,7 +187,7 @@ class Features:
             if plan.runtime != self.runtime.snapshot(plan.feature_id, plan.options):
                 raise ValueError("模型、权重、设备或放大后端已变化，请恢复原设置或重新开始")
 
-    def transform(self, feature, image, options, filename, order, cancelled=lambda: False):
+    def transform(self, feature, image, options, filename, order, cancelled=lambda: False, *, capture=None):
         if feature == "metadata_edit":
             return image, {"fields": metadata_fields(options, filename)}
         if feature == "upscale":
@@ -211,18 +211,18 @@ class Features:
                 shutdown_matting_workers()
                 return upscale_image(image, params, placeholder=self.runtime.settings["placeholder"])
         if feature == "image_overlay":
-            return overlay(image, options, filename)
+            return overlay(image, options, filename, capture)
         processor = self.services[feature].create_processor()
         return processor.process(image, {**options, "_current_image_path": filename, "_image_index": order-1})
 
-    def render_page(self, page, options, cancelled):
+    def render_page(self, page, options, cancelled, capture=None):
         notes = set()
         pics = compose(page.members, options, page.ratio, notes, cancelled)
         details = {"page": page.index, "warnings": sorted(notes),
                    "layer_boxes": [[p.layer_index, *p.box] for p in pics if p.layer_index is not None]}
-        return raster(page_size(options), pics), details, options["format"].lower()
+        return raster(page_size(options), pics, capture), details, options["format"].lower()
 
-    def render(self, cache, feature, image, key, options, order, cancelled=lambda: False):
+    def render(self, cache, feature, image, key, options, order, cancelled=lambda: False, capture=None):
         """预览服务在命中缓存前已规范化并核对依赖。"""
         fmt, _ = image_format(self.format(feature, options), Path(key[0]))
         if feature == "transparent_image":
@@ -242,9 +242,9 @@ class Features:
             finally:
                 self.compute.release()
         else:
-            # 基础处理仅读取输入像素，转换时自行生成新图。
-            source = image if feature == "basic_process" else image.copy()
-            result, details = self.transform(feature, source, options, key[0], order)
+            # 基础处理和叠加仅读取输入像素，转换时自行生成新图。
+            source = image if feature in ("basic_process", "image_overlay") else image.copy()
+            result, details = self.transform(feature, source, options, key[0], order, capture=capture)
         if feature == "image_overlay":
             # 用实际排版后的像素框命中图层，空文字或缺行跳过的图层不占用鼠标区域。
             details["layer_boxes"] = []

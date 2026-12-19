@@ -16,11 +16,16 @@ export function registerResources(data:string){
     }catch{return new Response(null,{status:410})}
   })
   return (preview:Preview)=>{
-    resources.delete(preview.resource_id)
+    const until=Math.min(Date.now()+300000,preview.expires_at)
+    const motion=preview.motion
+    const ids=motion?[motion.background,...Object.values(motion.layers),preview.resource_id]:[preview.resource_id]
+    for(const id of ids){
+      resources.delete(id)
+      resources.set(id,until)
+    }
     for(const [key,expires] of resources){
-      if(expires>Date.now()&&resources.size<4096)break
+      if(expires>Date.now()&&resources.size<=4096)break
       resources.delete(key)
     }
-    resources.set(preview.resource_id, Math.min(Date.now()+300000,preview.expires_at))
   }
 }

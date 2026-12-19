@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {useDrafts} from './formContext'
-import {current} from '../workspace/materials'
+import {current as source} from '../workspace/materials'
+import {workingImage} from '../workspace/single'
 import {computed} from 'vue'
 import {dim} from '../domain/catalog'
 import {imageSrFactors,scales,upscale} from '../domain/layout'
@@ -9,6 +10,7 @@ import Field from '../shared/ValueField.vue'
 import RuntimeLink from '../workspace/RuntimeLink.vue'
 import {workflowOpen} from '../workflow/session'
 const drafts=useDrafts()
+const current=computed(()=>source.value&&workingImage(source.value))
 const p=drafts.upscale.engines.dlss5
 const sr=drafts.upscale.engines.imagesr
 const imageSr=computed(()=>drafts.upscale.engine==='imagesr')
@@ -38,7 +40,7 @@ const result=computed(()=>!workflowOpen.value&&current.value?.w?upscale(current.
    <label v-else class="row spread">{{ $t("单趟档位") }}<select v-model="p.scale_mode"><option v-for="(n,k) in scales" :value="k" :key="k">{{n}}× · {{k}}</option></select></label>
   </div>
   <div v-if="current&&result" class="row scale-dimensions">
-   <div class="row spread"><span>{{ $t("原图尺寸") }}</span><span>{{dim(current.w,current.h)}} px</span></div>
+   <div class="row spread"><span>{{ $t("输入尺寸") }}</span><span>{{dim(current.w,current.h)}} px</span></div>
    <div class="row spread"><span>{{imageSr?$t("输出尺寸"):$t("预计上限")}}</span><b :class="{error:result.overLimit}">{{dim(result.w,result.h)}} px</b></div>
   </div>
   <small v-if="imageSr" :class="{error:result?.overLimit}">

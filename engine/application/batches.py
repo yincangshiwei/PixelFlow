@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import asdict
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import Event, Lock
 from time import monotonic
 from uuid import uuid4
@@ -31,6 +32,7 @@ class Batches:
         self._store = store
         self._resumable = resumable
         self._sessions = {s.plan.feature_id: s for s in store.restore()}
+        self._pending_paths: set[Path] | None = None
         self._publish = publish
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="image")
         self._active = None
@@ -78,6 +80,23 @@ class Batches:
     @property
     def busy(self):
         return self._stop is not None
+
+    def needs_source(self, path: Path):
+        """同功能的续跑记录按路径持久化。重新导入后不能只检查旧条目 ID。"""
+        with self._lock:
+            if self._stop:
+                return True
+            # 批量改名时只展开一次上次任务，避免逐张重复遍历整批。
+            if self._pending_paths is None:
+                pending = set()
+                for feature, session in self._sessions.items():
+                    if feature not in self._resumable or not session.unfinished:
+                        continue
+                    pending.update(Path(asset) for asset in session.plan.resources)
+                    pending.update(Path(item.source) for item in session.plan.targets
+                                   if session.status[item.entry_id] != "success")
+                self._pending_paths = pending
+            return path in self._pending_paths
 
     def summaries(self):
         with self._lock:
@@ -127,6 +146,7 @@ class Batches:
         session.latest_job = job_id
         session.interrupted = False
         self._sessions[feature] = session
+        self._pending_paths = None
         self._active = feature
         self._stop = Event()
         ids = {"job_id": job_id, "session_id": session.session_id}

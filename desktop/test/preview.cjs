@@ -35,6 +35,12 @@ async function run(){
    await width(3800)
    assert.equal(await q('.view-bottom input[type=checkbox]').isChecked(),false)
    const url=await image.getAttribute('src')
+   await q('.viewport .paper').click()
+   await p.keyboard.press('ArrowRight')
+   await width(80)
+   await p.keyboard.press('ArrowLeft')
+   await width(3800)
+   console.log('✓ 浏览原图时保留左右键翻图')
    // 触控板发出连续的小数增量。独立检查默认滚动、缩放累积以及反向恢复。
    const wheel=(ctrlKey,deltaY)=>image.evaluate((el,{ctrlKey,deltaY})=>{
      const r=el.getBoundingClientRect()

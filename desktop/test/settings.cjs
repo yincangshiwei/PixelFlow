@@ -168,7 +168,27 @@ function fixture(model,cuda){
  put(path.join(workspace,'models','matting',model,model==='ben3'?'ben3.safetensors':'model.safetensors'),{})
 }
 
-async function reopened({p,q,click,label,wait,dialogs,button}){
+// fixture 中的模型和解释器只是状态文件。模拟与真实常驻进程一致的就绪、释放和失败应答。
+async function sessionFixture(app,firstFails=false){
+ await app.evaluate(({ipcMain},firstFails)=>{
+  let session=null
+  for(const name of ['matting','monitor','visibility'])ipcMain.removeHandler('engine:runtime.'+name)
+  ipcMain.handle('engine:runtime.matting',async(_,{model,action})=>{
+   if(firstFails){
+    firstFails=false
+    await new Promise(resolve=>{global.finishLoad=resolve})
+    return {session:null,error:'测试模型加载失败'}
+   }
+   session=action==='release'?null:{model,device:model==='rmbg2'?'cpu':'cuda'}
+   return {session,error:''}
+  })
+  ipcMain.handle('engine:runtime.monitor',()=>({cpu:34,memory:{used:2,total:8},gpu:null,session}))
+  ipcMain.handle('engine:runtime.visibility',()=>({session}))
+ },firstFails)
+}
+
+async function reopened({app,p,q,click,label,wait,dialogs,button}){
+ await sessionFixture(app,true)
  assert.equal(await q('html').getAttribute('data-theme'),'dark')
  assert.equal(await label('宽').inputValue(),'934')
  assert.equal(await label('功能预设').inputValue(),'已存在')
@@ -206,6 +226,17 @@ async function reopened({p,q,click,label,wait,dialogs,button}){
  await p.getByText(/本机设置已保存/).last().waitFor()
  await click('关闭')
  await label('AI 抠图').check()
+ await q('.session-state progress').waitFor()
+ assert.ok(await label('抠图模型').isDisabled())
+ await app.evaluate(()=>global.finishLoad())
+ await q('.session-state').filter({hasText:'测试模型加载失败'}).waitFor()
+ await click('重试加载')
+ await q('.session-state').filter({hasText:'已加载'}).waitFor()
+ await click('释放模型')
+ await click('加载模型')
+ await q('.session-state').filter({hasText:'已加载'}).waitFor()
+ await q('.resource-meters').filter({hasText:'34%'}).waitFor()
+ assert.deepEqual(await q('.resource-meters .ring').allTextContents(),['34%','25%','—'])
  assert.equal(await label('候选蒙版').inputValue(),'auto')
  assert.deepEqual(await label('候选蒙版').locator('option').evaluateAll(els=>els.map(e=>e.value)),['auto','0','1','2'])
  await label('候选蒙版').selectOption('2')
@@ -262,6 +293,12 @@ async function smartPreview({app,q,click,label,dialogs,wait,size}){
  await wait(()=>innerWidth===1024)
  await click('效果预览')
  await q('.preview-note').filter({hasText:'主体贴边，请复核'}).waitFor()
+ await click('释放模型')
+ await q('.session-state').filter({hasText:'请先加载抠图模型'}).waitFor()
+ assert.ok(await q('.actions button.run').isDisabled())
+ await click('加载模型')
+ await q('.preview-note').filter({hasText:'主体贴边，请复核'}).waitFor()
+ await q('.actions button.run:enabled').waitFor()
  assert.ok(await q('#parameters').evaluate(el=>el.scrollWidth<=el.clientWidth))
  await label('智能抠图增强').uncheck()
  await q('.preview-note').waitFor({state:'hidden'})
@@ -277,6 +314,7 @@ async function main(){
  await launch(reopened)
  await launch(async context=>{
   const {p,q,label,click}=context
+  await sessionFixture(context.app)
   assert.equal(await label('功能预设').locator('option').count(),2)
   assert.equal(await label('抠图模型').inputValue(),'ben3')
   assert.equal((await p.evaluate(()=>window.pixelHost.engine['runtime.get']({}))).settings.model,'rmbg2')

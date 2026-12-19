@@ -145,6 +145,15 @@ def shutdown_matting_workers(*, keep_model: str | None = None):
             pass
 
 
+def resident_matting_model() -> tuple[dict | None, float]:
+    """只读真实会话状态，避免监控触发启动或刷新空闲计时。"""
+    with _sessions_lock:
+        for worker in _sessions.values():
+            if worker.last_used and worker.alive:
+                return {"model": worker.model_id, "device": worker._actual_device}, worker.last_used
+    return None, 0.0
+
+
 def _probe_error_is_transient(detail: str) -> bool:
     """依赖探测超时/输出异常等瞬时失败，不应在批处理中途误判为环境损坏。"""
     d = (detail or "").lower()
@@ -372,6 +381,7 @@ class _PersistentMattingWorker:
         self._stderr_tail: list[str] = []
         self._stderr_thread: threading.Thread | None = None
         self._actual_device = device
+        self.last_used = 0.0
         self.vram_gb: float = 0.0
         self.vram_free_bytes: int | None = None
         self.vram_cached_bytes: int | None = None
@@ -453,6 +463,7 @@ class _PersistentMattingWorker:
     def start(self, ready_timeout: float = _SERVE_READY_TIMEOUT) -> None:
         if self.alive:
             return
+        self.last_used = 0.0
 
         py = _ensure_model_env_ready(self.model_id)
         script = _resolve_worker_script(self.model_id)
@@ -503,6 +514,7 @@ class _PersistentMattingWorker:
 
         self._actual_device = str(ready.get("device") or self.device)
         self._record_memory(ready)
+        self.last_used = time.monotonic()
         with _verified_lock:
             _verified_model_envs.setdefault(self.model_id, "")
 
@@ -566,6 +578,7 @@ class _PersistentMattingWorker:
             raise MattingError(
                 f"抠图失败 ({self.model_id}): {err}", oom=oom
             )
+        self.last_used = time.monotonic()
         return resp
 
     def infer(
@@ -1308,6 +1321,7 @@ def ensure_matting_session_ready(
         session.start()
         refresh = False  # ready 已带模型加载后的显存快照
     limit = session.batch_limit(refresh=refresh)
+    session.last_used = time.monotonic()
     return {
         "model_id": mid,
         "device": session._actual_device,

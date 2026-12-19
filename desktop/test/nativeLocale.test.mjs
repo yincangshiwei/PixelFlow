@@ -78,7 +78,7 @@ test('输出目录、外部素材和工作流权限独立于语言，可在预�
 
 test('用户主动取消与同名错误分开处理，无需用译文中的关键字判断',async()=>{
   const [zh,en]=builtins
-  const actions={overwrite:'已取消覆盖',settings:'已取消设置',path:'已取消更换路径',maintenance:'操作已取消',workflow:'未授权工作流路径'}
+  const actions={overwrite:'已取消覆盖',settings:'已取消设置',path:'已取消更换路径',maintenance:'操作已取消',workflow:'未授权工作流路径',preview:'已取消预览'}
   for(const [action,key] of Object.entries(actions)){
     const issue=await roundTrip(new HostIssueError({pfIssue:'cancelled',action}))
     assert.equal(wasCancelled(issue),true)

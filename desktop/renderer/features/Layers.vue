@@ -82,8 +82,8 @@ const actions=computed(()=>[
 <div class="layer-editor">
  <div class="layer-tools row">
   <h2><Layers3/>{{ $t("叠加元素") }} <small>{{layers.length}}</small></h2>
-  <button type="button" @click="add('text')"><Type/>{{ $t("文字") }}</button>
-  <button type="button" @click="add('image')"><ImagePlus/>{{ $t("图片") }}</button>
+  <button data-layer-move type="button" @click="add('text')"><Type/>{{ $t("文字") }}</button>
+  <button data-layer-move type="button" @click="add('image')"><ImagePlus/>{{ $t("图片") }}</button>
   <span class="flex"/>
   <button type="button" class="icon" @click="move(layerIndex+1)" :disabled="layerIndex>=layers.length-1" :aria-label="$t('上移')" :title="$t('上移')"><ArrowUp/></button>
   <button type="button" class="icon" @click="move(layerIndex-1)" :disabled="!layerIndex" :aria-label="$t('下移')" :title="$t('下移')"><ArrowDown/></button>
@@ -93,7 +93,7 @@ const actions=computed(()=>[
   <div ref="list" class="layer-list">
    <div v-for="{l,i} in stack" :key="i" :class="{selected:i===layerIndex,hiddenLayer:!l.visible}" @contextmenu="show($event,i)">
     <input v-if="editing===l" :value="l.name" :aria-label="$t('元素名称')" @blur="finish" @keydown.enter.prevent="finish" @keydown.esc.stop.prevent="editing=undefined">
-    <button v-else type="button" :aria-pressed="i===layerIndex" :title="((l.name||$t('未命名'))+$t(' · 双击改名，右键更多操作'))"
+    <button v-else type="button" :data-layer-move="i===layerIndex?'':undefined" :aria-pressed="i===layerIndex" :title="((l.name||$t('未命名'))+$t(' · 双击改名，右键更多操作'))"
       @click="layerIndex=i" @dblclick="rename" @keydown.f2.prevent="layerIndex=i;rename()" @keydown.shift.f10.prevent="show($event,i)">
      <Type v-if="l.type==='text'"/><Image v-else/><span>{{l.name||$t("未命名")}}</span>
     </button>

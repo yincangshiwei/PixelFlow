@@ -4,9 +4,10 @@ import {Boxes,Copy,Cpu,Download,ExternalLink,HardDrive,RefreshCw,ScanLine,Sparkl
 import {copy} from '../shared/browser'
 import {diagnostic,t} from '../i18n'
 import {validPath} from '../domain/workflowParams'
-import {inferenceDevice,mattingStatus,mattingProblem,models,runtime,system,configure,startOperation,settingsPage,viewedModel as id} from './runtimeSettings'
+import {inferenceDevice,mattingStatus,mattingProblem,models,runtime,system,configure,startOperation,settingsPage,viewedModel as id,changeSession} from './runtimeSettings'
 import RuntimeBrowse from './RuntimeBrowse.vue'
 import RuntimeDevice from './RuntimeDevice.vue'
+import {resident} from './mattingSession'
 import RuntimeLocation from './RuntimeLocation.vue'
 import {product} from './product'
 
@@ -60,6 +61,17 @@ async function savePath(path:string){
     <button class="quiet" @click="startOperation('check_env')"><RefreshCw/>{{ $t("刷新状态") }}</button>
    </div>
    <small>{{ $t("抠图模型和 ImageSR 共用推理设备设置。自动模式会分别选择各模型可用的设备。") }}</small>
+   <div class="row runtime-actions">
+    <label>{{ $t("自动释放抠图模型") }}
+     <select v-model="runtime.mattingIdle" :aria-label="$t('自动释放抠图模型')" @change="configure({mattingIdle:runtime.mattingIdle})">
+      <option value="10">{{ $t("空闲 10 分钟") }}</option>
+      <option value="30">{{ $t("空闲 30 分钟") }}</option>
+      <option value="hidden">{{ $t("隐藏窗口且任务结束后") }}</option>
+      <option value="off">{{ $t("不自动释放") }}</option>
+     </select>
+    </label>
+    <button v-if="resident" class="link" @click="changeSession(resident.model,'release')">{{ $t("释放 {0}",[models[resident.model].name]) }}</button>
+   </div>
    <div class="row runtime-actions">
     <b>{{model.name}}</b>
     <span :class="mattingStatus(id).startsWith('已就绪')?'ok':'warning'">{{mattingStatus(id,$t)}}</span>

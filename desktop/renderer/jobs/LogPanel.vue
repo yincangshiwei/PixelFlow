@@ -46,7 +46,7 @@ onUnmounted(()=>resize.disconnect())
    <button v-if="dockFilters.job||dockFilters.search||dockFilters.historyMode" class="link" @click="allLogs()">{{ $t("重置筛选") }}</button>
    <select :aria-label="$t('日志级别')" v-model="dockFilters.level"><option value="all">{{ $t("全部级别") }}</option><option v-for="(l,k) in levels" :key="k" :value="k">{{$t(l)}}</option></select>
    <button class="quiet icon" :aria-pressed="dockFilters.follow" :title="$t('跟随最新日志')" @click="dockFilters.follow=!dockFilters.follow"><ChevronsDown/></button>
-   <button class="quiet open-log" @click="openLogs"><Maximize2/>{{ $t("完整日志") }}</button>
+   <button class="quiet icon open-log" :aria-label="$t('完整日志')" :title="$t('完整日志')" @click="openLogs"><Maximize2/></button>
   </div>
  </header>
  <div ref="compact" class="log-scroll" @wheel="wheel($event,dockFilters)">

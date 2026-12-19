@@ -1,5 +1,5 @@
 import {app,BrowserWindow,dialog,ipcMain,protocol,screen,session,shell,clipboard,Menu,type IpcMainInvokeEvent} from 'electron'
-import {delimiter,join,resolve,isAbsolute} from 'node:path'
+import {delimiter,join,resolve,isAbsolute,parse} from 'node:path'
 import {existsSync,mkdirSync,openSync,closeSync,unlinkSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {describeError,safeText} from '../diagnostics.mts'
@@ -15,7 +15,12 @@ import {eventBatch} from './event-batch.mts'
 import {commands,type ImportResult} from '../host.mts'
 import {exportHistory} from './history.mts'
 import {registerResources} from './resources.mts'
+import {activeDialog,ask} from './confirm.mts'
+import {workspaceTray} from './tray.mts'
+import {shutdownReply,stopEngine} from './shutdown.mts'
+import {createViewers} from './viewer.mts'
 import {choose,paste,saveText} from './inputs.mts'
+import {manageFiles,createFolder} from './source-files.mts'
 import {Grants,externalFiles,pathKey,workflowPaths} from './permissions.mts'
 import type {Job,Responses,WorkflowJob,WorkflowPlan} from '../../contracts/responses.mts'
 import type {Requests} from '../../contracts/requests.mts'
@@ -79,7 +84,8 @@ try{
   dialog.showErrorBox(t('{0} 启动失败',[product.NAME]),t('无法准备工作区或临时目录。请将程序放在当前账号可读写的目录，检查磁盘空间后再启动。')+'\n'+describeError(error,profile))
   app.exit(1)
 }
-if(process.platform==='win32')app.setAppUserModelId('com.pixelflow.'+product.NAME+'.Desktop')
+// Windows 托盘通知可能直接显示应用标识，使用与托盘一致的产品名。
+if(process.platform==='win32')app.setAppUserModelId(product.NAME)
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(open).catch(error=>{
   dialog.showErrorBox(t('{0} 启动失败',[product.NAME]),describeError(error,localRoot||profile))
@@ -121,7 +127,6 @@ async function open(){
     Menu.setApplicationMenu(Menu.buildFromTemplate([{role:'appMenu'},{role:'editMenu'},{role:'windowMenu'}]))
   }else win.setMenu(null)
   if(!app.commandLine.hasSwitch('no-startup-window'))win.once('ready-to-show',()=>win.show())
-  app.on('second-instance',()=>{if(win.isMinimized())win.restore();win.focus()})
   const web=win.webContents
   // 高 DPI 的笔记本可用桌面可能小于工作台布局。按内容区域适配，预览 1:1
   // 仍通过渲染进程的 devicePixelRatio 对齐屏幕物理像素。
@@ -141,19 +146,34 @@ async function open(){
     if(allowedLinks.has(url))void shell.openExternal(url).catch(()=>dialog.showErrorBox(t('无法打开系统浏览器'),url))
     return {action:'deny'}
   })
-  let closing=false,closed=false
+  let confirmingExit=false,closing=false,closed=false
   let active:Job|undefined, pendingPlan:Responses['output.plan']|undefined
   let planEpoch=0
   function expirePlan(){pendingPlan=undefined;return ++planEpoch}
   let workflow:WorkflowJob|undefined,prepared:WorkflowPlan|undefined
   let maintenance:Responses['runtime.start']|undefined
-  let launching=false
+  let launching=false,importing=false
   const send=(name:string,event:unknown)=>{if(!web.isDestroyed())web.send(name,event)}
+  let dirty=0
+  let tray:ReturnType<typeof workspaceTray>
+  const viewers=createViewers(data,engine,grants,resources,event=>{
+    if(event.action==='edit')tray.restore()
+    send('event:viewer',event)
+  },()=>tray.refresh(),()=>tray.available())
+  const busy=()=>!!(launching||active||workflow||maintenance||importing)
+  tray=workspaceTray(win,product.NAME,{...viewers,exit:close,busy,settled:async()=>{
+    if(maintenance){
+      const record=await engine.request('runtime.get',{}).catch(()=>undefined)
+      if(record&&record.job?.status!=='running')maintenance=undefined
+    }
+    return !busy()
+  }})
   const jobs=eventBatch(events=>send('event:job',events))
   const flows=eventBatch(events=>send('event:workflow',events))
   engine.onJobEvent(event=>{
     if(event.type==='started')active={session_id:event.session_id,job_id:event.job_id}
     if(event.type==='finished'&&event.job_id===active?.job_id)active=undefined
+    if(event.type==='started'||event.type==='finished')tray.refresh()
     if(event.type==='succeeded'){
       for(const path of [event.payload.path,event.payload.matting_path])
         if(typeof path==='string')grants.revealable.add(pathKey(path))
@@ -163,55 +183,67 @@ async function open(){
   engine.onWorkflow(event=>{
     if(event.type==='started')workflow={run_id:event.run_id,attempt:event.attempt}
     if(event.type==='finished'&&workflow?.run_id===event.run_id&&workflow.attempt===event.attempt)workflow=undefined
+    if(event.type==='started'||event.type==='finished')tray.refresh()
     if(event.type==='committed'&&typeof event.payload.path==='string')grants.revealable.add(pathKey(event.payload.path))
     flows.push(event)
   })
   void engine.ended.then(()=>{
     jobs.flush();flows.flush()
     if(closing||closed)return
-    active=undefined;workflow=undefined
+    active=undefined;workflow=undefined;maintenance=undefined;tray.refresh()
     send('event:fault',t('本机引擎已退出。重新打开工作台后核对中断的任务和输出文件。')+'\n'+engine.problem)
   })
   async function confirm(message:string,detail:string,button:string){
     // 调用处翻译模板，避免把已插入的文件路径、来源或完整译文再次拿去查表。
-    const reply=await dialog.showMessageBox(win,{type:'warning',message,detail,buttons:[t('取消'),t(button)],defaultId:0,cancelId:0})
-    return reply.response===1
+    return ask(win,message,detail,t(button))
+  }
+  async function checkMaintenance(timeout:number){
+    if(!maintenance)return
+    const job=maintenance
+    const state=await shutdownReply(engine.request('runtime.get',{}),timeout)
+    if(state&&maintenance===job)maintenance=state.job?.status==='running'?state.job:undefined
   }
   async function close(){
-    if(closing||closed)return
-    closing=true
+    if(closed||win.isDestroyed())return
+    if(confirmingExit||closing||activeDialog(win)){tray.restore();return}
+    // 模态确认期间继续接收任务、预览与状态查询，拒绝退出时不会误报窗口已关闭。
+    confirmingExit=true
     try{
-      if(maintenance){
-        const state=await engine.request('runtime.get',{}).catch(()=>undefined)
-        maintenance=state?.job?.status==='running'?state.job:undefined
-      }
+      if(dirty&&!await confirm(t('还有 {0} 张图片未保存',[dirty]),t('尚未保存的编辑不会写入原文件。建议先返回工作台保存或另存。'),'仍然退出'))return
+      if(maintenance)await checkMaintenance(1500)
       const writing=maintenance&&!['detect','check_env','diagnose','verify','verify_imagesr'].includes(maintenance.action)
-      if(launching||active||workflow||writing){
+      if(launching||active||workflow||writing||importing){
         const detail=writing?'将停止环境维护，等待安装进程退出并还原备份。':'将停止继续处理，已经写出的文件会保留。'
         if(!await confirm(t('任务尚未结束'),t(detail),'取消任务并退出'))return
       }
-      // 主动取消后保留管道，超时可以选择留在工作台。
-      if(workflow)await engine.request('workflow.cancel',workflow).catch(()=>{})
-      if(active)await engine.request('batch.cancel',active).catch(()=>{})
-      if(maintenance)await engine.request('runtime.cancel',{id:maintenance.id}).catch(()=>{})
+      closing=true
+      // 取消请求和收尾共用五秒。没有收到确认时保留任务状态，允许用户返回工作台。
       const deadline=Date.now()+5000
-      while((active||workflow||launching||maintenance)&&Date.now()<deadline){
+      const requests=[]
+      if(workflow)requests.push(engine.request('workflow.cancel',workflow))
+      if(active)requests.push(engine.request('batch.cancel',active))
+      if(maintenance)requests.push(engine.request('runtime.cancel',{id:maintenance.id}))
+      if(requests.length)await shutdownReply(Promise.allSettled(requests),deadline-Date.now())
+      while(busy()&&Date.now()<deadline){
         await new Promise(done=>setTimeout(done,100))
-        if(maintenance){
-          const state=await engine.request('runtime.get',{}).catch(()=>undefined)
-          if(state?.job?.status!=='running')maintenance=undefined
-        }
+        if(maintenance)await checkMaintenance(deadline-Date.now())
       }
-      if((active||workflow||launching||maintenance)&&!await confirm(t('任务还在收尾'),t('留在窗口可等待安全退出。强制退出后需核对中断记录。'),'强制退出'))return
-      const timer=setTimeout(()=>engine.terminate(),5000)
-      await engine.close()
-      clearTimeout(timer)
+      if(busy()&&!await confirm(t('任务还在收尾'),t('留在窗口可等待安全退出。强制退出后需核对中断记录。'),'强制退出'))return
+      await stopEngine(engine)
       closed=true
-      win.destroy()
+      tray.destroy()
+      viewers.close()
+      // 正常卸载让单图工作台同步写回最后一笔草稿。直接销毁会跳过 beforeunload。
       app.quit()
-    }finally{closing=false}
+    }finally{confirmingExit=false;closing=false}
   }
-  win.on('close',event=>{if(!closed){event.preventDefault();void close()}})
+  app.on('before-quit',event=>{if(!closed){event.preventDefault();void close()}})
+  win.on('close',event=>{
+    if(closed)return
+    event.preventDefault()
+    if(confirmingExit||closing||activeDialog(win)){tray.restore();return}
+    if(!tray.hide())void close()
+  })
   function bind<T extends unknown[]>(key:string,handler:(...args:T)=>unknown){
     ipcMain.handle(key,async(event:IpcMainInvokeEvent,...args:unknown[])=>{
       if(closing||event.sender!==web||event.senderFrame!==web.mainFrame
@@ -219,11 +251,41 @@ async function open(){
       try{return await handler(...args as T)}
       catch(error){
         if(error instanceof HostIssueError&&key.startsWith('engine:'))return error.issue
+        // 切换模型或设置时丢弃旧预览是正常操作，保留取消类型，避免 Electron 记录为处理器异常。
+        if(key==='engine:preview.request'&&error instanceof Error&&'code' in error&&error.code==='cancelled')
+          return {pfIssue:'cancelled',action:'preview'}
         throw Error(describeError(error))
       }
     })
   }
-  let importing=false
+  let draftIds=new Set<string>(),draftPaths=new Set<string>()
+  function protectDrafts(paths:string[]){
+    if(!draftPaths.size)return
+    const conflict=paths.find(path=>draftPaths.has(pathKey(path)))
+    if(conflict)throw Error(t('此原图有未保存的单图编辑，请先保存或选择其他输出位置')+' · '+conflict)
+  }
+  bind('workspace:dirty',(count:number,ids?:string[],paths?:string[])=>{
+    if(!Number.isSafeInteger(count)||count<0)return
+    dirty=count
+    draftIds=new Set(Array.isArray(ids)&&ids.length===count?ids:[])
+    draftPaths=new Set(Array.isArray(paths)?paths.map(pathKey):[])
+  })
+  bind('workspace:tray',tray.preference)
+  bind('viewer:open',viewers.open)
+  bind('files:mkdir',(parent:string,name:string)=>createFolder(win,engine,grants,parent,name))
+  bind('files:manage',async(rows:import('../host.mts').FileRequest[])=>{
+    if(launching||active||workflow||importing)throw Error(t('请等待当前任务完成'))
+    launching=importing=true
+    try{
+      if(['rename','move','trash'].includes(rows?.[0]?.action)){
+        if(rows.some(row=>draftIds.has(row.entry_id)))
+          throw Error(t('请先保存或放弃未保存的单图编辑，再修改原文件。'))
+        expirePlan()
+        prepared=undefined
+      }
+      return await manageFiles(win,engine,grants,rows,()=>closing||closed,id=>draftIds.has(id))
+    }finally{launching=importing=false}
+  })
   bind('languages:read',async()=>{
     languageCatalog=await readLanguages(languageDirectory,systemLanguage())
     nativeLocale=chooseLocale(languageCatalog.packs.map(pack=>pack.locale),nativeLocale,languageCatalog.systemLocale)
@@ -235,6 +297,8 @@ async function open(){
     if(!pack)throw Error(t('不支持的界面语言'))
     nativeLocale=pack.locale
     setNativeLanguage(pack)
+    tray.refresh()
+    viewers.refresh()
   })
   bind('languages:open',async()=>{
     mkdirSync(languageDirectory,{recursive:true})
@@ -272,6 +336,7 @@ async function open(){
     for(const entry of result.entries){
       grants.grant(entry.path,'assets')
       grants.revealable.add(pathKey(entry.path))
+      if(!entry.origin)grants.registerSource(entry.path,entry.relative_path)
     }
     return result
   }
@@ -314,6 +379,7 @@ async function open(){
   }
   bind('workflow:allow',(flow:Record<string,unknown>)=>checkWorkflow(flow,true))
   bind('path:authorize',(paths:string[],purpose:import('./permissions.mts').Purpose)=>grants.authorize(win,paths,purpose))
+  bind('path:revealFolder',async(path:string)=>shell.showItemInFolder(await grants.requireFolder(path)))
   bind('path:reveal',(path:string)=>{
     if(!grants.revealable.has(pathKey(path)))throw Error(t('未登记的文件'))
     shell.showItemInFolder(path)
@@ -335,11 +401,49 @@ async function open(){
   })
   bind('history:export',(query:Requests['history.query'])=>exportHistory(win,engine,query))
   bind('text:save',(name:string,text:string)=>saveText(win,name,text))
+  bind('single:canReplace',async(item:import('../host.mts').PickSingle)=>{
+    const {entry_id,source_version,edit_id}=item
+    const info=await engine.request('single.info',{entry_id,source_version,...(edit_id?{edit_id}:{})})
+    return info.allow_overwrite
+  })
+  bind('single:save',async(item:import('../host.mts').PickSingle,asCopy:boolean,name:string)=>{
+    if(launching||active||workflow||importing)throw Error(t('请等待当前任务完成'))
+    launching=true
+    try{
+      const request={entry_id:item.entry_id,source_version:item.source_version,...(item.edit_id?{edit_id:item.edit_id}:{})}
+      const info=await engine.request('single.info',request)
+      grants.require(info.source,'assets')
+      let target=info.source
+      if(asCopy||!info.allow_overwrite||!item.edit_id){
+        const {dir,name:stem,ext}=parse(info.source)
+        const base=name&&!/[\\/:*?"<>|]/.test(name)?name:stem
+        // 引擎会将 JPEG、TIF 规范化。格式没有改变时保留原扩展名的写法。
+        const formats=info.format==='jpg'?['jpg','jpeg']:info.format==='tiff'?['tiff','tif']:[info.format]
+        const original=ext.slice(1).toLowerCase()
+        const suffix=formats.includes(original)?ext.slice(1):info.format
+        const extensions=[suffix,...formats.filter(f=>f!==suffix.toLowerCase())]
+        const pick=await dialog.showSaveDialog(win,{title:t('另存为'),
+          defaultPath:join(dir,base+'.'+suffix),
+          filters:[{name:info.format.toUpperCase(),extensions}]})
+        if(!pick.filePath||pick.canceled)return null
+        target=pick.filePath
+        if(pathKey(target)===pathKey(info.source))throw Error(t('请选择其他文件夹或修改文件名，保留原图'))
+      }
+      const {target_version}=await engine.request('single.info',{...request,target})
+      if(target_version&&!await confirm(t('确认覆盖现有文件？'),target+'\n'+t('替换后无法通过编辑历史恢复原文件。'),'确认覆盖'))return null
+      if(closing||closed)throw Error(t('工作台正在退出'))
+      const result=await engine.request('single.save',{...request,target,...(target_version?{target_version}:{})})
+      grants.revealable.add(pathKey(result.path))
+      expirePlan()
+      return result
+    }finally{launching=false}
+  })
   bind('text:copy',(text:string)=>{if(typeof text==='string')return clipboard.writeText(text)})
   async function begin(params:Requests['batch.start']){
     const plan=pendingPlan
     if(!plan||plan.plan_id!==params.plan_id)throw Error(t('清单已过期，请重新核对'))
     const paths=plan.targets.flatMap(t=>t.extra?[t.path,t.extra]:[t.path])
+    protectDrafts(paths)
     if(plan.confirm_required&&!await confirm(t('已启用覆盖，确认写入 {0} 个目标？',[paths.length]),
       t('已存在的同名文件会被替换，操作无法撤销。')+'\n'+paths.slice(0,8).join('\n')+(paths.length>8?'\n…':''),'确认覆盖'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
     if(closing||pendingPlan!==plan)throw Error(t('计划已变更'))
@@ -347,6 +451,13 @@ async function open(){
     return engine.request('batch.start',{...params,confirm_overwrite:plan.confirm_required})
   }
   for(const method of commands)bind('engine:'+method,async(params:Requests[typeof method])=>{
+    if(method==='single.apply'){
+      if(launching||active||workflow||importing)throw Error(t('请等待当前任务完成'))
+      const edit=params as Requests['single.apply']
+      for(const path of externalFiles(edit.options))grants.require(path,'assets')
+      launching=true
+      try{return await engine.request('single.apply',edit)}finally{launching=false}
+    }
     if(method==='session.snapshot')return readSnapshot(engine,params as Job)
     // 分页期间不能让另一项集合变更使未读游标失效。
     if(importing&&method.startsWith('import.'))throw Error(t('请等待当前素材导入完成'))
@@ -369,6 +480,7 @@ async function open(){
           plan=snapshot.plan
         }else if(!plan||plan.plan_id!==(params as Requests['workflow.start']).plan_id)throw Error(t('工作流清单已过期'))
         const paths=plan.overwrites
+        protectDrafts(paths)
         if(paths.length&&!await confirm(t('工作流将覆盖 {0} 个目标，确认继续？',[paths.length]),
              t('请核对原图、上游文件与重名目标，已替换的文件无法撤销。')+'\n'+paths.slice(0,10).join('\n')+(paths.length>10?'\n…':''),'确认覆盖'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
         if(closing||method==='workflow.start'&&plan!==prepared)throw Error(t('工作流清单已变更'))
@@ -386,7 +498,10 @@ async function open(){
         if(method==='batch.start')return await begin(params as Requests['batch.start'])
         const p=params as Requests['batch.resume']
         // 覆盖标志绑定整个批次，恢复执行时只需读取首项及其批次元数据。
-        const snapshot=await engine.request('session.snapshot',{session_id:p.session_id,job_id:p.job_id,limit:1})
+        const snapshot=draftPaths.size?await readSnapshot(engine,p):
+          await engine.request('session.snapshot',{session_id:p.session_id,job_id:p.job_id,limit:1})
+        if(draftPaths.size)protectDrafts(snapshot.targets.filter(row=>snapshot.states[row.entry_id]!=='success')
+          .flatMap(row=>row.extra?[row.path,row.extra]:[row.path]))
         if(snapshot.confirm_required&&!await confirm(t('继续执行覆盖任务？'),t('仅处理本轮待执行的条目，沿用原输出清单。'),'确认继续'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
         return await engine.request('batch.resume',p)
       }finally{launching=false}
@@ -435,10 +550,18 @@ async function open(){
           source=device+'\n'+source+t('ImageSR 安装包优先从魔搭下载。')
         }
         else if(model!=='rmbg2')source+=t('模型代码使用 {0}。',[github])
-        if(!await confirm(descriptions[action]||t('环境维护'),target+'\n'+note+source+'\n'+t('请确认下载来源、许可与目标位置。'),'继续'))throw new HostIssueError({pfIssue:'cancelled',action:'maintenance'})
+        const buttons:Record<string,string>={
+          install_imagesr:state.imagesr.exists?t('修复环境'):t('创建环境'),download_imagesr:t('下载模型'),
+          install_uv:t('安装或修复 uv'),repair:env.exists?t('修复环境'):t('创建环境'),rebuild:t('备份并重建'),
+          download:t('下载权重'),install_dlss:t('下载并安装'),
+        }
+        if(!await ask(win,descriptions[action]||t('环境维护'),t('目标目录 · {0}',[target])+'\n'+note+source+'\n'+
+          t('请确认下载来源、许可与目标位置。'),buttons[action]||t('继续')))throw new HostIssueError({pfIssue:'cancelled',action:'maintenance'})
       }
       if(closing||closed)throw Error(t('工作台正在退出'))
-      return maintenance=await engine.request('runtime.start',{action,model})
+      maintenance=await engine.request('runtime.start',{action,model})
+      tray.refresh()
+      return maintenance
     }
     if(method==='asset.info')grants.require((params as Requests['asset.info']).path,'assets')
     if(method==='preview.request'||method==='output.plan'){
@@ -453,7 +576,10 @@ async function open(){
       }
     }
     const result=await engine.request(method,params as Requests[typeof method])
-    if(method==='runtime.get'&&(result as Responses['runtime.get']).job?.status!=='running')maintenance=undefined
+    if(method==='runtime.get'&&maintenance&&(result as Responses['runtime.get']).job?.status!=='running'){
+      maintenance=undefined
+      tray.refresh()
+    }
     if(method==='migration.latest'){
       const report=(result as Responses['migration.latest']).report
       if(report)grants.revealable.add(pathKey(report.backup))

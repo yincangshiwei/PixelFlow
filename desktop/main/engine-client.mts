@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { maxBytes, protocolVersion, type Requests } from '../../contracts/requests.mts'
 import type { JobEvent, Responses, WorkflowEvent } from '../../contracts/responses.mts'
 import {describeError,safeText} from '../diagnostics.mts'
+import {waitForPreviews} from '../preview-wait.mts'
 
 type Pending = { resolve(value: unknown): void, reject(error: Error): void }
 type Listener = (event: JobEvent) => void
@@ -14,6 +15,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 export class EngineClient {
   private readonly child: ChildProcessWithoutNullStreams
   private readonly pending = new Map<string, Pending>()
+  private readonly previews = new Set<Promise<unknown>>()
   private readonly listeners = new Set<Listener>()
   private readonly workflowListeners = new Set<(event: WorkflowEvent) => void>()
   private readonly exited: Promise<void>
@@ -79,16 +81,27 @@ export class EngineClient {
   async request<K extends keyof Requests>(
     method: K, params: Requests[K], requestId: string = randomUUID(),
   ): Promise<Responses[K]> {
+    // 独立看图窗口也会读预览，渲染器无法观测这些请求。等同一引擎的旧预览退出后，
+    // 在本轮事件循环内写入配置命令。引擎按输入顺序执行，该命令之后的预览使用新配置。
+    if (this.previews.size && (method === 'runtime.start' || method === 'runtime.update')) {
+      const keys = method === 'runtime.update' ? Object.keys((params as Requests['runtime.update']).patch || {}) : []
+      if (!keys.length || keys.some(key => key !== 'batchAcceleration' && key !== 'mattingIdle')) {
+        await waitForPreviews(this.previews)
+      }
+    }
     if (this.stopped) throw Error('引擎已关闭')
     if (!requestId.trim() || requestId.length > 128 || /\p{C}/u.test(requestId))
       throw Error('请求编号无效')
     if (this.pending.has(requestId)) throw Error('该请求仍在处理')
     const line = JSON.stringify({protocol_version: protocolVersion, request_id: requestId, method, params})
     if (Buffer.byteLength(line) > maxBytes) throw Error('请求过长，请分批处理')
-    return new Promise((resolve, reject) => {
+    const result = new Promise<Responses[K]>((resolve, reject) => {
       this.pending.set(requestId, {resolve: data => resolve(data as Responses[K]), reject})
       this.child.stdin.write(line + '\n')
     })
+    if (!['preview.request','result.open','workflow.open','runtime.matting'].includes(method)) return result
+    this.previews.add(result)
+    try { return await result } finally { this.previews.delete(result) }
   }
 
   onJobEvent(listener: Listener) {

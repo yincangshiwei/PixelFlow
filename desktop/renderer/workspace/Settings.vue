@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import {computed,watch} from 'vue'
+import {computed,watch,ref} from 'vue'
 import {PanelsTopLeft,Terminal,ScanLine,Maximize2,RotateCcw} from '@lucide/vue'
 import Modal from '../shared/Modal.vue'
-import {notice,popup,copy} from '../shared/browser'
+import {notice,popup,copy,load,persist,inform,message} from '../shared/browser'
 import {openMaintenanceLogs} from '../jobs/logs'
 import {running} from '../jobs/run'
 import {imageSrPending} from '../preview/request'
+import {previewPending} from '../preview/pending'
+import {mattingBusy,mattingPhase} from './mattingSession'
+import {singleMode,singleBusy} from './mode'
 import {workflowRunning} from '../workflow/session'
 import {dark,drafts} from './editor'
 import {setMattingModel} from '../domain/matting'
@@ -13,21 +16,30 @@ import Migration from './Migration.vue'
 import RuntimeDevelopment from './RuntimeDevelopment.vue'
 import RuntimeMatting from './RuntimeMatting.vue'
 import RuntimeUpscale from './RuntimeUpscale.vue'
-import {cancelOperation,system,operation,runtime,settingsPage,viewedModel,operationError,taskTitle,startOperation} from './runtimeSettings'
+import {cancelOperation,system,operation,runtime,settingsPage,viewedModel,operationError,taskTitle,startOperation,useMattingSession} from './runtimeSettings'
 import './runtimeSettings.css'
 import {diagnostic,language,languages,languageProblem,selectLanguage,reloadLanguages,openLanguages} from '../i18n'
 
 const emit=defineEmits<{reset:[]}>()
+const closeToTray=ref(load<boolean>('closeToTray',true)!==false)
+async function setTray(enabled:boolean){
+ try{
+  closeToTray.value=await window.pixelHost.closeToTray(enabled)
+  if(enabled!==load('closeToTray',true))persist('closeToTray',enabled)
+ }catch(error){inform(message(error))}
+}
+void setTray(closeToTray.value)
 const sections={
  workspace:{name:'工作区',icon:PanelsTopLeft},
  dev:{name:'开发环境',icon:Terminal},
  matting:{name:'抠图模型配置',icon:ScanLine},
  upscale:{name:'高清放大引擎',icon:Maximize2}
 }
-const processing=computed(()=>running.value||workflowRunning.value)
-watch(()=>runtime.model,id=>setMattingModel(drafts.transparent_image,id))
-watch([settingsPage,popup,imageSrPending],([tab,dialog,pending])=>{
- if(dialog==='settings'&&tab!=='workspace'&&!pending&&!system.value?.report.uv&&!operation.value)
+const processing=computed(()=>running.value||workflowRunning.value||singleBusy.value)
+useMattingSession(processing)
+watch(()=>runtime.model,id=>{if(!singleMode.value)setMattingModel(drafts.transparent_image,id)})
+watch([settingsPage,popup,previewPending,mattingPhase],([tab,dialog,pending])=>{
+ if(dialog==='settings'&&tab!=='workspace'&&!pending&&!mattingBusy.value&&!processing.value&&!system.value?.report.uv&&!operation.value)
    void startOperation('detect')
 })
 watch(popup,()=>{
@@ -61,6 +73,8 @@ watch(settingsPage,()=>{if(popup.value==='settings')notice.value=''})
    <section>
     <h2>{{ $t("外观与布局") }}</h2>
     <label class="row spread">{{ $t("深色外观") }}<input type="checkbox" role="switch" v-model="dark"></label>
+    <label class="row spread">{{ $t("关闭窗口时隐藏到系统托盘") }}<input type="checkbox" role="switch" :checked="closeToTray" @change="setTray(($event.target as HTMLInputElement).checked)"></label>
+    <p>{{ $t("从托盘恢复窗口或退出。托盘不可用时将最小化。") }}</p>
     <p>{{ $t("拖动预览区右侧或下方的分隔线调整大小，双击可单独还原。") }}</p>
     <button type="button" @click="emit('reset');popup=''"><RotateCcw/>{{ $t("还原面板尺寸") }}</button>
    </section>
@@ -79,8 +93,10 @@ watch(settingsPage,()=>{if(popup.value==='settings')notice.value=''})
    </div>
    <small v-if="processing" class="warning">{{ $t("任务运行中，结束后可以修改配置。") }}</small>
    <small v-else-if="imageSrPending" class="warning">{{ $t("正在取消 ImageSR 预览，结束后可以修改配置。") }}</small>
+   <small v-else-if="previewPending" class="warning">{{ $t("正在结束预览，完成后可以修改配置。") }}</small>
+   <small v-else-if="mattingPhase" class="warning">{{ $t("模型准备中，完成后可以修改配置。") }}</small>
    <div :key="settingsPage" class="runtime-panel">
-    <fieldset :disabled="processing||!!operation||imageSrPending">
+    <fieldset :disabled="processing||!!operation||previewPending||mattingBusy">
      <RuntimeDevelopment v-if="settingsPage==='dev'"/>
      <RuntimeMatting v-else-if="settingsPage==='matting'"/>
      <RuntimeUpscale v-else/>

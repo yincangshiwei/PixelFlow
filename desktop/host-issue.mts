@@ -3,6 +3,7 @@ export const permissionTitles={
   output:'写入输出目录',assets:'读取外部素材',workflow:'访问流程的输入和输出',runtime:'使用本地运行环境',
 }
 const cancellations={
+  preview:'已取消预览',
   overwrite:'已取消覆盖',settings:'已取消设置',path:'已取消更换路径',maintenance:'操作已取消',workflow:'未授权工作流路径',
 }
 export type HostIssue=

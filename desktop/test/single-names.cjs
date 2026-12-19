@@ -1,0 +1,66 @@
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const path=require('node:path')
+const {suite}=require('./support.cjs')
+const {home,py,window:launch,done}=suite('single-names')
+const input=path.join(home,'原图'),output=path.join(home,'成片')
+for(const dir of [input,output])fs.mkdirSync(dir)
+const name='样张.v2.JPEG',source=path.join(input,name),copy=path.join(output,name)
+py("import sys;from PIL import Image;Image.new('RGB',(64,40),'orange').save(sys.argv[1],dpi=(72,72))",source)
+const original=fs.readFileSync(source)
+
+async function exercise({app,p,q,wait,dialogs,click}){
+ let count=0
+ async function save(target,suggested){
+  await dialogs(target)
+  await click('另存为')
+  await wait(()=>document.querySelector('.single-actions fieldset:not(:disabled)'))
+  const paths=await app.evaluate(()=>global.testSaveDialogs.map(d=>d.defaultPath))
+  assert.equal(paths.length,++count)
+  assert.equal(paths.at(-1),path.join(input,suggested))
+  assert.deepEqual(fs.readFileSync(source),original)
+  assert.deepEqual(fs.readdirSync(input),[name])
+ }
+ await dialogs([source])
+ await click('添加文件')
+ await click('单图模式')
+ const tile=q('.file-row .tile')
+ await tile.dblclick()
+ await q('[data-shortcut=dpi] input[type=checkbox]').check()
+ if(process.env.PF_TRAY_DESKTOP){
+  await app.evaluate(()=>{global.inspectSave=true})
+  await click('另存为')
+  const suggested=require('node:child_process').execFileSync(process.env.PF_PYTHON,[
+   '-B','-X','utf8',path.resolve('../tools/acceptance/windows_input.py'),'--choose'
+  ],{encoding:'utf8',input:JSON.stringify({inspectSave:true,root:home,path:source}),windowsHide:true}).trim()
+  await wait(()=>document.querySelector('.single-actions fieldset:not(:disabled)'))
+  // Windows 可按本机偏好隐藏已知扩展名。
+  assert.ok([path.parse(name).name,name].includes(suggested),suggested)
+  assert.equal(await app.evaluate(()=>global.testSaveDialogs.at(-1).defaultPath),source)
+  assert.deepEqual(fs.readFileSync(source),original)
+  console.log('✓ 原生另存对话框默认文件名',suggested,'取消后原件不变')
+  count++
+ }else await save(null,name)
+ assert.deepEqual(fs.readdirSync(output),[])
+ assert.match(await q('.single-actions .summary').innerText(),/未保存/)
+ await save(source,name)
+ assert.match(await q('.single-actions .summary').innerText(),/请选择其他文件夹或修改文件名，保留原图/)
+ await save(copy,name)
+ assert.deepEqual(fs.readdirSync(output),[name])
+ py("import sys;from PIL import Image;im=Image.open(sys.argv[1]);assert im.format=='JPEG' and round(im.info['dpi'][0])==300",copy)
+ console.log('✓ 取消另存保留修改，同路径保护原图，异目录沿用多点文件名和 .JPEG 并回读 DPI')
+
+ await click('返回预览')
+ await tile.click({button:'right'})
+ await p.getByRole('menuitem',{name:'指定输出文件名',exact:true}).click()
+ await q('.file-form input[type=text]').fill('成片.03')
+ await click('应用')
+ await tile.dblclick()
+ await save(null,'成片.03.JPEG')
+ await q('[data-shortcut=format] input[type=checkbox]').check()
+ const png=path.join(output,'成片.03.png')
+ await save(png,path.basename(png))
+ py("import sys;from PIL import Image;im=Image.open(sys.argv[1]);assert im.format=='PNG' and im.size==(64,40)",png)
+ console.log('✓ 手动指定的名称优先，转格式只替换扩展名，另存 PNG 原图不变')
+}
+launch(exercise).then(done).catch(error=>{console.error(error);process.exitCode=1})

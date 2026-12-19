@@ -1,7 +1,7 @@
 """管理素材去重、相对路径和显示顺序，按处理范围生成快照。"""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -146,6 +146,18 @@ class ImportCollection:
             if entry is not None:
                 added.append(entry)
         return added
+
+    def relocate(self, entry_id: str, path: str, relative: str | None) -> ImportEntry:
+        """磁盘变更成功后更新索引，保留顺序、任务状态和条目标识。"""
+        state = self._by_id[entry_id]
+        if self._path_to_id.get(path, entry_id) != entry_id:
+            raise ValueError("目标已在素材列表中")
+        old = state.entry
+        state.entry = replace(old, path=path, relative_path=relative)
+        state.display_name = relative or compute_display_name(path, None)
+        del self._path_to_id[old.path]
+        self._path_to_id[path] = entry_id
+        return state.entry
 
     # ─── 删除 ───
     def remove_paths(self, paths: Iterable[str]) -> list[str]:

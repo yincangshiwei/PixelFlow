@@ -122,10 +122,10 @@ Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上�
 
 ## 版本更新配置
 
-1. 修改 [config.py](config.py) 中的 `APP_VERSION`，例如 `2.0.0-rc.2`。界面、工作流引擎与发行包共用该版本号。
-2. 在仓库根目录执行 `npm.cmd --prefix desktop version 2.0.0-rc.2 --no-git-tag-version`，把示例版本换成第 1 步的版本。核对 [package.json](desktop/package.json) 和 [package-lock.json](desktop/package-lock.json) 的项目版本。
-3. 在 [resources/CHANGELOG.md](resources/CHANGELOG.md) 的文档标题下新增日期和版本条目。沿用二级标题写日期、三级标题写版本的结构。重新构建后，在 **关于 → 版本信息** 和 **版本日志** 核对版本、署名及更新内容。
-4. [构建配置](desktop/vite.config.mjs)会检查版本一致性。完成[回归测试](contracts/README.md#复测)与[安装包验收](tools/release/README.md#验收)后再分发。
+1. 应用版本号只需修改 [config.py](config.py) 的 `APP_VERSION`，例如 `APP_VERSION = "2.0.0-rc.2"`。界面、工作流引擎与发行包共用该版本号。
+2. 在 [resources/CHANGELOG.md](resources/CHANGELOG.md) 手动填写更新内容。沿用二级标题写日期、三级标题写版本的结构。
+3. 正常[打包](#打包与分发)即可。仅构建桌面端时运行 `npm.cmd --prefix desktop run build`。两种方式都会自动同步 [package.json](desktop/package.json) 和 [package-lock.json](desktop/package-lock.json) 的项目版本，无需运行 `npm version`。提交版本变更时一并提交同步后的两个文件。
+4. 构建后在 **关于 → 版本信息** 和 **版本日志** 核对版本、署名及更新内容。完成[回归测试](contracts/README.md#复测)与[安装包验收](tools/release/README.md#验收)后再分发。
 
 ## 许可证
 

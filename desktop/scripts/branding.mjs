@@ -26,7 +26,10 @@ export function readProduct(root, edition='standard', override){
     if(!found)throw Error('缺少应用信息 APP_'+key)
     return found[1]
   }
-  const VERSION=read('VERSION')
+  // 配置只允许一个版本常量，避免读到表达式的前半段或被后续赋值覆盖。
+  const versions=config.match(/^APP_VERSION[ \t]*=.*$/gm)??[]
+  const VERSION=versions[0]?.match(/^APP_VERSION[ \t]*=[ \t]*(['"])([^'"]+)\1[ \t]*(?:#.*)?$/)?.[2]
+  if(versions.length!==1||!VERSION)throw Error('请在 config.py 中用一行字符串设置唯一的 APP_VERSION')
   if(edition==='standard')return {
     NAME:read('NAME'),TITLE:read('TITLE'),COPYRIGHT:read('COPYRIGHT'),
     COPYRIGHT_URL:read('COPYRIGHT_URL'),VERSION,

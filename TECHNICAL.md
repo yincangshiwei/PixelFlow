@@ -147,6 +147,6 @@ flowchart TD
 - 对照[功能索引](docs/README.md#按任务查找)核对操作与成片。旧预设由用户主动导入，先备份并保留原件。[迁移测试](tests/test_engine_migration.py)覆盖重名、校验失败、中断和撤销。用[六项功能样本](tests/fixtures/qt_1_1_7_features.json)和[透明图样本](tests/fixtures/qt_1_1_7_transparent.json)核对[参数与布局](tests/test_engine_preset_compat.py)及[成片回读](tests/test_engine_service.py)，区分编码差异与实际像素变化。
 - [构建检查](desktop/scripts/identity.mjs)核对标准版产品信息、图标和许可。经审核的许可或标准品牌变动需要同步更新这里的基准，许可按 LF 行尾计算 SHA-256。需要轮换公钥时先保存旧公钥与可信校验工具，供旧发行包核验。
 - Windows 作者签名构建由[发行脚本](tools/release/origin.py)对程序文件和最终安装包分别签名。[主进程](desktop/main/release.mts)在连接引擎前按内置公钥与发行编号验证程序。独立取证请使用可信仓库中的[离线核验工具](tools/release/verify_release.py)，详见[发行核验](tools/release/README.md#离线核验)。
-- [桌面构建](tools/release/build_desktop.py)调用 [Vite 配置](desktop/vite.config.mjs)读取公开产品信息，冻结本机引擎。Windows [安装器与启动器](tools/release/WindowsHost.cs)按文件清单校验，通过 `active.txt` 记录版本。用户工作区独立于程序目录。
+- [桌面构建](tools/release/build_desktop.py)调用 [Vite 配置](desktop/vite.config.mjs)读取公开产品信息，冻结本机引擎。Vite 构建时按 `config.py` 的 `APP_VERSION` [同步 npm 项目版本](desktop/scripts/sync-version.mjs)，只更新清单、锁文件顶层和锁文件根包的版本。打包器在构建后重新读取两份文件，核对 `dist/product.json`，使用同一版本生成目录和归档。Windows [安装器与启动器](tools/release/WindowsHost.cs)按文件清单校验，通过 `active.txt` 记录版本。用户工作区独立于程序目录。
 
 [版本更新配置](README.md#版本更新配置) · [测试命令](contracts/README.md#复测) · [发行包验收](tools/release/README.md#验收) · [验收范围与限制](tools/release/README.md#验收范围与限制)

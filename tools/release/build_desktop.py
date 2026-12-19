@@ -363,18 +363,23 @@ def build(args):
     if args.author_sign and system != "win":
         raise ValueError("作者发行签名目前支持 Windows x64")
     author = AuthorRelease(args.edition, args.recipient) if args.author_sign else None
-    pkg = json_read(DESKTOP/"package.json")
-    ensure_electron(pkg["devDependencies"]["electron"])
+    ensure_electron(json_read(DESKTOP/"package.json")["devDependencies"]["electron"])
     launch("node","contracts/generate.mjs","--check")
     launch("npm.cmd" if os.name=="nt" else "npm","run","build",cwd=DESKTOP,PF_EDITION=args.edition,
            PF_RELEASE_ID=author.release_id if author else "")
+    # 桌面构建会按 APP_VERSION 同步 npm 清单。归档名称和应用内元数据都使用同步后的版本。
+    pkg = json_read(DESKTOP/"package.json")
+    lock = json_read(DESKTOP/"package-lock.json")
     product = json_read(DESKTOP/"dist/product.json")
     name = product["NAME"]
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,38}",name):
         raise ValueError("请核对应用文件名")
-    if product["VERSION"]!=pkg["version"] or not re.fullmatch(r"\d+\.\d+\.\d+(-[a-z0-9.]+)?",pkg["version"]):
+    version = pkg.get("version")
+    if (not isinstance(version,str) or not re.fullmatch(r"\d+\.\d+\.\d+(-[a-z0-9.]+)?",version)
+            or product.get("VERSION")!=version or lock.get("version")!=version
+            or lock.get("packages",{}).get("",{}).get("version")!=version):
         raise ValueError("桌面版版本不匹配")
-    tag = f'{name}-{pkg["version"]}-{system}-{arch}'+("-"+args.tag if args.tag!="release" else "")
+    tag = f'{name}-{version}-{system}-{arch}'+("-"+args.tag if args.tag!="release" else "")
     work = ROOT/"build"
     work.mkdir(exist_ok=True)
     temp = Path(tempfile.mkdtemp(prefix="native-",dir=work))

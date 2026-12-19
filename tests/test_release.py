@@ -61,6 +61,54 @@ class DesktopBuildTests(TestCase):
         with self.assertRaisesRegex(ValueError, "Electron"):
             build_desktop.ensure_electron(self.version)
 
+    def simulate_build(self, *, package=APP_VERSION, product=APP_VERSION, lock=APP_VERSION, root=APP_VERSION):
+        self.install_package()
+        self.install_runtime()
+        # 用空的 Linux 运行文件和模拟归档，保留真实的构建顺序、暂存和发布。
+        (self.dist / "electron").touch()
+        (self.desktop / "dist").mkdir(exist_ok=True)
+        manifest = self.desktop / "package.json"
+        pkg = {"version": "0.0.0", "devDependencies": {"electron": self.version}}
+        manifest.write_text(json.dumps(pkg))
+
+        def npm(*command, **_kwargs):
+            if command[1:] == ("run", "build"):
+                manifest.write_text(json.dumps({**pkg, "version": package}))
+                (self.desktop / "dist/product.json").write_text(json.dumps({"NAME": "PixelFlow", "VERSION": product}))
+                (self.desktop / "package-lock.json").write_text(json.dumps({
+                    "version": lock, "packages": {"": {"version": root}},
+                }))
+
+        def archive(_app, out, _temp, tag, _product):
+            (out / (tag + ".tar.gz")).touch()
+
+        self.launch.side_effect = npm
+        args = SimpleNamespace(edition="standard", tag="release", recipient=None, author_sign=False,
+                               engine=self.desktop / "engine", dest=self.desktop / "out")
+        with patch.object(build_desktop, "ROOT", self.desktop), \
+             patch.dict(build_desktop.NATIVE, {sys.platform: "linux"}), \
+             patch.object(build_desktop.platform, "machine", return_value="x86_64"), \
+             patch.dict(sys.modules, unix=SimpleNamespace(linux=archive)), \
+             patch.object(build_desktop, "resources") as resources:
+            build_desktop.build(args)
+            return resources.call_args.args[3]
+
+    def test_build_uses_manifest_updated_by_npm(self):
+        package = self.simulate_build()
+        self.assertEqual(package["version"], APP_VERSION)
+        tag = f"PixelFlow-{APP_VERSION}-linux-x64"
+        target = self.desktop / "out" / tag
+        self.assertTrue((target / (tag + ".tar.gz")).is_file())
+        self.assertIn(tag + ".tar.gz", (target / "SHA256SUMS.txt").read_text())
+
+    def test_build_rejects_inconsistent_or_invalid_versions(self):
+        for field in ("product", "package", "lock", "root"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "版本不匹配"):
+                self.simulate_build(**{field: "0.0.0"})
+        with self.assertRaisesRegex(ValueError, "版本不匹配"):
+            self.simulate_build(package="invalid", product="invalid", lock="invalid", root="invalid")
+        self.assertFalse((self.desktop / "out").exists())
+
 
 class BuildOutputTests(TestCase):
     def setUp(self):

@@ -10,10 +10,10 @@
 
 ```powershell
 $env:PF_PYTHON = (Get-Command python.exe).Source
-& $env:PF_PYTHON -m unittest discover -s tests -q
 node contracts/generate.mjs --check
-npm.cmd --prefix desktop test
 npm.cmd --prefix desktop run build
+& $env:PF_PYTHON -m unittest discover -s tests -q
+npm.cmd --prefix desktop test
 ```
 
 以下回归通过隔离的 Electron 测试窗口调用本机引擎。启动前完成上述构建，使用同一 PowerShell 会话。

@@ -80,3 +80,14 @@ test('旧相框模板不自动开启智能增强，逐图说明只来自当前�
  assert.equal(smartMattingNote({matting_smart_note:true}),'')
  assert.equal(smartMattingNote(),'')
 })
+
+test('抠图摘要按当前显示语言格式化，原始参数和默认摘要保持不变',()=>{
+ const p=defaults().transparent_image
+ Object.assign(p,{enable_matting:true,ben3_hypothesis:'2',matting_smart:true,matting_protect_interior:true})
+ const before=structuredClone(p)
+ const messages={'候选 {0}':'Mask {0}','智能增强':'Smart enhancement','保留内部':'Preserve interior'}
+ const english=(source,params=[])=> (messages[source]??source).replace(/\{(\d+)\}/g,(_,index)=>String(params[Number(index)]))
+ assert.equal(mattingSummary(p,english),'BEN3 Mask 2 Smart enhancement Preserve interior')
+ assert.equal(mattingSummary(p),'BEN3 候选 2 智能增强 保留内部')
+ assert.deepEqual(p,before)
+})

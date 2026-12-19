@@ -17,14 +17,13 @@ async function browse(){
   :upstream="upstream" :inherit="route.inherit" :replacing="route.replacing" :subfolder="route.options.routing?label:undefined" :destination="destination"
   @inherit="change({routing:'auto',mode:'desktop'})" :disabled="workflowRunning"
   :matting="node.kind==='transparent_image'&&node.params.enable_matting">
-  <label v-if="route.inherit" :class="{danger:route.replacing}" :title="route.replaceIssue||'逐个替换直接上游的同格式文件，沿用其路径和文件名'">
+  <label v-if="route.inherit" :class="{danger:route.replacing}" :title="$t(route.replaceIssue||'逐个替换直接上游的同格式文件，沿用其路径和文件名')">
    <input type="checkbox" :checked="route.replacing" :disabled="!!route.replaceIssue&&!route.replacing"
-    @change="change({routing:route.replacing?'auto':'replace'})">覆盖上游文件
-  </label>
-  <small v-if="route.replacing" class="danger">运行前需确认，原上游版本将被替换</small>
+    @change="change({routing:route.replacing?'auto':'replace'})">{{ $t("覆盖上游文件") }} </label>
+  <small v-if="route.replacing" class="danger">{{ $t("运行前需确认，原上游版本将被替换") }}</small>
  </PathFields>
  <div v-else class="pass-through stack">
-  <b>仅临时传递</b>
-  <span>下游直接使用处理结果，跳过本节点的保存目录。</span>
+  <b>{{ $t("仅临时传递") }}</b>
+  <span>{{ $t("下游直接使用处理结果，跳过本节点的保存目录。") }}</span>
  </div>
 </template>

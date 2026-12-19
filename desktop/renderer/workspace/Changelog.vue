@@ -27,15 +27,15 @@ watch(matches,()=>{active.value=0;dates.value?.scrollTo(0,0)})
 const release=computed(()=>matches.value[active.value])
 </script>
 <template>
- <Modal title="版本日志">
+ <Modal :title="$t('版本日志')">
   <div class="row filter">
-   <Search/><input type="search" v-model="query" aria-label="搜索版本日志" placeholder="搜索日期或更新内容">
-   <small>{{product.NAME}} v{{product.VERSION}}　·　{{matches.length}} 条更新记录</small>
+   <Search/><input type="search" v-model="query" :aria-label="$t('搜索版本日志')" :placeholder="$t('搜索日期或更新内容')">
+   <small>{{ $t("{0} v{1}　·　{2} 条更新记录", [product.NAME, product.VERSION, matches.length]) }}</small>
   </div>
   <div class="history" v-if="release">
-   <nav aria-label="更新日期" ref="dates">
+   <nav :aria-label="$t('更新日期')" ref="dates">
     <button v-for="(entry,i) in matches" :key="entry.date" :aria-current="i===active?'date':undefined" class="quiet" @click="active=i">
-     {{entry.date}}<small v-if="entry.date===releases[0].date">最新</small>
+     {{entry.date}}<small v-if="entry.date===releases[0].date">{{ $t("最新") }}</small>
     </button>
    </nav>
    <article :key="release.date" tabindex="0">
@@ -45,7 +45,7 @@ const release=computed(()=>matches.value[active.value])
     </component>
    </article>
   </div>
-  <div v-else class="empty">未找到相关更新<button class="link" @click="query=''">清空搜索</button></div>
+  <div v-else class="empty">{{ $t("未找到相关更新") }}<button class="link" @click="query=''">{{ $t("清空搜索") }}</button></div>
  </Modal>
 </template>
 <style scoped>

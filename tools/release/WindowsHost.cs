@@ -42,13 +42,14 @@ static class WindowsHost {
         using (var f = File.OpenRead(path)) return Hash(f);
     }
 
-    static void Require(bool valid, string reason) {
-        if (!valid) throw new InvalidDataException(reason);
+    static void Require(bool valid, string chinese, string english, string value=null) {
+        if (!valid) throw InstallerMessages.Error(chinese,english,value);
     }
 
     static void Physical(string path) {
         if (Directory.Exists(path) || File.Exists(path))
-            Require((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0, "安装路径包含重定向 " + path);
+            Require((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0,
+                "安装路径包含重定向 {0}","The installation path contains a redirected location.\n{0}",path);
     }
 
     static string Child(string root, string relative) {
@@ -56,7 +57,7 @@ static class WindowsHost {
         foreach (string part in parts) {
             Require(part.Length>0 && part!="." && part!=".." &&
                 part.IndexOfAny(Path.GetInvalidFileNameChars())<0 &&
-                !part.EndsWith(".") && !part.EndsWith(" "), "无效的文件名 " + part);
+                !part.EndsWith(".") && !part.EndsWith(" "), "无效的文件名 {0}","Invalid file name “{0}”.",part);
             root = Path.Combine(root,part);
             Physical(root);
         }
@@ -64,7 +65,7 @@ static class WindowsHost {
     }
 
     static string Slot(string key) {
-        Require(Regex.IsMatch(key, @"\A[a-f0-9]{64}\z"), "版本记录已损坏");
+        Require(Regex.IsMatch(key, @"\A[a-f0-9]{64}\z"), "版本记录已损坏","The version record is damaged.");
         return Child(Versions,key.Substring(0,16));
     }
 
@@ -80,7 +81,7 @@ static class WindowsHost {
     static string[] State() {
         if (!File.Exists(Active)) return new string[0];
         var keys = File.ReadAllLines(Active);
-        Require(keys.Length>=1 && keys.Length<=2,"版本记录已损坏");
+        Require(keys.Length>=1 && keys.Length<=2,"版本记录已损坏","The version record is damaged.");
         foreach (string key in keys) Slot(key);
         return keys;
     }
@@ -104,10 +105,10 @@ static class WindowsHost {
 
     static string[] Manifest(string folder, string key) {
         var manifest = Child(folder,Index);
-        Require(Digest(manifest)==key,"版本文件清单已改变");
+        Require(Digest(manifest)==key,"版本文件清单已改变","The file manifest for this version has changed.");
         string[] lines = File.ReadAllLines(manifest);
         foreach (string line in lines)
-            Require(Regex.IsMatch(line,@"\A[a-f0-9]{64}  .+\z"),"清单格式错误");
+            Require(Regex.IsMatch(line,@"\A[a-f0-9]{64}  .+\z"),"清单格式错误","The file manifest is invalid.");
         return lines;
     }
 
@@ -117,11 +118,11 @@ static class WindowsHost {
         foreach (string line in lines) {
             Report(start+(93-start)*count/lines.Length,"正在校验程序文件");
             string file = Child(PayloadRoot(folder),line.Substring(66));
-            Require(Digest(file)==line.Substring(0,64),"文件校验未通过 " + file);
+            Require(Digest(file)==line.Substring(0,64),"文件校验未通过 {0}","File verification failed.\n{0}",file);
             count++;
         }
         Require(File.Exists(Entry(folder)) &&
-            File.Exists(Child(folder,"resources/engine/pixelflow-engine.exe")),"缺少程序文件");
+            File.Exists(Child(folder,"resources/engine/pixelflow-engine.exe")),"缺少程序文件","Required program files are missing.");
     }
 
     static void TrimEmpty(string dir, string limit) {
@@ -153,7 +154,8 @@ static class WindowsHost {
     }
 
     static WindowsIntegration Integration() {
-        Require(!Testing,"隔离安装不可访问开始菜单与系统卸载项");
+        Require(!Testing,"隔离安装不可访问开始菜单与系统卸载项",
+            "An isolated installation cannot access the Start menu or uninstall entries.");
         var programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
         var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         return new WindowsIntegration(Title, Root, Launcher,
@@ -166,7 +168,8 @@ static class WindowsHost {
     static void Extract(string folder) {
         Report(3,"正在校验安装包");
         using (var data = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")) {
-            Require(Hash(data)==Build.Archive, "安装文件校验失败，请重新获取安装包");
+            Require(Hash(data)==Build.Archive, "安装文件校验失败，请重新获取安装包",
+                "The installation files failed verification. Download the installer again.");
             data.Position=0;
             using (var archive = new ZipArchive(data,ZipArchiveMode.Read)) {
                 Directory.CreateDirectory(folder);
@@ -211,7 +214,8 @@ static class WindowsHost {
             foreach (string line in Manifest(final,Build.Manifest)) {
                 string path = Child(PayloadRoot(final),line.Substring(66));
                 Require(!File.Exists(path) && !Directory.Exists(path),
-                    "发现保留的同名文件，请先另存或移出再安装。\n"+path);
+                    "发现保留的同名文件，请先另存或移出再安装。\n{0}",
+                    "A retained file has the same name. Rename it or move it before installing.\n{0}",path);
             }
             fresh = true;
         }
@@ -219,7 +223,8 @@ static class WindowsHost {
             using (var data = new MemoryStream(Utf8.GetBytes(Build.Manifest))) Atomic(pending,data);
         }
         if (File.Exists(pending)) {
-            Require(!old.Contains(Build.Manifest) && File.ReadAllText(pending)==Build.Manifest,"暂存记录无效");
+            Require(!old.Contains(Build.Manifest) && File.ReadAllText(pending)==Build.Manifest,
+                "暂存记录无效","The pending installation record is invalid.");
             Extract(final);
             Report(94,"正在启用新版本",false);
             File.Delete(pending);
@@ -236,7 +241,7 @@ static class WindowsHost {
 #else
     static void Rollback() {
         string[] pair = State();
-        Require(pair.Length==2,"未找到可回退的版本");
+        Require(pair.Length==2,"未找到可回退的版本","No previous version is available for rollback.");
         Verify(Slot(pair[1]),pair[1]);
         if (!Testing) Integration().Check();
         Report(94,"正在切换版本",false);
@@ -280,12 +285,12 @@ static class WindowsHost {
         } else if (action=="--remove" || (action=="--uninstall" && Testing)) Uninstall();
         else {
             string[] state = State();
-            Require(state.Length>0,"尚未启用任何版本");
+            Require(state.Length>0,"尚未启用任何版本","No version is active.");
             string folder = Slot(state[0]);
             Manifest(folder,state[0]);
             if (action=="--verify") Verify(folder,state[0]);
             else {
-                Require(!Testing && action=="","启动参数无效");
+                Require(!Testing && action=="","启动参数无效","Invalid launch arguments.");
                 Process.Start(new ProcessStartInfo(Entry(folder)) { WorkingDirectory=folder,UseShellExecute=false });
             }
         }
@@ -300,7 +305,7 @@ static class WindowsHost {
             string installed = key==null ? null : key.GetValue("InstallLocation") as string;
             if (String.IsNullOrEmpty(installed)) return null;
             Require(Path.IsPathRooted(installed) && Path.GetFileName(installed)==Title,
-                    "已注册的安装目录无效，请先检查 "+Title);
+                    "已注册的安装目录无效，请先检查 {0}","The registered installation folder is invalid. Check the installation of {0}.",Title);
             return Path.GetFullPath(installed);
         }
     }
@@ -317,13 +322,13 @@ static class WindowsHost {
     static void Execute(string parent,string action) {
         lastPercent=-1;
         using (var mutex = new Mutex(false, @"Local\"+Build.Product+"-desktop-installer")) {
-            try { Require(mutex.WaitOne(12000),"另一安装任务仍在运行"); }
+            try { Require(mutex.WaitOne(12000),"另一安装任务仍在运行","Another installation is still running."); }
             catch (AbandonedMutexException) { }
             try {
                 if (!Testing) {
                     string version;
                     Require(String.Equals(Registration(out version),RegisteredRoot,StringComparison.OrdinalIgnoreCase),
-                        "安装位置已改变，请关闭窗口后重试。");
+                        "安装位置已改变，请关闭窗口后重试。","The installation location has changed. Close this window and try again.");
                 }
                 SetRoot(parent);
                 string marker=Child(Root,Owner);
@@ -332,7 +337,8 @@ static class WindowsHost {
                 Directory.CreateDirectory(Root);
                 if (!Directory.EnumerateFileSystemEntries(Root).Any()) File.WriteAllText(marker,Title,Utf8);
 #endif
-                Require(File.Exists(marker) && File.ReadAllText(marker)==Title,"此文件夹不属于本程序，请检查安装目录。");
+                Require(File.Exists(marker) && File.ReadAllText(marker)==Title,"此文件夹不属于本程序，请检查安装目录。",
+                    "This folder does not belong to this application. Check the installation location.");
 #if SETUP
                 Directory.CreateDirectory(Versions);
                 Install();
@@ -354,7 +360,8 @@ static class WindowsHost {
             string action=args.FirstOrDefault(a=>a!=test)??"";
             if (Testing) {
                 string home = Path.GetFullPath(test.Substring("--test-dir=".Length));
-                Require(File.ReadAllText(Child(home,".pf-install-test"))=="isolated","需要隔离的测试目录");
+                Require(File.ReadAllText(Child(home,".pf-install-test"))=="isolated","需要隔离的测试目录",
+                    "An isolated test folder is required.");
                 Execute(home,action);
                 return 0;
             }
@@ -385,7 +392,8 @@ static class WindowsHost {
             Ui.View.ShowDialog();
             return Ui.ExitCode;
         } catch (Exception ex) {
-            if (!Testing) MessageBox.Show(ex.Message,Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if (!Testing) MessageBox.Show(InstallerMessages.Message(ex,InstallerMessages.UseEnglish),
+                Title,MessageBoxButtons.OK,MessageBoxIcon.Error);
             else {
                 // WinExe 的验收进程只有重定向的错误管道，没有可更改编码的控制台。
                 using (var error = Console.OpenStandardError()) {

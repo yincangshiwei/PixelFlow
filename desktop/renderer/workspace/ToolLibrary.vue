@@ -8,9 +8,10 @@ import {popup} from '../shared/browser'
 import {drafts} from './editor'
 import {mattingStatus,upscaleStatus,imageSrStatus,system} from './runtimeSettings'
 import {navigationOrder,recent,togglePin} from './navigation'
-import {batchSettings,groups,pages,tools} from './tools'
+import {batchSettings,groups,pages,searchTools,tools} from './tools'
 import FavoriteTools from './FavoriteTools.vue'
 import '../styles/tools.css'
+import {diagnostic,t as translate} from '../i18n'
 
 const props=defineProps<{current:string,startInFavorites?:boolean}>()
 const emit=defineEmits<{select:[id:string]}>()
@@ -26,15 +27,9 @@ const tabs=computed(()=>[
   {name:'最近使用',icon:Clock3,count:recent.value.length},
   ...groups.map((name,i)=>({name,icon:icons[i],count:tools.filter(t=>t.group===name).length}))
 ])
-const terms=computed(()=>query.value.trim().toLowerCase().split(/\s+/).filter(Boolean))
+const searching=computed(()=>!!query.value.trim())
 const sections=computed(()=>{
-  if(terms.value.length){
-    const matched=[...tools,batchSettings].filter(t=>{
-      const words=[t.name,t.task,t.group,t.description,t.keywords,t.target,...(t.examples??[]),t.layout?'待开发':''].join(' ').toLowerCase()
-      return terms.value.every(w=>words.includes(w)||words.replace(/\s/g,'').includes(w))
-    })
-    return [{name:'搜索结果',items:matched.sort((a,b)=>Number(b.name.includes(query.value.trim()))-Number(a.name.includes(query.value.trim())))}]
-  }
+  if(searching.value)return [{name:'搜索结果',items:searchTools(query.value,translate)}]
   const name=category.value
   if(name==='最近使用'){
     return [{name,items:recent.value.map(id=>pages[id])}]
@@ -57,16 +52,16 @@ function open(id:string){
   nextTick(()=>document.getElementById(id)?.click())
 }
 function submit(event:KeyboardEvent){
-  if(!event.isComposing&&first.value&&terms.value.length)open(first.value.id)
+  if(!event.isComposing&&first.value&&searching.value)open(first.value.id)
 }
 const engineState=computed(()=>{
   const matting=mattingStatus(drafts.transparent_image.matting_model)
   const sr=system.value?.imagesr
   const useSR=drafts.upscale.engine==='imagesr'
   return {
-    matting:{ready:matting.startsWith('已就绪'),title:matting},
+    matting:{ready:matting.startsWith('已就绪'),title:mattingStatus(drafts.transparent_image.matting_model,translate)},
     upscale:{ready:useSR?!!(sr?.ready&&sr.weights):upscaleStatus.value.startsWith('已就绪'),
-      title:useSR?imageSrStatus.value:upscaleStatus.value}
+      title:diagnostic(useSR?imageSrStatus.value:upscaleStatus.value)}
   }
 })
 function focusFirst(){list.value?.querySelector<HTMLButtonElement>('.tool-open')?.focus()}
@@ -78,63 +73,63 @@ onMounted(()=>{
 </script>
 <template>
 <Teleport to="#modals">
- <dialog class="tool-library" ref="dialog" aria-label="全部工具" @cancel.prevent="popup=''" @click.self="popup=''">
+ <dialog class="tool-library" ref="dialog" :aria-label="$t('全部工具')" @cancel.prevent="popup=''" @click.self="popup=''">
   <div class="library-frame">
    <header class="library-head">
-    <h2><LayoutGrid/>全部工具</h2>
+    <h2><LayoutGrid/>{{ $t("全部工具") }}</h2>
     <div class="tool-search">
      <Search/>
-     <input type="search" aria-label="搜索工具" placeholder="搜索工具、用途或清单编号，如改名、压缩、A01" v-model="query" ref="search"
+     <input type="search" :aria-label="$t('搜索工具')" :placeholder="$t('搜索工具、用途或清单编号，如改名、压缩、A01')" v-model="query" ref="search"
        @keydown.enter.prevent="submit" @keydown.down.prevent="focusFirst" @keydown.esc.prevent="popup=''">
-     <button v-if="query" class="icon quiet" aria-label="清空搜索" @click="query='';search?.focus()"><X/></button>
+     <button v-if="query" class="icon quiet" :aria-label="$t('清空搜索')" @click="query='';search?.focus()"><X/></button>
      <kbd v-else>Ctrl / ⌘ K</kbd>
     </div>
-    <button class="icon quiet" aria-label="关闭全部工具" @click="popup=''"><X/></button>
+    <button class="icon quiet library-close" :aria-label="$t('关闭全部工具')" @click="popup=''"><X/></button>
    </header>
-   <nav class="tool-categories" aria-label="工具分类">
-    <button v-for="tab in tabs" :key="tab.name" class="quiet" :aria-label="tab.name"
-     :aria-pressed="!terms.length&&category===tab.name" @click="choose(tab.name)">
-     <component :is="tab.icon"/>{{tab.name}}<small>{{tab.count}}</small>
+   <nav class="tool-categories" :aria-label="$t('工具分类')">
+    <button v-for="tab in tabs" :key="tab.name" class="quiet" :aria-label="$t(tab.name)"
+      :aria-pressed="!searching&&category===tab.name" @click="choose(tab.name)">
+     <component :is="tab.icon"/>{{$t(tab.name)}}<small>{{tab.count}}</small>
     </button>
    </nav>
    <div class="tool-sections" ref="list">
-    <FavoriteTools v-if="category==='我的常用'&&!terms.length" :current="current" @select="emit('select',$event)" @browse="reset"/>
+    <FavoriteTools v-if="category==='我的常用'&&!searching" :current="current" @select="emit('select',$event)" @browse="reset"/>
     <template v-else>
-    <section v-for="section in sections" :key="section.name" :aria-label="section.name">
-     <h2>{{section.name}}<small>{{section.items.length}}</small></h2>
+    <section v-for="section in sections" :key="section.name" :aria-label="$t(section.name)">
+     <h2>{{$t(section.name)}}<small>{{section.items.length}}</small></h2>
      <div class="tool-grid" v-if="section.items.length">
       <div v-for="t in section.items" :key="t.id" class="tool-card" :class="{'is-current':t.id===current}">
-       <button class="tool-open" :data-tool="t.id" :data-task="t.task" :aria-label="t.name"
-        :title="t.task?t.task+' · 待开发 · '+t.description:t.description" @click="open(t.id)">
+       <button class="tool-open" :data-tool="t.id" :data-task="t.task" :aria-label="$t(t.name)"
+        :title="t.task?$t(t.task)+$t(' · 待开发 · ')+$t(t.description):$t(t.description)" @click="open(t.id)">
         <span class="tool-glyph"><component :is="t.icon"/></span>
         <span class="tool-copy">
-         <span class="tool-label"><b>{{t.name}}</b>
-          <small v-if="t.layout" class="tool-soon">待开发</small>
+         <span class="tool-label"><b>{{$t(t.name)}}</b>
+          <small v-if="t.layout" class="tool-soon">{{ $t("待开发") }}</small>
           <small v-else-if="t.id==='upscale'||t.id==='matting'" :class="engineState[t.id].ready?'tool-model':'warning'"
-           :title="engineState[t.id].title">{{engineState[t.id].ready?'已就绪':'待配置'}}</small>
-          <small v-else-if="t.id===current" class="accent-text">当前</small>
+           :title="engineState[t.id].title">{{engineState[t.id].ready?$t("已就绪"):$t("待配置")}}</small>
+          <small v-else-if="t.id===current" class="accent-text">{{ $t("当前") }}</small>
          </span>
-         <small>{{t.description}}</small>
+         <small>{{$t(t.description)}}</small>
         </span>
        </button>
        <button v-if="t.id!=='workflow'&&t.id!==batchSettings.id" class="icon quiet pin-tool"
-        :aria-label="(navigationOrder.includes(t.id)?'取消固定':'固定')+t.name"
-        :title="navigationOrder.includes(t.id)?'取消固定':'固定到顶栏'"
+        :aria-label="(navigationOrder.includes(t.id)?$t('取消固定'):$t('固定'))+$t(t.name)"
+        :title="(navigationOrder.includes(t.id)?$t('取消固定'):$t('固定到顶栏'))"
         :aria-pressed="navigationOrder.includes(t.id)" @click="togglePin(t.id)">
         <Star :fill="navigationOrder.includes(t.id)?'currentColor':'none'"/>
        </button>
-       <span v-else-if="t.id==='workflow'" class="pin-tool" title="工作流已固定"><Pin/></span>
+       <span v-else-if="t.id==='workflow'" class="pin-tool" :title="$t('工作流已固定')"><Pin/></span>
       </div>
      </div>
      <div class="empty tool-empty" v-else>
       <SearchX/>
-      <b>{{terms.length?'未找到匹配的工具':'打开过的工具会显示在这里'}}</b>
-      <button @click="reset">{{terms.length?'清空搜索条件':'浏览全部工具'}}</button>
+      <b>{{searching?$t("未找到匹配的工具"):$t("打开过的工具会显示在这里")}}</b>
+      <button @click="reset">{{searching?$t("清空搜索条件"):$t("浏览全部工具")}}</button>
      </div>
     </section>
     </template>
    </div>
-   <footer class="library-guide"><Star/> 在「我的常用」中拖动排序、管理分组 <span class="flex"></span><i class="planned-dot"/> 待开发工具仅展示布局示例</footer>
+   <footer class="library-guide"><Star/> {{ $t("在「我的常用」中拖动排序、管理分组") }} <span class="flex"></span><i class="planned-dot"/> {{ $t("待开发工具仅展示布局示例") }}</footer>
   </div>
  </dialog>
 </Teleport>

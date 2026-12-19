@@ -18,6 +18,6 @@ async function choose(){
 }
 </script>
 <template>
- <button type="button" :disabled="workflowRunning" @click="choose"><FolderInput/>选取素材目录</button>
- <small>运行前递归核对文件和解码能力，模板不保存图片。</small>
+ <button type="button" :disabled="workflowRunning" @click="choose"><FolderInput/>{{ $t("选取素材目录") }}</button>
+ <small>{{ $t("运行前递归核对文件和解码能力，模板不保存图片。") }}</small>
 </template>

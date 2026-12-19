@@ -1,5 +1,7 @@
 import {computed,reactive,ref,shallowRef} from 'vue'
 import {inform,message,popup} from '../shared/browser'
+import {wasCancelled} from '../../host-issue.mts'
+import {diagnostic,t} from '../i18n'
 import {log} from '../jobs/logs'
 import {workflowOpen} from '../workflow/session'
 import {feature,recalculate} from './editor'
@@ -32,14 +34,15 @@ export const system=shallowRef<RuntimeState>()
 export const settingsPage=ref<'workspace'|Page>('workspace')
 export const viewedModel=ref<ModelId>('ben3')
 export const operation=ref<Maintenance>()
-export const operationError=ref('')
+const failure=shallowRef<()=>string>()
+export const operationError=computed(()=>failure.value?.()??'')
 const api=window.pixelHost.engine
-function reportProblem(title:string,error:unknown){
+function reportProblem(title:()=>string,error:unknown){
  const reason=message(error)
- const cancelled=reason.includes('已取消')
- operationError.value=cancelled?'':title+'\n'+reason
- log(cancelled?'info':'error',title+' · '+reason)
- inform(cancelled?reason:title+'，请查看配置详情或处理日志')
+ const cancelled=wasCancelled(error)
+ failure.value=cancelled?undefined:()=>title()+'\n'+message(error)
+ log(cancelled?'info':'error',()=>title()+' · '+message(error))
+ inform(cancelled?reason:title()+t('，请查看配置详情或处理日志'))
 }
 
 export function openRuntimeSettings(page:Page,model?:string){
@@ -61,8 +64,9 @@ export function mattingProblem(model:string){
  if(!state.weight)return '待选择或下载权重'
  return inferenceDevice(model)==='CUDA 不可用'?'CUDA 不可用':''
 }
-export function mattingStatus(model:string){
- return mattingProblem(model)||'已就绪 · '+inferenceDevice(model as ModelId)
+export function mattingStatus(model:string,translate:(source:string)=>string=source=>source){
+ const problem=mattingProblem(model)
+ return problem?translate(problem):translate('已就绪')+' · '+translate(inferenceDevice(model as ModelId))
 }
 export const upscaleStatus=computed(()=>{
  if(runtime.placeholder)return '开发占位 · LANCZOS'
@@ -86,18 +90,19 @@ export async function readRuntime(){
  load(data)
  if(data.job)void track(data.job)
 }
-export async function configure(patch:Partial<RuntimeOptions>,note='本机设置已保存'){
+export async function configure(patch:Partial<RuntimeOptions>,note:string|(()=>string)='本机设置已保存'){
  try{
-   operationError.value=''
+   failure.value=undefined
    const data=await api['runtime.update']({patch})
    load(data)
    if(Object.keys(patch).some(k=>k!=='batchAcceleration'))recalculate()
-   log('info',note)
-   inform(note)
+   const format=typeof note==='function'?note:()=>t(note)
+   log('info',format)
+   inform(format())
    return true
  }catch(error){
    if(system.value)Object.assign(runtime,system.value.settings)
-   reportProblem('本机配置未保存',error)
+   reportProblem(()=>t('本机配置未保存'),error)
    return false
  }
 }
@@ -110,16 +115,16 @@ export const taskTitle=computed(()=>operation.value?titles[operation.value.actio
 export async function startOperation(action:Action,model:ModelId=viewedModel.value){
  if(operation.value)return
  try{
-   operationError.value=''
+   failure.value=undefined
    const job=await api['runtime.start'](action.endsWith('_imagesr')?{action}:{action,model})
    await track(job)
- }catch(error){reportProblem(titles[action]+'未启动',error)}
+ }catch(error){reportProblem(()=>t('{0}未启动',[t(titles[action])]),error)}
 }
 async function track(job:Maintenance){
  operation.value=job
  const area=workflowOpen.value?'workflow':feature.value
  const title=job.stage==='recovery'?'恢复环境':titles[job.action as Action]
- const label='配置-'+job.id.slice(0,8)
+ const label='runtime:'+job.id
  let seq=0,logProblem=''
  try{
    while(operation.value?.id===job.id){
@@ -130,31 +135,32 @@ async function track(job:Maintenance){
      for(const event of row.events?.length?row.events:[{...row,time:undefined}]){
        if(event.seq<=seq)continue
        if(event.seq>seq+1)
-         log('warn','部分进度已移出实时缓存，请查看环境维护日志','',undefined,label,area)
+         log('warn',()=>t('部分进度已移出实时缓存，请查看环境维护日志'),'',undefined,label,area)
        seq=event.seq
        log(event.status==='failed'||event.stage==='error'?'error':event.status==='completed'?'ok':event.status==='cancelled'?'warn':'info',
-         title+' · '+event.message,'',undefined,label,area,undefined,event.time)
+         ()=>t(title)+' · '+diagnostic(event.message),'',undefined,label,area,undefined,event.time)
      }
      if(row.log_error&&row.log_error!==logProblem){
-       logProblem=row.log_error
-       log('error',logProblem,'',undefined,label,area)
-       operationError.value=logProblem
+       const problem=logProblem=row.log_error
+       log('error',()=>diagnostic(problem),'',undefined,label,area)
+       failure.value=()=>diagnostic(problem)
      }
      if(row.status!=='running'){
        load(data)
-       operationError.value=[row.status==='failed'?title+'失败\n'+row.message:'',logProblem].filter(Boolean).join('\n')
-       inform(row.status==='failed'?title+'失败，请查看配置详情或处理日志':
-         row.status==='cancelled'?'已取消'+title:title+'完成'+(logProblem?'，日志写入失败':''))
+       const action=t(title)
+       failure.value=()=>[row.status==='failed'?t('{0}失败',[t(title)])+'\n'+diagnostic(row.message):'',diagnostic(logProblem)].filter(Boolean).join('\n')
+       inform(row.status==='failed'?t('{0}失败',[action])+t('，请查看配置详情或处理日志'):
+         row.status==='cancelled'?t('已取消{0}',[action]):t('{0}完成',[action])+(logProblem?t('，日志写入失败'):''))
        break
      }
      await new Promise(resolve=>setTimeout(resolve,320))
    }
  }catch(error){
-   reportProblem(title+'状态读取失败',error)
+   reportProblem(()=>t('{0}状态读取失败',[t(title)]),error)
  }finally{operation.value=undefined;recalculate()}
 }
 export async function cancelOperation(){
  try{
   if(operation.value)await api['runtime.cancel']({id:operation.value.id})
- }catch(error){reportProblem('未能取消维护',error)}
+ }catch(error){reportProblem(()=>t('未能取消维护'),error)}
 }

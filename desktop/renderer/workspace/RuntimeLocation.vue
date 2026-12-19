@@ -8,7 +8,7 @@ defineProps<{label:string,path:string}>()
   <summary><FolderOpen/>{{label}}</summary>
   <div class="row">
    <code class="flex">{{path}}</code>
-   <button class="link" @click="copy(path)"><Copy/>复制路径</button>
+   <button class="link" @click="copy(path)"><Copy/>{{ $t("复制路径") }}</button>
   </div>
  </details>
 </template>

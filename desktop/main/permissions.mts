@@ -1,12 +1,13 @@
 import type {BrowserWindow} from 'electron'
 import {isAbsolute,normalize} from 'node:path'
+import {HostIssueError,t} from './native-i18n.mts'
+import {permissionTitles as titles} from '../host-issue.mts'
 
-export type Purpose='output'|'assets'|'workflow'|'runtime'
-const titles={output:'写入输出目录',assets:'读取外部素材',workflow:'访问流程的输入和输出',runtime:'使用本地运行环境'}
+export type Purpose=keyof typeof titles
 
 export function pathKey(path:string){
   if(typeof path!=='string'||!isAbsolute(path)||path.includes('\0')||path.split(/[\\/]/).includes('..'))
-    throw Error('请指定有效绝对路径')
+    throw Error(t('请指定有效绝对路径'))
   const name=normalize(path)
   return process.platform==='win32'?name.toLowerCase():name
 }
@@ -23,17 +24,17 @@ export class Grants {
     return this.paths.get(purpose)?.has(pathKey(path))??false
   }
   require(path:string,purpose:Purpose){
-    if(!this.has(path,purpose))throw Error('需先授权'+titles[purpose]+'，请浏览选择或确认路径')
+    if(!this.has(path,purpose))throw new HostIssueError({pfIssue:'permission',purpose})
   }
   async authorize(win:BrowserWindow,paths:string[],purpose:Purpose){
-    if(!Object.hasOwn(titles,purpose)||!Array.isArray(paths)||!paths.length||paths.length>1024)throw Error('路径无效')
+    if(!Object.hasOwn(titles,purpose)||!Array.isArray(paths)||!paths.length||paths.length>1024)throw Error(t('路径无效'))
     const missing=[...new Set(paths.filter(path=>!this.has(path,purpose)))]
     if(!missing.length)return true
     const {dialog}=await import('electron')
     for(let i=0;i<missing.length;i+=10){
       const {response}=await dialog.showMessageBox(win,{
-        type:'question',message:'允许 PixelFlow 在本次会话中'+titles[purpose]+'？',
-        detail:missing.slice(i,i+10).join('\n'),buttons:['取消','允许'],cancelId:0,defaultId:0,
+        type:'question',message:t('允许 PixelFlow 在本次会话中{0}？',[t(titles[purpose])]),
+        detail:missing.slice(i,i+10).join('\n'),buttons:[t('取消'),t('允许')],cancelId:0,defaultId:0,
       })
       if(response!==1)return false
     }
@@ -66,7 +67,7 @@ export function externalFiles(options:unknown):string[]{
 /** 导入流程文件只读取 JSON。解析目录或外部素材之前分别取得授权。 */
 export function workflowPaths(flow:Record<string,unknown>){
   const directories=new Set<string>(),assets=new Set<string>(),output=new Set<string>()
-  if(!Array.isArray(flow.nodes)||!Array.isArray(flow.edges))throw Error('流程结构异常')
+  if(!Array.isArray(flow.nodes)||!Array.isArray(flow.edges))throw Error(t('流程结构异常'))
   for(const n of flow.nodes){
     if(n.kind==='path'){
       const root=String(n.params.path).trim()

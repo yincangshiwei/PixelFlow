@@ -5,6 +5,7 @@ import {active,items,matches,statuses,checked,remove,query,filter,sourceIds} fro
 import {mode,stage,compare,planned} from './editor'
 import {log} from '../jobs/logs'
 import {load,persist,popup} from '../shared/browser'
+import {t} from '../i18n'
 
 export const results=computed(()=>stage.value==='results')
 export const resultRows=computed(()=>lastBatch.value?.rows??[])
@@ -100,9 +101,10 @@ export function toggle(id:string,shift=false,photo=false){
 export function clearFilter(){query.value='';filter.value='all'}
 export async function dropEntries(ids:string[],ask=false){
  if(running.value||!ids.length)return
- if(ask&&!confirm('从工作区移出 '+ids.length+' 张素材？不会删除本地文件。'))return
+ if(ask&&!confirm(t('从工作区移出 {0} 张素材？不会删除本地文件。',[ids.length])))return
  if(!await remove(ids))return
- log('info','已移出 '+ids.length+' 张素材');popup.value=''
+ const count=ids.length
+ log('info',()=>t('已移出 {0} 张素材',[count]));popup.value=''
 }
 watch(mode,m=>{if(m!=='single'){previousMode.value=m;compare.value=false}})
 watch(stage,s=>{if(s==='source')compare.value=false})

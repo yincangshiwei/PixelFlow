@@ -1,5 +1,7 @@
 import {ref} from 'vue'
 import {safeText} from '../../diagnostics.mts'
+import {isHostIssue,issueText} from '../../host-issue.mts'
+import {diagnostic,t} from '../i18n'
 export const notice=ref('')
 let timer=0
 export function inform(message:string) {
@@ -7,11 +9,14 @@ export function inform(message:string) {
   clearTimeout(timer)
   timer=window.setTimeout(()=>notice.value='',3300)
 }
-export function message(error:unknown){
+export function rawMessage(error:unknown){
   return safeText(String(error instanceof Error?error.message:error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,''))
 }
+export function message(error:unknown){
+  return safeText(isHostIssue(error)?issueText(error,t):diagnostic(rawMessage(error)))
+}
 export function download(name:string,text:string){
-  void window.pixelHost.saveText(name,text).then(saved=>{if(saved)inform('已保存 '+name)}).catch(e=>inform(message(e)))
+  void window.pixelHost.saveText(name,text).then(saved=>{if(saved)inform(t('已保存 ')+name)}).catch(e=>inform(message(e)))
 }
 export async function copy(text:string) {
   try{await window.pixelHost.copy(text);inform('已复制')}catch(e){inform(message(e))}

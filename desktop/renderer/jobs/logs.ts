@@ -6,12 +6,16 @@ import {popup,inform} from '../shared/browser'
 import {workflowOpen,workflowRunning} from '../workflow/session'
 import {previewKey} from '../workspace/navigation'
 import {safeText} from '../../diagnostics.mts'
+import {nodeTitle} from '../../engine-text.mts'
+import {logSearch} from '../../history-text.mts'
+import {t} from '../i18n'
 
 export const levels={info:'信息',ok:'成功',warn:'警告',error:'错误'}
 type Level=keyof typeof levels
 type Area=Feature|'workflow'
 type LogNode={id:string,label:string}
-export type Entry={n:number,time:string,level:Level,text:string,item?:string,detail:string,job:string,f:Area,node?:LogNode}
+export type LogText=string|(()=>string)
+export type Entry={n:number,time:string,level:Level,text:LogText,item?:string,detail:LogText,job:string,f:Area,node?:LogNode}
 const area=computed<Area>(()=>workflowOpen.value?'workflow':feature.value)
 export const areaName=(f:Area)=>f==='workflow'?'工作流':catalog[f].name
 const history=shallowRef<Entry[]>([])
@@ -25,11 +29,11 @@ const workflowFilters=reactive(defaults())
 export const detailFilters=computed(()=>workflowOpen.value?workflowFilters:dockFilters)
 const cleared=ref<Partial<Record<Area,number>>>({})
 let seq=0
-export function log(level:Level,text:string,detail='',item?:string,job='',f:Area=area.value,node?:LogNode,time?:string){
+export function log(level:Level,text:LogText,detail:LogText='',item?:string,job='',f:Area=area.value,node?:LogNode,time?:string){
   // 完整任务记录在磁盘，窗口只保留最近的会话行。
   if(history.value.length>=5000)history.value.splice(0,500)
   history.value.push({n:++seq,time:timestamp.format(new Date(time??Date.now())),
-    level,text:safeText(text),detail:safeText(detail),item,job:safeText(job),f,
+    level,text:typeof text==='string'?safeText(text):text,detail:typeof detail==='string'?safeText(detail):detail,item,job:safeText(job),f,
     node:node&&{...node,label:safeText(node.label)}})
   triggerRef(history)
 }
@@ -61,7 +65,7 @@ export const logNodes=computed(()=>{
   const choices=new Map<string,string>()
   const {job}=workflowFilters
   for(const r of detailScope.value){
-    if(r.f==='workflow'&&r.node&&(!job||r.job===job))choices.set(r.node.id,r.node.label)
+    if(r.f==='workflow'&&r.node&&(!job||r.job===job))choices.set(r.node.id,nodeTitle(r.node.label,t))
   }
   return choices
 })
@@ -71,12 +75,12 @@ export function selectJob(job:string){
   if(filters.node&&!logNodes.value.has(filters.node))filters.node=''
 }
 function predicate({search,job,node,level}:Filters){
-  const term=search.trim().toLowerCase()
+  const match=logSearch(search)
   return (row:Entry)=>{
     if(job&&row.job!==job)return false
     if(node&&(row.f!=='workflow'||row.node?.id!==node))return false
     if(level!=='all'&&row.level!==level)return false
-    return !term||line(row).toLowerCase().includes(term)
+    return !match||match(line(row))
   }
 }
 // 常驻区从尾部取数，打开完整日志时才对整个会话过滤、分页。
@@ -91,7 +95,17 @@ export const brief=computed(()=>{
   return tail.reverse()
 })
 export const detailRows=computed(()=>detailScope.value.filter(predicate(detailFilters.value)))
-export const line=(r:Entry)=>[r.time,areaName(r.f),r.job,levels[r.level],r.text,r.detail].filter(Boolean).join('  ')
+// Keep the filter value stable across language changes. Only presentation shortens IDs.
+export function jobName(key:string){
+  const [kind,id,part]=key.split(':')
+  if(kind==='workflow'&&id&&part)return t('流程 {0} · 第 {1} 轮',[id.slice(0,8),part])
+  if(kind==='batch'&&id&&part)return t('批次 {0} / {1}',[id.slice(0,8),part.slice(0,8)])
+  if(kind==='runtime'&&id)return t('配置-')+id.slice(0,8)
+  return key
+}
+export const entryText=(r:Entry)=>typeof r.text==='string'?r.text:safeText(r.text())
+export const entryDetail=(r:Entry)=>typeof r.detail==='string'?r.detail:safeText(r.detail())
+export const line=(r:Entry)=>[r.time,t(areaName(r.f)),jobName(r.job),t(levels[r.level]),entryText(r),entryDetail(r)].filter(Boolean).join('  ')
 export function locate(r:Pick<Entry,'item'>){
   if(!r.item)return
   if(workflowRunning.value)return inform('等待流程完成后再定位素材')
@@ -105,9 +119,12 @@ export function locate(r:Pick<Entry,'item'>){
   popup.value=''
 }
 export function clearView(){
-  if(!confirm('清空当前功能日志视图？本次会话的历史记录仍可查看。'))return
+  if(!confirm(t('清空当前功能日志视图？本次会话的历史记录仍可查看。')))return
   cleared.value[area.value]=seq
   allLogs()
 }
-log('info','工作区已就绪')
-watch(area,f=>{allLogs();log('info',f==='workflow'?'已进入工作流':'切换至'+catalog[f].name+' · 已恢复本功能参数')})
+log('info',()=>t('工作区已就绪'))
+watch(area,f=>{
+  allLogs()
+  log('info',()=>f==='workflow'?t('已进入工作流'):t('切换至{0} · 已恢复本功能参数',[t(catalog[f].name)]))
+})

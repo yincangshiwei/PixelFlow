@@ -17,11 +17,11 @@ function change(event:Event){
 }
 </script>
 <template>
- <label class="format">{{caption}}
-  <select v-if="options.length" :value="current" :aria-label="caption" :disabled="disabled"
-          :title="feature==='img2doc'?'切换格式时同步更新页面宽高':undefined" @change="change">
+ <label class="format">{{$t(caption)}}
+  <select v-if="options.length" :value="current" :aria-label="$t(caption)" :disabled="disabled"
+          :title="(feature==='img2doc'?$t('切换格式时同步更新页面宽高'):undefined)" @change="change">
    <option v-for="fmt in options" :key="fmt" :value="fmt">{{fmt.toUpperCase()}}</option>
   </select>
-  <b v-else>{{formatLabel(feature,params)}}</b>
+  <b v-else>{{$t(formatLabel(feature,params))}}</b>
  </label>
 </template>

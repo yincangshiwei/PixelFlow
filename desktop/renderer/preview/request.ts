@@ -1,8 +1,9 @@
-import {computed,ref,shallowReactive,onMounted,onBeforeUnmount,watch,type Ref} from 'vue'
+import {computed,ref,shallowRef,shallowReactive,onMounted,onBeforeUnmount,watch,type Ref} from 'vue'
 import {clone,type Item} from '../domain/catalog'
 import {feature,mode,options,scope,scopeParams,ready,epoch,refreshSource} from '../workspace/editor'
 import {resultIndex,results} from '../workspace/gallery'
 import {message,popup,inform} from '../shared/browser'
+import {t} from '../i18n'
 import type {Preview} from '../../../contracts/responses.mts'
 import type {Viewport} from '../../../contracts/requests.mts'
 
@@ -38,7 +39,7 @@ const host=window.pixelHost.engine
 const indices=computed(()=>new Map(scope.value.map((item,index)=>[item.id,index+1])))
 export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLElement|undefined>){
  const slot=crypto.randomUUID()
- const visible=ref(false),url=ref(''),error=ref(''),info=ref<Preview>()
+ const visible=ref(false),url=ref(''),error=shallowRef<unknown>(),info=ref<Preview>()
  const retry=ref(0)
  const args=computed(()=>{
    if(!ready.value||!visible.value)return
@@ -96,12 +97,12 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
        info.value=data
        url.value='pf-preview://image/'+data.resource_id
        expiry=window.setTimeout(()=>{retry.value++},Math.max(1000,data.expires_at-Date.now()-5000))
-     }catch(e){if(seq===revision)error.value=message(e)}
+     }catch(e){if(seq===revision)error.value=e}
    },single?60:130)
    cleanup(()=>{
      clearTimeout(timer);clearTimeout(expiry);dequeue(slot)
      if([...imageSrRequests].some(job=>job.slot===slot&&job.revision===seq))
-       void host['preview.cancel']({slot,revision:seq}).catch(error=>inform('取消预览失败 · '+message(error)))
+       void host['preview.cancel']({slot,revision:seq}).catch(error=>inform(t('取消预览失败 · ')+message(error)))
    })
  },{immediate:true})
  const tile=ref<{url:string,style:Record<string,string>,clip:string,loaded:boolean}>()
@@ -131,7 +132,7 @@ export function usePreview(props:{item:Item,original?:boolean},element:Ref<HTMLE
        [left+' '+top,right+' '+top,right+' '+bottom,left+' '+bottom,left+' '+top].join(',')+')'
      tile.value={url:'pf-preview://image/'+result.resource_id,clip,loaded:false,
        style:{left,top,width:width*100/data.width+'%',height:height*100/data.height+'%'}}
-   }catch(e){if(data===info.value&&tileSeq===seq)error.value=message(e)}
+   }catch(e){if(data===info.value&&tileSeq===seq)error.value=e}
  }
  watch(info,()=>{tile.value=undefined})
  function reload(){

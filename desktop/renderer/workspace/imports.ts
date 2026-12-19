@@ -7,6 +7,8 @@ import {log} from '../jobs/logs'
 import {inform,message,popup} from '../shared/browser'
 import {stage,recalculate} from './editor'
 import {plannedPage} from './navigation'
+import {importOrigin} from '../../engine-text.mts'
+import {diagnostic,t} from '../i18n'
 
 export const importing=ref(false)
 export const importLocked=()=>!!(running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value)
@@ -20,12 +22,15 @@ async function receive(get:()=>Promise<ImportResult>){
     if(!entries.length&&skipped.length)recalculate()
     if(entries.length&&stage.value==='results')stage.value='draft'
     if(entries.length||skipped.length){
-      const summary='添加 '+entries.length+' 张素材'+(skipped.length?' · 跳过 '+skipped.length+' 项':'')
-      log(skipped.length?'warn':'info',summary,[...entries.filter(e=>e.origin).map(e=>e.origin+' → '+e.path),...skipped.map(s=>s.path+' · '+s.reason)].join('\n'))
-      if(duplicates.value.size)log('warn','存在同名图片，请核对清单',[...duplicates.value].join('、'))
-      inform(summary)
+      const added=entries.length,ignored=skipped.length
+      const summary=()=>ignored?t('添加 {0} 张素材 · 跳过 {1} 项',[added,ignored]):t('添加 {0} 张素材',[added])
+      const origins=entries.flatMap(({origin,path})=>origin?[{origin,path}]:[])
+      log(ignored?'warn':'info',summary,()=>[...origins.map(e=>importOrigin(e.origin,t)+' → '+e.path),...skipped.map(s=>
+        importOrigin(s.path,t)+' · '+(s.reason==='已导入'?t(s.reason,[],'duplicate'):diagnostic(s.reason)))].join('\n'))
+      if(duplicates.value.size)log('warn',()=>t('存在同名图片，请核对清单'),[...duplicates.value].join('、'))
+      inform(summary())
     }
-  }catch(error){recalculate();inform(message(error));log('error','素材导入失败',message(error))}
+  }catch(error){recalculate();inform(message(error));log('error',()=>t('素材导入失败'),()=>message(error))}
   finally{importing.value=false}
 }
 export function choose(kind:Pick){return receive(()=>window.pixelHost.importDialog(kind))}

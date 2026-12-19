@@ -1,12 +1,15 @@
 import {computed,reactive,ref,shallowRef,watch} from 'vue'
-import {nodeLabel,parseFlow,validateFlow} from '../domain/workflow'
+import {nodeLabel,parseFlow,collectFlowErrors,formatFlowError,type FlowError} from '../domain/workflow'
+import {isHostIssue,wasCancelled,type HostIssue} from '../../host-issue.mts'
 import {clone} from '../domain/catalog'
 import {epoch,policy,ready} from '../workspace/editor'
 import {items,checked,selected,entryScope,acceptWrittenSource} from '../workspace/materials'
-import {inform,load,message,persist,popup} from '../shared/browser'
-import {log,allLogs} from '../jobs/logs'
+import {inform,load,message,rawMessage,persist,popup} from '../shared/browser'
+import {log,allLogs,type LogText} from '../jobs/logs'
 import {workflowOpen,workflowRunning,nodePanelHidden} from './session'
 import {graph,revealNode,selectedId,loadFlow} from './document'
+import {diagnostic,t} from '../i18n'
+import {nodeTitle,stepSummary,workflowInput} from '../../engine-text.mts'
 import type {WorkflowEvent,WorkflowJob,WorkflowPlan,WorkflowSummary} from '../../../contracts/responses.mts'
 
 const host=window.pixelHost,api=host.engine
@@ -17,21 +20,31 @@ watch(limit,n=>persist('concurrentNodes',n))
 
 export const stateNames={idle:'待运行',waiting:'等待中',running:'运行中',done:'已完成',failed:'失败',blocked:'已阻塞',cancelled:'已取消'}
 type State=keyof typeof stateNames
-type Status={state:State,detail:string,origin?:string}
+type Status={state:State,detail:string,origin?:string,params?:unknown[],display?:'source'|'summary'|'running'|'message'}
 export const states=reactive(new Map<string,Status>())
 export const stateOf=(id:string)=>states.get(id)?.state??'idle'
 const byState=(state:State)=>computed(()=>[...states.keys()].filter(id=>stateOf(id)===state))
 export const completed=byState('done'),failed=byState('failed'),active=byState('running'),blocked=byState('blocked')
-export const outcome=ref(''),lastJob=ref('')
+const result=shallowRef<string|{status:string,count:unknown}|{message:string}>('')
+export const outcome=computed(()=>{
+ const value=result.value
+ if(typeof value==='string')return diagnostic(value)
+ return 'message' in value?t(value.message):t('{0} · 已写出 {1} 个文件',[t(value.status),value.count])
+})
+export const lastJob=ref('')
 export const currentRun=shallowRef<WorkflowJob>()
 export const receipt=reactive(new Map<string,{version:string,pages:number}>())
 export const runs=shallowRef<WorkflowSummary[]>([])
 export const canRetry=ref(false)
 export const planning=ref(false)
 const prepared=shallowRef<WorkflowPlan>()
-const errors=ref<string[]>([])
-export const preview=computed(()=>({errors:errors.value,outputs:prepared.value?.outputs??[],steps:prepared.value?.steps??[]}))
-export const needsPermission=computed(()=>errors.value.some(s=>s.includes('授权路径')))
+const errors=shallowRef<(string|FlowError|HostIssue)[]>([])
+export const preview=computed(()=>({
+ errors:planning.value?[t('正在核对文件、依赖和目标…')]:errors.value.map(error=>
+   typeof error==='string'?diagnostic(error):isHostIssue(error)?message(error):formatFlowError(error,t)),
+ outputs:prepared.value?.outputs??[],steps:prepared.value?.steps??[],
+}))
+export const needsPermission=computed(()=>errors.value.some(error=>isHostIssue(error)&&error.pfIssue==='workflowPermission'))
 export const canStart=computed(()=>!currentRun.value&&!planning.value&&!!prepared.value&&!errors.value.length)
 const labels=computed(()=>new Map(graph.value.nodes.map(n=>[n.id,nodeLabel(graph.value,n)])))
 export function locateFailure(id=failed.value[(failed.value.indexOf(selectedId.value)+1)%failed.value.length]){
@@ -46,7 +59,7 @@ let restoring=false,reviewing=false,launching=false,stopping=false,buffer:Workfl
 let previousIssue=''
 function report(title:string,err:unknown){
  const reason=message(err)
- log(reason.includes('已取消')?'info':'error',title+' · '+reason,'',undefined,'','workflow')
+ log(wasCancelled(err)?'info':'error',()=>t(title)+' · '+message(err),'',undefined,'','workflow')
  inform(reason)
 }
 const signature=computed(()=>JSON.stringify({
@@ -58,7 +71,7 @@ function clear(){
  sequence=0
  currentRun.value=undefined
  receipt.clear();states.clear()
- outcome.value='';lastJob.value='';canRetry.value=false
+ result.value='';lastJob.value='';canRetry.value=false
 }
 export function refreshPlan(){
  if(workflowRunning.value||restoring)return
@@ -68,10 +81,9 @@ export function refreshPlan(){
  prepared.value=undefined
  planning.value=false
  if(!ready.value||!workflowOpen.value)return
- errors.value=validateFlow(graph.value)
+ errors.value=collectFlowErrors(graph.value)
  if(errors.value.length)return
  planning.value=true
- errors.value=['正在核对文件、依赖和目标…']
  timer=window.setTimeout(async()=>{
   let request:Promise<WorkflowPlan>|undefined
   try{
@@ -88,9 +100,10 @@ export function refreshPlan(){
    if(token===revision){prepared.value=result;errors.value=[];previousIssue=''}
   }catch(e){
    if(token!==revision)return
-   const reason=message(e)
-   errors.value=[reason]
-   if(previousIssue!==reason)log('error','工作流清单核对失败 · '+reason,'',undefined,'','workflow')
+   const problem=isHostIssue(e)?e:rawMessage(e)
+   const reason=JSON.stringify(problem)
+   errors.value=[problem]
+   if(previousIssue!==reason)log('error',()=>t('工作流清单核对失败 · ')+message(problem),'',undefined,'','workflow')
    previousIssue=reason
   }
   finally{
@@ -109,63 +122,80 @@ export async function authorize(){
  try{if(await host.allowWorkflow(clone(graph.value)))refreshPlan()}
  catch(e){report('工作流授权失败',e)}
 }
-const jobLabel=(job:WorkflowJob)=>'流程 '+job.run_id.slice(0,8)+' · 第 '+job.attempt+' 轮'
+export const workflowSource=(source:string)=>workflowInput(source,t)
+export function statusDetail(status:Status){
+ switch(status.display){
+  case 'source':return workflowSource(status.detail)
+  case 'summary':return stepSummary(status.detail,t)
+  case 'running':return t('运行中 · {0}',[stepSummary(status.detail,t)])
+  case 'message':return t(status.detail,status.params)
+  default:return diagnostic(status.detail)
+ }
+}
+const jobKey=(job:WorkflowJob)=>'workflow:'+job.run_id+':'+job.attempt
 const loggedSequence=new Map<string,number>()
 function apply(e:WorkflowEvent,replay=false){
  if(e.run_id!==currentRun.value?.run_id||e.seq<=sequence)return
  sequence=e.seq
- const p=e.payload,id=e.node_id??'',label=labels.value.get(id)??id
- const job=jobLabel(e)
+ const p=e.payload,id=e.node_id??'',label=labels.value.get(id)??String(p.node_label||id)
+ const job=jobKey(e)
  const set=(state:State,detail:string,origin?:string)=>states.set(id,{state,detail,origin})
- let title='',detail='',level:Parameters<typeof log>[0]='info'
+ const warnings=Array.isArray(p.warnings)?p.warnings:[]
+ let title:()=>string,detail:LogText='',level:Parameters<typeof log>[0]='info'
  switch(e.type){
   case 'started':
    lastJob.value=job
-   for(const step of preview.value.steps)states.set(step.id,{state:'waiting',detail:'等待上游与执行位置'})
-   title=(e.attempt===1?'启动':'重试')+' · 并行上限 '+p.concurrency
+   for(const step of preview.value.steps)states.set(step.id,{state:'waiting',detail:'等待上游与执行位置',display:'message'})
+   title=()=>t('{0} · 并行上限 {1}',[t(e.attempt===1?'启动':'重试'),p.concurrency])
    break
   case 'running':
-   title='运行中 · '+p.detail;detail=String(p.source||'');set('running',detail||title)
+   title=()=>t('运行中 · {0}',[stepSummary(String(p.detail),t)]);detail=()=>workflowSource(String(p.source||''))
+   states.set(id,{state:'running',detail:String(p.source||p.detail),display:p.source?'source':'running'})
    break
   case 'processing':
-   title='处理 '+p.order+' / '+p.total;detail=[p.source,p.path].filter(Boolean).join('\n')
-   set('running',title);break
+   title=()=>t('处理 {0} / {1}',[p.order,p.total]);detail=[p.source,p.path].filter(Boolean).join('\n')
+   states.set(id,{state:'running',detail:'处理 {0} / {1}',params:[p.order,p.total],display:'message'});break
   case 'processed':
-   title='完成 '+p.order+' / '+p.total+(p.backend?' · '+p.backend:'')
-   detail=[p.source,...(Array.isArray(p.warnings)?p.warnings:[])].filter(Boolean).join('\n')
-   if(Array.isArray(p.warnings)&&p.warnings.length)level='warn'
+   title=()=>t('完成 {0} / {1}',[p.order,p.total])+(p.backend?' · '+p.backend:'')
+   detail=()=>[p.source,...warnings.map(diagnostic)].filter(Boolean).join('\n')
+   if(warnings.length)level='warn'
    break
   case 'committing':return
   case 'committed':
-   title=p.aux?'透明副本已写出':'文件已写出'
+   title=()=>t(p.aux?'透明副本已写出':'文件已写出')
    detail=String(p.path);level='ok'
    if(!replay&&p.version)acceptWrittenSource(detail,String(p.version))
    receipt.set(detail,{version:String(p.version),pages:Number(p.pages)||1});break
   case 'reused':case 'succeeded':
-   title=String(p.detail);level='ok';set('done',title);break
+   title=()=>stepSummary(String(p.detail),t);level='ok'
+   states.set(id,{state:'done',detail:String(p.detail),display:'summary'});break
   case 'cancelled':case 'failed':case 'blocked':
-   title=stateNames[e.type]+' · '+String(p.reason)
+   const state=stateNames[e.type]
+   title=()=>t(state)+' · '+diagnostic(p.reason)
    level=e.type==='failed'?'error':'warn'
    set(e.type,String(p.reason),typeof p.origin==='string'?p.origin:undefined);break
   case 'finished':
    level=p.status==='completed'?'ok':p.status==='failed'?'error':'warn'
-   title=(p.status==='completed'?'已完成':p.status==='cancelled'?'已取消':'运行失败')+' · 已写出 '+p.count+' 个文件'
-   detail=[p.reason,...(Array.isArray(p.warnings)?p.warnings:[]),'最高并行 '+p.peak+' 个节点，耗时 '+p.elapsed_ms+' ms'].filter(Boolean).join('\n')
-   if(level==='ok'&&Array.isArray(p.warnings)&&p.warnings.length)level='warn'
-   outcome.value=title
+   const finished={status:p.status==='completed'?'已完成':p.status==='cancelled'?'已取消':'运行失败',count:p.count}
+   result.value=finished
+   title=()=>t('{0} · 已写出 {1} 个文件',[t(finished.status),finished.count])
+   detail=()=>[diagnostic(p.reason),...warnings.map(diagnostic),p.peak===1?t('最高并行 1 个节点，耗时 {0} ms',[p.elapsed_ms]):
+     t('最高并行 {0} 个节点，耗时 {1} ms',[p.peak,p.elapsed_ms])].filter(Boolean).join('\n')
+   if(level==='ok'&&warnings.length)level='warn'
    if(!replay){
     canRetry.value=p.status!=='completed'
     workflowRunning.value=false;stopping=false
     for(const [key,s] of states)if(s.state==='running'||s.state==='waiting')
-      states.set(key,{state:'cancelled',detail:String(p.reason||'任务已停止')})
-    inform(String(p.reason||title))
+      states.set(key,{state:'cancelled',detail:String(p.reason||'任务已停止'),display:p.reason?undefined:'message'})
+    inform(p.reason?diagnostic(p.reason):title())
    }
    break
+  default:return
  }
  if(e.seq>(loggedSequence.get(e.run_id)??0)){
   loggedSequence.set(e.run_id,e.seq)
   if(loggedSequence.size>50)loggedSequence.delete(loggedSequence.keys().next().value!)
-  log(level,(label?label+' · ':'')+title,detail,undefined,job,'workflow',id?{id,label}:undefined,e.time)
+  log(level,()=>(label?nodeTitle(label,t)+' · ':'')+title(),detail,undefined,job,'workflow',id?{id,label}:undefined,e.time)
  }
 }
 async function replay(run_id:string,history:boolean){
@@ -188,7 +218,7 @@ host.onWorkflow(incoming)
 host.onFault(reason=>{
  if(workflowRunning.value){
   workflowRunning.value=false
-  outcome.value=reason
+  result.value=reason
   canRetry.value=false
  }
 })
@@ -212,11 +242,11 @@ export async function run(retry=false){
   if(!retry)clear()
   allLogs()
   states.clear()
-  for(const s of plan.steps)states.set(s.id,{state:'waiting',detail:'等待调度'})
+  for(const s of plan.steps)states.set(s.id,{state:'waiting',detail:'等待调度',display:'message'})
   currentRun.value=job
   canRetry.value=false
-  lastJob.value=jobLabel(job)
-  outcome.value=''
+  lastJob.value=jobKey(job)
+  result.value=''
   launching=false
   for(const e of buffer)incoming(e)
   if(stopping){stopping=false;await stop()}
@@ -230,8 +260,8 @@ export async function recent(){
  try{
   const result=await api['workflow.list']({})
   runs.value=result.runs
-  for(const reason of result.problems)log('error',reason,'',undefined,'','workflow')
-  if(result.problems.length)inform(result.problems[0])
+  for(const reason of result.problems)log('error',()=>diagnostic(reason),'',undefined,'','workflow')
+  if(result.problems.length)inform(diagnostic(result.problems[0]))
  }catch(e){report('读取工作流记录失败',e)}
 }
 export async function review(run_id:string){
@@ -255,12 +285,12 @@ export async function review(run_id:string){
   await replay(run_id,true)
   if(currentRun.value?.run_id!==run_id)return
   for(const [key,v] of Object.entries(state.nodes)){
-   if(v==='success')states.set(key,{state:'done',detail:'已完成'})
+   if(v==='success')states.set(key,{state:'done',detail:'已完成',display:'message'})
    else if(state.status==='interrupted'||!states.has(key))
-    states.set(key,{state:v,detail:state.reasons[key]||'任务中断',origin:state.origins[key]})
+    states.set(key,{state:v,detail:state.reasons[key]||'任务中断',origin:state.origins[key],display:state.reasons[key]?undefined:'message'})
   }
-  lastJob.value=jobLabel(state)
-  if(state.status==='interrupted')outcome.value='上次运行中断，已载入提交记录'
+  lastJob.value=jobKey(state)
+  if(state.status==='interrupted')result.value={message:'上次运行中断，已载入提交记录'}
   canRetry.value=state.status!=='completed'&&state.status!=='running'
  }catch(e){report('读取工作流详情失败',e)}
  finally{restoring=false;reviewing=false}

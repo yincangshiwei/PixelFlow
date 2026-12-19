@@ -7,7 +7,7 @@
 .library-head{padding:0 19px 0 24px;border-bottom:1px solid var(--border)}
 .library-head h2{font-size:18px;width:165px;gap:9px}
 .library-head h2 svg.lucide[width]{width:21px;height:21px}
-.library-head button[aria-label="关闭全部工具"]{margin-left:auto}
+.library-head .library-close{margin-left:auto}
 .tool-search{
  height:37px;width:min(510px,58%);display:flex;align-items:center;gap:9px;padding:0 9px 0 12px;
  background:var(--soft);border:1px solid var(--border);color:var(--muted);border-radius:8px

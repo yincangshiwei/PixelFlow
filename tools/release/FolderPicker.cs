@@ -8,13 +8,13 @@ internal static class FolderPicker {
                PathMustExist=0x800, DontAddToRecent=0x02000000, FileSystemPath=0x80058000;
     const int Cancelled = unchecked((int)0x800704C7);
 
-    internal static string Choose(IntPtr owner, string initialParent) {
+    internal static string Choose(IntPtr owner, string initialParent, bool english) {
         var dialog = (IFileDialog)new FileOpenDialog();
         try {
             dialog.SetOptions(dialog.GetOptions() | PickFolders | ForceFileSystem | PathMustExist |
                               NoChangeDir | DontAddToRecent);
-            dialog.SetTitle("选择安装位置的父目录");
-            dialog.SetOkButtonLabel("选择此目录");
+            dialog.SetTitle(english ? "Choose the parent folder for installation" : "选择安装位置的父目录");
+            dialog.SetOkButtonLabel(english ? "Select folder" : "选择此目录");
             Guid iid = typeof(IShellItem).GUID;
             IShellItem start;
             if (Directory.Exists(initialParent) &&

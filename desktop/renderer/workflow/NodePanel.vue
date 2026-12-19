@@ -48,41 +48,41 @@ function change(n:FlowNode,key:string,value:string|boolean){
 </script>
 <template>
 <aside ref="panel" class="flow-panel">
- <header class="row"><h2><SlidersHorizontal/>{{selectedEdge?'连线属性':'节点属性'}}</h2>
-  <span class="flex"/><button v-if="node||selectedEdge" :disabled="workflowRunning" class="quiet icon" :aria-label="selectedEdge?'删除连线':'删除节点'" title="删除选中项 (Del)" @click="removeSelection"><Trash2/></button>
+ <header class="row"><h2><SlidersHorizontal/>{{selectedEdge?$t("连线属性"):$t("节点属性")}}</h2>
+  <span class="flex"/><button v-if="node||selectedEdge" :disabled="workflowRunning" class="quiet icon" :aria-label="(selectedEdge?$t('删除连线'):$t('删除节点'))" :title="$t('删除选中项 (Del)')" @click="removeSelection"><Trash2/></button>
  </header>
  <NodeStatus v-if="node" :id="node.id"/>
  <fieldset :disabled="workflowRunning" class="flow-settings" v-if="node" :key="node.id">
   <section class="stack">
-   <h2><component :is="nodeIcon(node.kind)"/>{{titles[node.kind]}}<small> #{{graph.nodes.indexOf(node)+1}}</small></h2>
+   <h2><component :is="nodeIcon(node.kind)"/>{{$t(titles[node.kind])}}<small> #{{graph.nodes.indexOf(node)+1}}</small></h2>
    <template v-if="node.kind==='source'">
-    <label class="row"><input type="radio" name="flow-source" :checked="!node.params.selected" @change="change(node,'selected',false)">全部素材 {{items.length}} 张</label>
-    <label class="row"><input type="radio" name="flow-source" :checked="node.params.selected" @change="change(node,'selected',true)">仅勾选 {{selected.length}} 张</label>
-    <div class="row"><button :disabled="importing" title="选择图片、相机 RAW 或 HTML、DOCX、PDF 文档抽图" @click="choose('files')"><FilePlus2/>添加文件</button><button :disabled="importing" @click="choose('folders')"><FolderOpen/>文件夹</button></div>
-    <small>和预览区共用素材及勾选。保存模板只记录使用范围。</small>
+    <label class="row"><input type="radio" name="flow-source" :checked="!node.params.selected" @change="change(node,'selected',false)">{{ $t("全部素材 {0} 张", [items.length]) }}</label>
+    <label class="row"><input type="radio" name="flow-source" :checked="node.params.selected" @change="change(node,'selected',true)">{{ $t("仅勾选 {0} 张", [selected.length]) }}</label>
+    <div class="row"><button :disabled="importing" :title="$t('选择图片、相机 RAW 或 HTML、DOCX、PDF 文档抽图')" @click="choose('files')"><FilePlus2/>{{ $t("添加文件") }}</button><button :disabled="importing" @click="choose('folders')"><FolderOpen/>{{ $t("文件夹") }}</button></div>
+    <small>{{ $t("和预览区共用素材及勾选。保存模板只记录使用范围。") }}</small>
    </template>
    <template v-else-if="node.kind==='path'">
-    <label class="field">绝对目录路径<input list="flow-dirs" type="text" aria-label="绝对目录路径" :value="node.params.path" placeholder="填写或选择目录" @focus="checkpoint" @input="node.params.path=($event.target as HTMLInputElement).value"></label>
+    <label class="field">{{ $t("绝对目录路径") }}<input list="flow-dirs" type="text" :aria-label="$t('绝对目录路径')" :value="node.params.path" :placeholder="$t('填写或选择目录')" @focus="checkpoint" @input="node.params.path=($event.target as HTMLInputElement).value"></label>
     <datalist id="flow-dirs"><option v-for="dir in folders" :key="dir" :value="dir"/></datalist>
     <DirectoryPicker :node="node"/>
-    <button @click="browse(node)"><FolderOpen/>仅选择输出路径</button>
-    <small>目录可直接连到多个功能的“图片 / 目录”输入。导出的 JSON 会包含路径。</small>
+    <button @click="browse(node)"><FolderOpen/>{{ $t("仅选择输出路径") }}</button>
+    <small>{{ $t("目录可直接连到多个功能的“图片 / 目录”输入。导出的 JSON 会包含路径。") }}</small>
    </template>
-   <p v-else-if="node.kind==='folder'">原目录递归读取可用图片。上游的保存目录只读取本批成功写出的图片。</p>
+   <p v-else-if="node.kind==='folder'">{{ $t("原目录递归读取可用图片。上游的保存目录只读取本批成功写出的图片。") }}</p>
    <template v-else-if="node.kind==='output'">
-    <small v-if="keepsInputName(graph,node)">覆盖时沿用输入文件名和格式。</small>
+    <small v-if="keepsInputName(graph,node)">{{ $t("覆盖时沿用输入文件名和格式。") }}</small>
     <template v-else>
-     <label class="field">输出名称<input aria-label="输出名称" :value="node.params.name" @focus="checkpoint" @input="node.params.name=($event.target as HTMLInputElement).value" maxlength="240"></label>
-     <small>连接图片或文档，底部配置输出目录。自动沿用上游格式，多文件追加序号。</small>
+     <label class="field">{{ $t("输出名称") }}<input :aria-label="$t('输出名称')" :value="node.params.name" @focus="checkpoint" @input="node.params.name=($event.target as HTMLInputElement).value" maxlength="240"></label>
+     <small>{{ $t("连接图片或文档，底部配置输出目录。自动沿用上游格式，多文件追加序号。") }}</small>
     </template>
    </template>
    <template v-else>
-    <div class="row"><select aria-label="载入节点预设" class="flex" value="" @change="loadParams(node,$event)">
-     <option value="" disabled>{{node.preset||'载入预设或功能草稿'}}</option>
-     <option value="default">默认预设</option><option value="draft">复制当前功能草稿</option>
+    <div class="row"><select :aria-label="$t('载入节点预设')" class="flex" value="" @change="loadParams(node,$event)">
+     <option value="" disabled>{{node.preset||$t("载入预设或功能草稿")}}</option>
+     <option value="default">{{ $t("默认预设") }}</option><option value="draft">{{ $t("复制当前功能草稿") }}</option>
      <option v-for="(p,i) in profiles" :key="p.name" :value="i">{{p.name}}</option>
     </select></div>
-    <div class="row spread"><p>{{describe(node,graph)}}</p><button @click="editingNode=node;popup='flow-node'"><SlidersHorizontal/>编辑完整参数</button></div>
+    <div class="row spread"><p>{{describe(node,graph)}}</p><button @click="editingNode=node;popup='flow-node'"><SlidersHorizontal/>{{ $t("编辑完整参数") }}</button></div>
     <RuntimeLink v-if="node.kind==='transparent_image'" :model="node.params.matting_model"/>
     <RuntimeLink v-else-if="node.kind==='upscale'" :engine="node.params.engine"/>
    </template>
@@ -91,20 +91,20 @@ function change(n:FlowNode,key:string,value:string|boolean){
   <NodeOutput :node="node"/>
  </fieldset>
  <section v-else-if="selectedEdge" class="stack">
-  <b>{{titles[find(selectedEdge.from).kind]}} → {{titles[find(selectedEdge.to).kind]}}</b>
-  <small>传递{{selectedEdge.port==='saved'?'本批保存目录':typeName(outputType(find(selectedEdge.from)))}}</small>
-  <button :disabled="workflowRunning" @click="removeSelection"><Unlink/>断开连线</button>
+  <b>{{$t(titles[find(selectedEdge.from).kind])}} → {{$t(titles[find(selectedEdge.to).kind])}}</b>
+  <small>{{ $t("传递{0}", [selectedEdge.port==='saved'?$t("本批保存目录"):typeName(outputType(find(selectedEdge.from)))]) }}</small>
+  <button :disabled="workflowRunning" @click="removeSelection"><Unlink/>{{ $t("断开连线") }}</button>
  </section>
  <section v-else-if="!graph.nodes.length" class="stack">
-  <h2><Workflow/>从哪里开始</h2>
-  <p>有现成素材时，选择官方模板就能带入当前素材。也可以从节点库拖入「当前素材」或「目录路径」。</p>
-  <small>选中节点后可在这里调整参数。常用的流程可以保存到「我的模板」。</small>
+  <h2><Workflow/>{{ $t("从哪里开始") }}</h2>
+  <p>{{ $t("有现成素材时，选择官方模板就能带入当前素材。也可以从节点库拖入「当前素材」或「目录路径」。") }}</p>
+  <small>{{ $t("选中节点后可在这里调整参数。常用的流程可以保存到「我的模板」。") }}</small>
  </section>
  <section v-else class="stack">
   <h2><Workflow/>{{graph.name}}</h2>
-  <p>选中节点查看参数，双击功能节点直接编辑。选中连线后按 Delete 断开。</p>
-  <small>图片与目录都能直连功能输入。用保存目录串联时，下游只识别上一步本批生成的图片。</small>
+  <p>{{ $t("选中节点查看参数，双击功能节点直接编辑。选中连线后按 Delete 断开。") }}</p>
+  <small>{{ $t("图片与目录都能直连功能输入。用保存目录串联时，下游只识别上一步本批生成的图片。") }}</small>
  </section>
- <section v-if="graph.nodes.length&&preview.errors.length" class="flow-errors stack"><b>待处理 {{preview.errors.length}} 项</b><p v-for="(msg,i) in preview.errors" :key="i">{{msg}}</p></section>
+ <section v-if="graph.nodes.length&&preview.errors.length" class="flow-errors stack"><b>{{ $t("待处理 {0} 项", [preview.errors.length]) }}</b><p v-for="(msg,i) in preview.errors" :key="i">{{msg}}</p></section>
 </aside>
 </template>

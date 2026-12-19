@@ -12,6 +12,7 @@ import {graph,select,activeTemplate,loadFlow,markSaved,renameTemplate} from './d
 import {officialTemplates} from './official'
 import {useLibrary} from './templateLibrary'
 import {titles} from './nodes'
+import {t} from '../i18n'
 
 const {data,upsert,remove,setGroup,skipped}=useLibrary(policy.desktop)
 const saving=popup.value==='flow-save'
@@ -26,11 +27,16 @@ const duplicate=computed(()=>data.value.groups.includes(newGroup.value))
 const icons:Record<string,typeof Layers>={'压缩转换':Layers,'商品图片':Package,'文档排版':FileText}
 const entries=computed(()=>mine.value?
  data.value.entries.map(user=>({name:user.flow.name,group:user.group,user,
-  description:user.flow.nodes.length?user.flow.nodes.length+' 个节点 · '+[...new Set(user.flow.nodes.map(n=>titles[n.kind]))].join('、'):'空白流程'})):
+  description:user.flow.nodes.length?user.flow.nodes.length+t(' 个节点 · ')+[...new Set(user.flow.nodes.map(n=>t(titles[n.kind])))].join(', '):t('空白流程')})):
  officialTemplates.map(t=>({...t,user:undefined})))
 const groups=computed(()=>mine.value?data.value.groups:[...new Set(officialTemplates.map(t=>t.group))])
-const visible=computed(()=>entries.value.filter(e=>(!filter.value||filter.value===e.group)&&
- [e.name,e.group,e.description].join(' ').toLowerCase().includes(search.value.trim().toLowerCase())))
+const visible=computed(()=>entries.value.filter(entry=>{
+ if(filter.value&&filter.value!==entry.group)return false
+ const labels=[entry.name,entry.group,entry.description]
+ const words=mine.value?[...labels,groupLabel(entry.group)]:[...labels,...labels.map(label=>t(label))]
+ return words.join(' ').toLowerCase().includes(search.value.trim().toLowerCase())
+}))
+const groupLabel=(value:string)=>mine.value&&value!==ungrouped?value:t(value)
 const pickable=!!window.pixelHost
 function tab(value:boolean){
  mine.value=value;filter.value='';search.value=''
@@ -45,7 +51,7 @@ function finishGroup(){
  filter.value=newGroup.value;groupAction.value='';search.value=''
 }
 function deleteGroup(){
- if(!confirm('删除分组「'+filter.value+'」？组内模板将保留在「未分组」。'))return
+ if(!confirm(t('删除分组「{0}」？组内模板将保留在「未分组」。',[filter.value])))return
  if(setGroup(filter.value,'')){filter.value=ungrouped;search.value=''}
 }
 function editEntry(entry:UserTemplate){
@@ -53,7 +59,7 @@ function editEntry(entry:UserTemplate){
 }
 function deleteEntry(entry:UserTemplate){
  const key=entry.flow.name
- if(confirm('删除我的模板「'+key+'」？当前画布将保留。')&&remove(key))renameTemplate(key,'')
+ if(confirm(t('删除我的模板「{0}」？当前画布将保留。',[key]))&&remove(key))renameTemplate(key,'')
 }
 function save(){
  const title=name.value.trim(),destination=group.value.trim()||ungrouped
@@ -68,7 +74,7 @@ function save(){
    edit.value=undefined;filter.value=destination;search.value=''
   }else{
    markSaved(title);popup.value=''
-   inform('已保存到我的模板 · '+destination)
+   inform(t('已保存到我的模板 · ')+(destination===ungrouped?t(ungrouped):destination))
   }
  }catch(e){inform((e as Error).message)}
 }
@@ -101,92 +107,92 @@ async function browse(i:number){
 }
 </script>
 <template>
- <Modal :title="saving?'保存模板':'工作流模板'" :small="saving||!!edit||!!groupAction">
+ <Modal :title="saving?$t('保存模板'):$t('工作流模板')" :small="saving||!!edit||!!groupAction">
   <form v-if="saving||edit" class="stack" @submit.prevent="save">
-   <h2 v-if="edit">编辑模板</h2>
-   <label class="field">模板名称<input aria-label="模板名称" v-model="name" maxlength="240" autofocus @focus="($event.target as HTMLInputElement).select()"></label>
-   <label class="field">模板分组<input aria-label="模板分组" list="flow-groups" v-model="group" maxlength="60" placeholder="未分组，可选择或输入新分组" @focus="($event.target as HTMLInputElement).select()"></label>
-   <datalist id="flow-groups"><option v-for="g in data.groups" :key="g" :value="g"/></datalist>
-   <small>可以输入新分组名称。留空则放入「未分组」。</small>
-   <p v-if="conflict" class="warning">「{{conflict.group}}」已有同名模板。{{edit?'请换个名称。':'确认覆盖会替换该模板并使用本次分组。'}}</p>
-   <p v-if="saving">保存节点、参数和连线，不包含图片文件。桌面目录随系统适配，其他目录在加载时指定。</p>
-   <div class="end"><button type="button" @click="edit?edit=undefined:popup=''">取消</button>
-    <button class="primary" :disabled="!name.trim()||!!(edit&&conflict)">{{edit?'保存修改':conflict?'确认覆盖':'确认保存'}}</button></div>
+   <h2 v-if="edit">{{ $t("编辑模板") }}</h2>
+   <label class="field">{{ $t("模板名称") }}<input :aria-label="$t('模板名称')" v-model="name" maxlength="240" autofocus @focus="($event.target as HTMLInputElement).select()"></label>
+   <label class="field">{{ $t("模板分组") }}<input :aria-label="$t('模板分组')" list="flow-groups" v-model="group" maxlength="60" :placeholder="$t('未分组，可选择或输入新分组')" @focus="($event.target as HTMLInputElement).select()"></label>
+   <datalist id="flow-groups"><option v-for="g in data.groups" :key="g" :value="g" :label="g===ungrouped?$t(ungrouped):g"/></datalist>
+   <small>{{ $t("可以输入新分组名称。留空则放入「未分组」。") }}</small>
+   <p v-if="conflict" class="warning">{{ $t("「{0}」已有同名模板。{1}", [conflict.group===ungrouped?$t(ungrouped):conflict.group, edit?$t("请换个名称。"):$t("确认覆盖会替换该模板并使用本次分组。")]) }}</p>
+   <p v-if="saving">{{ $t("保存节点、参数和连线，不包含图片文件。桌面目录随系统适配，其他目录在加载时指定。") }}</p>
+   <div class="end"><button type="button" @click="edit?edit=undefined:popup=''">{{ $t("取消") }}</button>
+    <button class="primary" :disabled="!name.trim()||!!(edit&&conflict)">{{edit?$t("保存修改"):conflict?$t("确认覆盖"):$t("确认保存")}}</button></div>
   </form>
   <form v-else-if="groupAction" class="stack" @submit.prevent="finishGroup">
-   <h2>{{groupAction==='new'?'新建分组':'重命名分组'}}</h2>
-   <label class="field">分组名称<input aria-label="分组名称" v-model="groupText" maxlength="60" autofocus @focus="($event.target as HTMLInputElement).select()"></label>
-   <small v-if="duplicate&&(groupAction==='new'||newGroup!==filter)" class="warning">已有同名分组</small>
-   <div class="end"><button type="button" @click="groupAction=''">取消</button>
-    <button class="primary" :disabled="!newGroup||duplicate">{{groupAction==='new'?'确认创建':'确认修改'}}</button></div>
+   <h2>{{groupAction==='new'?$t("新建分组"):$t("重命名分组")}}</h2>
+   <label class="field">{{ $t("分组名称") }}<input :aria-label="$t('分组名称')" v-model="groupText" maxlength="60" autofocus @focus="($event.target as HTMLInputElement).select()"></label>
+   <small v-if="duplicate&&(groupAction==='new'||newGroup!==filter)" class="warning">{{ $t("已有同名分组") }}</small>
+   <div class="end"><button type="button" @click="groupAction=''">{{ $t("取消") }}</button>
+    <button class="primary" :disabled="!newGroup||duplicate">{{groupAction==='new'?$t("确认创建"):$t("确认修改")}}</button></div>
   </form>
   <form v-else-if="binding" class="stack" @submit.prevent="apply(binding)">
-   <h2>设置本机目录</h2>
-   <p>「{{binding.flow.name}}」使用了桌面以外的目录。请为以下节点指定本机目录，外部文件会沿用原文件名。</p>
+   <h2>{{ $t("设置本机目录") }}</h2>
+   <p>{{ $t("「{0}」使用了桌面以外的目录。请为以下节点指定本机目录，外部文件会沿用原文件名。", [binding.flow.name]) }}</p>
    <div class="stack binding-list">
     <div v-for="(hint,i) in binding.folders" :key="i" class="stack">
      <b>{{hint}}</b>
-     <div class="row"><input class="flex" v-model="paths[i]" :aria-label="'本机目录 '+(i+1)" placeholder="填写绝对目录路径">
-      <button v-if="pickable" type="button" @click="browse(i)"><FolderOpen/>选择目录</button>
+     <div class="row"><input class="flex" v-model="paths[i]" :aria-label="$t('本机目录 ')+(i+1)" :placeholder="$t('填写绝对目录路径')">
+      <button v-if="pickable" type="button" @click="browse(i)"><FolderOpen/>{{ $t("选择目录") }}</button>
      </div>
-     <small v-if="paths[i]&&!validPath(paths[i])" class="warning">请填写绝对路径，不能使用上级跳转。</small>
+     <small v-if="paths[i]&&!validPath(paths[i])" class="warning">{{ $t("请填写绝对路径，不能使用上级跳转。") }}</small>
     </div>
    </div>
    <div class="end">
-    <button type="button" @click="binding=undefined">返回模板库</button>
-    <button class="primary" :disabled="!paths.every(validPath)">应用并加载</button>
+    <button type="button" @click="binding=undefined">{{ $t("返回模板库") }}</button>
+    <button class="primary" :disabled="!paths.every(validPath)">{{ $t("应用并加载") }}</button>
    </div>
   </form>
   <div v-else class="template-library">
    <div class="row template-top">
-    <button :aria-pressed="!mine" @click="tab(false)">官方模板</button>
-    <button :aria-pressed="mine" @click="tab(true)">我的模板</button>
+    <button :aria-pressed="!mine" @click="tab(false)">{{ $t("官方模板") }}</button>
+    <button :aria-pressed="mine" @click="tab(true)">{{ $t("我的模板") }}</button>
     <span class="flex"/>
-    <label class="template-search"><Search/><input type="search" v-model="search" placeholder="搜索模板或分组" aria-label="搜索模板或分组"></label>
+    <label class="template-search"><Search/><input type="search" v-model="search" :placeholder="$t('搜索模板或分组')" :aria-label="$t('搜索模板或分组')"></label>
    </div>
    <div class="template-main">
     <aside>
-     <button v-for="g in ['',...groups]" :key="g" class="quiet" :aria-pressed="filter===g" :aria-label="g||'全部分组'" @click="filter=g">
-      <Folder v-if="g"/><LayoutGrid v-else/><span>{{g||'全部分组'}}</span>
+     <button v-for="g in ['',...groups]" :key="g" class="quiet" :aria-pressed="filter===g" :aria-label="g?groupLabel(g):$t('全部分组')" @click="filter=g">
+      <Folder v-if="g"/><LayoutGrid v-else/><span>{{g?groupLabel(g):$t("全部分组")}}</span>
       <small>{{g?entries.filter(e=>e.group===g).length:entries.length}}</small>
      </button>
-     <button v-if="mine" class="link" @click="openGroup()"><FolderPlus/>新建分组</button>
+     <button v-if="mine" class="link" @click="openGroup()"><FolderPlus/>{{ $t("新建分组") }}</button>
     </aside>
     <section>
      <div class="row group-actions">
-      <b>{{filter||'全部分组'}}</b><small>{{visible.length}} 个模板</small><span class="flex"/>
+      <b>{{filter?groupLabel(filter):$t("全部分组")}}</b><small>{{ $t("{0} 个模板", [visible.length]) }}</small><span class="flex"/>
       <template v-if="mine&&filter&&filter!==ungrouped">
-       <button class="quiet" @click="openGroup(true)"><PenLine/>重命名分组</button>
-       <button class="quiet" @click="deleteGroup"><Trash2/>删除分组</button>
+       <button class="quiet" @click="openGroup(true)"><PenLine/>{{ $t("重命名分组") }}</button>
+       <button class="quiet" @click="deleteGroup"><Trash2/>{{ $t("删除分组") }}</button>
       </template>
      </div>
-     <p v-if="mine&&skipped" class="warning">{{skipped}} 个旧流程无法读取，原始记录仍保留。</p>
+     <p v-if="mine&&skipped" class="warning">{{ $t("{0} 个旧流程无法读取，原始记录仍保留。", [skipped]) }}</p>
      <div v-if="visible.length" class="template-grid">
       <article v-for="entry in visible" :key="entry.name">
        <div class="row">
         <span class="template-icon"><component :is="entry.user?Workflow:icons[entry.group]"/></span>
-        <b>{{entry.name}}</b>
+        <b>{{mine ? entry.name : $t(entry.name)}}</b>
        </div>
-       <p :title="entry.description">{{entry.description}}</p>
+       <p :title="mine ? entry.description : $t(entry.description)">{{mine ? entry.description : $t(entry.description)}}</p>
        <div class="row">
-        <small class="flex" :title="entry.group">{{entry.group}}</small>
+        <small class="flex" :title="groupLabel(entry.group)">{{groupLabel(entry.group)}}</small>
         <template v-if="entry.user">
-         <button class="icon quiet" :aria-label="'编辑模板'+entry.name" title="重命名或移动分组" @click="editEntry(entry.user)"><PenLine/></button>
-         <button class="icon quiet" :aria-label="'删除模板'+entry.name" title="删除模板" @click="deleteEntry(entry.user)"><Trash2/></button>
+         <button class="icon quiet" :aria-label="$t('编辑模板')+entry.name" :title="$t('重命名或移动分组')" @click="editEntry(entry.user)"><PenLine/></button>
+         <button class="icon quiet" :aria-label="$t('删除模板')+entry.name" :title="$t('删除模板')" @click="deleteEntry(entry.user)"><Trash2/></button>
         </template>
-        <button class="link" :aria-label="'加载模板'+entry.name" @click="useEntry(entry)">加载模板<ArrowRight/></button>
+        <button class="link" :aria-label="$t('加载模板')+(mine?entry.name:$t(entry.name))" @click="useEntry(entry)">{{ $t("加载模板") }}<ArrowRight/></button>
        </div>
       </article>
      </div>
      <div v-else class="template-empty">
       <Search v-if="search"/><Workflow v-else/>
-      <b>{{search?'没有匹配的模板':'此分组还没有模板'}}</b>
-      <button v-if="search" class="link" @click="search=''">清空搜索</button>
-      <p v-else>在画布中配置节点后，点击「保存模板」或按 Ctrl+S。</p>
+      <b>{{search?$t("没有匹配的模板"):$t("此分组还没有模板")}}</b>
+      <button v-if="search" class="link" @click="search=''">{{ $t("清空搜索") }}</button>
+      <p v-else>{{ $t("在画布中配置节点后，点击「保存模板」或按 Ctrl+S。") }}</p>
      </div>
     </section>
    </div>
-   <div class="row template-note"><Check/>{{mine?'加载副本后可编辑。桌面路径自动适配，其他目录需重新指定。':'使用当前素材，默认另存至本机桌面。加载后可调整参数，再手动运行。'}}</div>
+   <div class="row template-note"><Check/>{{mine?$t("加载副本后可编辑。桌面路径自动适配，其他目录需重新指定。"):$t("使用当前素材，默认另存至本机桌面。加载后可调整参数，再手动运行。")}}</div>
   </div>
  </Modal>
 </template>

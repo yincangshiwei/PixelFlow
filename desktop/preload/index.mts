@@ -1,5 +1,6 @@
 import {contextBridge,ipcRenderer,webUtils} from 'electron'
 import {commands,type Host} from '../host.mts'
+import {unwrapEngineReply} from '../host-issue.mts'
 
 const subscribe=<T,>(name:string,callback:(data:T)=>void)=>{
   const handler=(_:unknown,value:T)=>callback(value)
@@ -17,8 +18,11 @@ window.addEventListener('paste',event=>{
 },true)
 
 const host:Host={
+  readLanguages:()=>ipcRenderer.invoke('languages:read'),
+  openLanguages:()=>ipcRenderer.invoke('languages:open'),
+  selectLanguage:locale=>ipcRenderer.invoke('languages:select',locale),
   engine:Object.fromEntries(commands.map(key=>[
-    key,(params:unknown)=>ipcRenderer.invoke('engine:'+key,params),
+    key,(params:unknown)=>ipcRenderer.invoke('engine:'+key,params).then(unwrapEngineReply),
   ])) as Host['engine'],
   onWorkflow:listener=>subscribe('event:workflow',events=>(events as Parameters<typeof listener>[0][]).forEach(event=>listener(event))),
   allowWorkflow:flow=>ipcRenderer.invoke('workflow:allow',flow),

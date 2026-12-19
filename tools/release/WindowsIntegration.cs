@@ -1,8 +1,31 @@
 // Windows 系统集成。安装器传入当前用户的卸载项、程序菜单和桌面，验收使用独立目录和临时注册表项。
 using Microsoft.Win32;
 using System;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+
+// 仅安装器自身的错误附带英文。保留 InvalidDataException 和中文原文，供命令行与隔离验收使用。
+internal static class InstallerMessages {
+    static readonly object EnglishText = new object();
+
+    internal static bool UseEnglish {
+        get { return String.Equals(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName,"en",StringComparison.OrdinalIgnoreCase); }
+    }
+
+    internal static InvalidDataException Error(string chinese, string english, string value=null) {
+        var error = new InvalidDataException(String.Format(CultureInfo.InvariantCulture,chinese,value));
+        error.Data[EnglishText] = String.Format(CultureInfo.InvariantCulture,english,value);
+        return error;
+    }
+
+    internal static string Message(Exception error, bool english) {
+        if (error==null) return String.Empty;
+        if (english && error is InvalidDataException)
+            return (error.Data[EnglishText] as string) ?? error.Message;
+        return error.Message;
+    }
+}
 
 internal sealed class WindowsIntegration {
     const string MenuValue = "StartMenuShortcut", DesktopValue = "DesktopShortcut";
@@ -34,7 +57,8 @@ internal sealed class WindowsIntegration {
 
     void CheckOwner(RegistryKey key) {
         if (key!=null && !Owned(key))
-            throw new InvalidDataException("同名卸载记录属于其他安装，已停止。请先检查 "+title);
+            throw InstallerMessages.Error("同名卸载记录属于其他安装，已停止。请先检查 {0}",
+                "The uninstall entry belongs to another installation. Check the existing installation of {0} before continuing.",title);
     }
 
     // 旧版固定创建开始菜单项，没有桌面项。新版按登记的选择升级和回退。
@@ -72,17 +96,20 @@ internal sealed class WindowsIntegration {
         } finally { Marshal.FinalReleaseComObject(shell); }
     }
 
-    void CheckLink(string shortcut, string location) {
+    void CheckLink(string shortcut, bool desktop) {
         if (String.IsNullOrEmpty(shortcut))
-            throw new InvalidDataException("找不到当前用户的"+location+"目录");
+            throw desktop
+                ? InstallerMessages.Error("找不到当前用户的桌面目录","The desktop folder for the current user could not be found.")
+                : InstallerMessages.Error("找不到当前用户的开始菜单目录","The Start menu folder for the current user could not be found.");
         if (!Link(shortcut,false))
-            throw new InvalidDataException("同名快捷方式指向其他程序，已停止。请先检查 "+shortcut);
+            throw InstallerMessages.Error("同名快捷方式指向其他程序，已停止。请先检查 {0}",
+                "A shortcut with the same name points to another program. Check the shortcut before continuing.\n{0}",shortcut);
     }
 
     internal void Check(bool menu, bool desktop) {
         using (var key = parent.OpenSubKey(subkey)) CheckOwner(key);
-        if (menu) CheckLink(menuPath,"开始菜单");
-        if (desktop) CheckLink(desktopPath,"桌面");
+        if (menu) CheckLink(menuPath,false);
+        if (desktop) CheckLink(desktopPath,true);
     }
 
     internal void Check() {
@@ -103,8 +130,10 @@ internal sealed class WindowsIntegration {
 
     internal void Register(string version, bool menu, bool desktop) {
         Check(menu,desktop);
-        if (menu && !Link(menuPath,true)) throw new InvalidDataException("快捷方式已改变，无法写入 "+menuPath);
-        if (desktop && !Link(desktopPath,true)) throw new InvalidDataException("快捷方式已改变，无法写入 "+desktopPath);
+        if (menu && !Link(menuPath,true)) throw InstallerMessages.Error("快捷方式已改变，无法写入 {0}",
+            "The shortcut has changed and could not be updated.\n{0}",menuPath);
+        if (desktop && !Link(desktopPath,true)) throw InstallerMessages.Error("快捷方式已改变，无法写入 {0}",
+            "The shortcut has changed and could not be updated.\n{0}",desktopPath);
         using (var key = parent.CreateSubKey(subkey, RegistryKeyPermissionCheck.ReadWriteSubTree,options)) {
             if (key.ValueCount!=0) {
                 CheckOwner(key);

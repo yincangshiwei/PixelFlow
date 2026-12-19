@@ -40,9 +40,9 @@ const layout=computed(()=>layouts[id.value]??[1.5,props.tool.name])
    </template>
   </div>
  </div>
- <div class="guide">{{layout[1]}}</div>
+ <div class="guide">{{$t(layout[1])}}</div>
  <div v-if="!staticSheet" class="strip row">
-  <button v-for="(sample,i) in samples" :key="sample.id" :aria-label="'预览样图 '+(i+1)"
+  <button v-for="(sample,i) in samples" :key="sample.id" :aria-label="$t('预览样图 ')+(i+1)"
     :aria-pressed="index===i" @click="index=i"><PlannedCamera :item="sample"/></button>
  </div>
 </div>

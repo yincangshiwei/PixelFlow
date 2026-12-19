@@ -12,28 +12,28 @@ const formats=[
 </script>
 <template>
  <div class="app-status">
-  <button class="quiet" aria-label="导入说明" title="查看添加方式与支持的文件格式" @click="popup='import-help'"><CircleHelp/><span class="accent-text">导入说明</span>{{plannedPage?'请先切换至可用工具再导入素材':'拖入文件或文件夹 · '+paste+' 粘贴'}}</button>
-  <span>软件版权归 <a :href="product.COPYRIGHT_URL" target="_blank" rel="noopener noreferrer">@{{product.COPYRIGHT}}</a> 所有</span>
-  <div class="row">Desktop · v{{product.VERSION}}<button class="quiet" @click="popup='changelog'"><History/>版本日志</button></div>
+  <button class="quiet" :aria-label="$t('导入说明')" :title="$t('查看添加方式与支持的文件格式')" @click="popup='import-help'"><CircleHelp/><span class="accent-text">{{ $t("导入说明") }}</span>{{plannedPage?$t("请先切换至可用工具再导入素材"):$t("拖入文件或文件夹 · ")+paste+$t(" 粘贴")}}</button>
+  <span>{{ $t("软件版权归") }} <a :href="product.COPYRIGHT_URL" target="_blank" rel="noopener noreferrer">@{{product.COPYRIGHT}}</a> {{ $t("所有") }}</span>
+  <div class="row">Desktop · v{{product.VERSION}}<button class="quiet" @click="popup='changelog'"><History/>{{ $t("版本日志") }}</button></div>
  </div>
- <Modal title="导入说明" v-if="popup==='import-help'">
+ <Modal :title="$t('导入说明')" v-if="popup==='import-help'">
   <div class="guide">
    <section>
-    <h2>添加到素材列表</h2>
-    <p>点击“添加文件”多选，或选择文件夹。也可将文件、文件夹直接拖入工作台，子目录会一起读取。</p>
-    <p>复制文件、截图或带图的网页内容，在工作台按 <kbd>{{paste}}</kbd> 粘贴。光标在输入框内时保留普通文本粘贴。</p>
-    <p>也可以每行粘贴一个本机绝对路径或 file: 地址，支持文件夹。</p>
+    <h2>{{ $t("添加到素材列表") }}</h2>
+    <p>{{ $t("点击“添加文件”多选，或选择文件夹。也可将文件、文件夹直接拖入工作台，子目录会一起读取。") }}</p>
+    <p>{{ $t("复制文件、截图或带图的网页内容，在工作台按") }} <kbd>{{paste}}</kbd> {{ $t("粘贴。光标在输入框内时保留普通文本粘贴。") }}</p>
+    <p>{{ $t("也可以每行粘贴一个本机绝对路径或 file: 地址，支持文件夹。") }}</p>
    </section>
    <section>
-    <h2>支持的文件格式</h2>
+    <h2>{{ $t("支持的文件格式") }}</h2>
     <dl>
-     <template v-for="[name,list] in formats" :key="name"><dt>{{name}}</dt><dd>{{list.join(' · ').toUpperCase()}}</dd></template>
+     <template v-for="[name,list] in formats" :key="name"><dt>{{$t(name)}}</dt><dd>{{list.join(' · ').toUpperCase()}}</dd></template>
     </dl>
    </section>
    <div class="scope">
-    <b>本机解码</b>
-    <p>预览和正式输出均使用本机引擎。相机 RAW 另存为可写格式，保留源文件。</p>
-    <p>文档抽图按内容去重。网页引用本地图片或外链时先列出地址，经确认后读取。加密文档和解码失败的条目会在日志中说明。截图和抽图缓存保留至少 7 天，仍被任务和预设引用的内容继续保留。</p>
+    <b>{{ $t("本机解码") }}</b>
+    <p>{{ $t("预览和正式输出均使用本机引擎。相机 RAW 另存为可写格式，保留源文件。") }}</p>
+    <p>{{ $t("文档抽图按内容去重。网页引用本地图片或外链时先列出地址，经确认后读取。加密文档和解码失败的条目会在日志中说明。截图和抽图缓存保留至少 7 天，仍被任务和预设引用的内容继续保留。") }}</p>
    </div>
   </div>
  </Modal>

@@ -2,10 +2,11 @@ import {advancedUpscale,catalog,clone,defaults,features,imageSrDefaults,type Fea
 import {setOutputFormat} from './formats.ts'
 import {modes,policyDefaults,type Policy} from './plan.ts'
 import {orderedIds} from './scheduler.ts'
-import {checkParameters,parameterError,requireRecord,outputNameError,validPath} from './workflowParams.ts'
+import {checkParameters,parameterError,requireRecord,outputNameError,validPath,
+  FlowReadError,formatMessage,original,type FlowMessage,type Text} from './workflowParams.ts'
 import {layerCompatibility} from './layers.ts'
 import {maskDefaults} from './matting.ts'
-import {inputs,portError} from './workflowPorts.ts'
+import {inputs,portError,portIssue} from './workflowPorts.ts'
 export {inputs,ports,outputType,type InputPort} from './workflowPorts.ts'
 
 export type Kind=Feature|'source'|'folder'|'path'|'output'
@@ -22,8 +23,8 @@ const nodeLimit=128
 function title(kind:Kind){
   return Object.hasOwn(extraNames,kind)?extraNames[kind as keyof typeof extraNames]:catalog[kind as Feature].name
 }
-export function nodeLabel(flow:Flow,node:FlowNode){
-  return '#'+(flow.nodes.findIndex(n=>n.id===node.id)+1)+' '+title(node.kind)
+export function nodeLabel(flow:Flow,node:FlowNode,text=(source:string)=>source){
+  return '#'+(flow.nodes.findIndex(n=>n.id===node.id)+1)+' '+text(title(node.kind))
 }
 // Earlier flows without options used a flat, custom destination. Preserve their
 // targets (including v1 output nodes) until the user changes the path scheme.
@@ -78,11 +79,11 @@ export function orderedNodes(flow:Flow):FlowNode[]{
   const nodes=new Map(flow.nodes.map(n=>[n.id,n]))
   return orderedIds(flow.nodes.map(n=>n.id),flow.edges).map(id=>nodes.get(id)!)
 }
-export function connectionError(flow:Flow,edge:Edge):string{
-  const error=portError(flow,edge)
+export function connectionError(flow:Flow,edge:Edge,text:Text=original):string{
+  const error=portError(flow,edge,text)
   if(error)return error
   try{orderedNodes({...flow,edges:[...flow.edges,edge]})}
-  catch(e){return (e as Error).message}
+  catch(e){return text((e as Error).message)}
   return ''
 }
 
@@ -116,7 +117,8 @@ function readFlow(raw:unknown):Flow{
   if(raw.version!==1&&raw.version!==2)throw Error('不支持的工作流版本')
   if(typeof raw.name!=='string'||raw.name.length>240)throw Error('工作流名称格式错误')
   if(!Array.isArray(raw.nodes)||!Array.isArray(raw.edges))throw Error('节点和连线必须为数组')
-  if(raw.nodes.length>nodeLimit||raw.edges.length>nodeLimit*2)throw Error('工作流规模过大，最多支持 '+nodeLimit+' 个节点')
+  if(raw.nodes.length>nodeLimit||raw.edges.length>nodeLimit*2)
+    throw new FlowReadError({message:'工作流规模过大，最多支持 {0} 个节点',params:[nodeLimit]})
   const old=raw.version===1
   const flow:Flow={version:2,name:raw.name,nodes:[],edges:[]}
   let remaining=1024*1024
@@ -151,8 +153,8 @@ function readFlow(raw:unknown):Flow{
   for(const entry of raw.edges){
     requireRecord(entry,old?edgeFields:[...edgeFields,'port'],'连线')
     const edge=(old?{...entry,port:'result'}:entry) as Edge
-    const error=portError(flow,edge)
-    if(error)throw Error(error)
+    const issue=portIssue(flow,edge)
+    if(issue)throw new FlowReadError(issue)
     flow.edges.push(edge)
   }
   orderedNodes(flow)
@@ -160,32 +162,50 @@ function readFlow(raw:unknown):Flow{
 }
 
 // A draft may have empty paths, incomplete branches or no nodes yet.
-export function parseFlow(raw:unknown):Flow{
-  return clone(readFlow(raw))
+function readIssue(error:unknown):FlowMessage{
+  return error instanceof FlowReadError?error.issue:{message:(error as Error).message}
+}
+export function parseFlow(raw:unknown,text?:Text):Flow{
+  try{return clone(readFlow(raw))}
+  catch(error){
+    if(!text)throw error
+    throw Error(formatMessage(readIssue(error),text))
+  }
+}
+// Preserve the source fields so an existing validation result can be displayed
+// in a new language without scheduling another plan or changing the graph.
+export type FlowError=FlowMessage&{node?:{index:number,title:string}}
+export function formatFlowError(error:FlowError,text:Text=original):string{
+  const {node}=error
+  const reason=formatMessage(error,text)
+  return node?text('第 {0} 个节点「{1}」{2}',[node.index,text(node.title),reason]):reason
 }
 export function validateFlow(graph:Flow):string[]{
+  return collectFlowErrors(graph).map(error=>formatFlowError(error))
+}
+export function collectFlowErrors(graph:Flow):FlowError[]{
   let flow:Flow
-  try{flow=readFlow(graph)}catch(e){return [(e as Error).message]}
-  const errors:string[]=[]
-  if(!flow.name.trim())errors.push('请填写工作流名称')
-  if(!flow.nodes.some(n=>n.kind==='output'||n.output.enabled))errors.push('请启用节点独立输出或添加输出保存节点')
+  try{flow=readFlow(graph)}catch(e){return [readIssue(e)]}
+  const errors:FlowError[]=[]
+  if(!flow.name.trim())errors.push({message:'请填写工作流名称'})
+  if(!flow.nodes.some(n=>n.kind==='output'||n.output.enabled))errors.push({message:'请启用节点独立输出或添加输出保存节点'})
   flow.nodes.forEach((node,i)=>{
-    const prefix='第 '+(i+1)+' 个节点「'+title(node.kind)+'」'
+    const at={index:i+1,title:title(node.kind)}
     const error=nodeParameterError(flow,node)
-    if(error)errors.push(prefix+error)
+    if(error)errors.push({node:at,message:error})
     const connected=(port:string)=>flow.edges.some(e=>e.to===node.id&&e.input===port)
     for(const port of inputs(node)){
-      if(!port.optional&&!connected(port.id))errors.push(prefix+'缺少输入「'+port.label+'」')
+      if(!port.optional&&!connected(port.id))errors.push({node:at,message:'缺少输入「{0}」',port:port.label})
     }
     if(node.output.enabled||node.kind==='output'){
       const {mode,routing}=outputOptions(node.output)
       if(!keepsInputName(flow,node)&&!usesBatchNames(flow,node)){
         const issue=outputNameError(node.kind==='output'?node.params.name:node.output.name)
-        if(issue)errors.push(prefix+issue)
+        if(issue)errors.push({node:at,message:issue})
       }
       if(!connected('path')&&mode==='custom'&&routing!=='replace'&&!validPath(node.output.path))
-        errors.push(prefix+'请填写绝对目录路径或连接输出目录')
-    }else if(!flow.edges.some(e=>e.from===node.id))errors.push(prefix+'的输出未连接')
+        errors.push({node:at,message:'请填写绝对目录路径或连接输出目录'})
+    }else if(!flow.edges.some(e=>e.from===node.id))errors.push({node:at,message:'的输出未连接'})
   })
   return errors
 }

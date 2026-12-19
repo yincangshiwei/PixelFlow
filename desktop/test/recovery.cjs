@@ -5,7 +5,9 @@ const {suite}=require('./support.cjs')
 const {home,py,window:launch,done}=suite('resume')
 const src=path.join(home,'透明素材'),dest=path.join(home,'desktop','PixelFlow_output')
 const manifest=path.join(home,'配方.json'),report=path.join(home,'日志.txt')
-const count=16
+// A standard group can finish all 32 in-flight items together. Leave a second group
+// to cancel after the UI has received at least one successful write.
+const count=64
 py("import sys,pathlib;from PIL import Image,ImageDraw; d=pathlib.Path(sys.argv[1]); d.mkdir()\nfor i in range(int(sys.argv[2])):\n im=Image.new('RGBA',(790,640),(200,55,3,0));ImageDraw.Draw(im).rounded_rectangle((22,43,759,617),radius=77,fill=(i,133,225,140+i));im.save(d/f'产品_{i:02}.png')",src,String(count))
 const existing=()=>fs.existsSync(dest)?fs.readdirSync(dest).filter(f=>f.endsWith('.png')):[]
 const stable=new Map()

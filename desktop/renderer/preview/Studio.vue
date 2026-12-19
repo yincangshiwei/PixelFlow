@@ -18,22 +18,22 @@ const imageSrOverview=computed(()=>stage.value==='draft'&&feature.value==='upsca
  <Materials/>
  <Single v-if="mode==='single'&&focused" :current="focused"/>
  <template v-else-if="visible.length">
-  <p v-if="imageSrOverview" class="row overview-note"><Info/>ImageSR 总览显示原图。双击图片计算单张放大预览。{{system?.imagesr.device==='cpu'?'CPU 处理可能需要几分钟或更久。':''}}</p>
-  <p v-else-if="stage==='draft'&&feature==='basic_process'&&drafts.basic_process.enable_compress" class="row overview-note"><Info/>总览显示压缩前画面。双击单张查看试压画质和文件大小。</p>
+  <p v-if="imageSrOverview" class="row overview-note"><Info/>{{ $t("ImageSR 总览显示原图。双击图片计算单张放大预览。{0}", [system?.imagesr.device==='cpu'?$t("CPU 处理可能需要几分钟或更久。"):'']) }}</p>
+  <p v-else-if="stage==='draft'&&feature==='basic_process'&&drafts.basic_process.enable_compress" class="row overview-note"><Info/>{{ $t("总览显示压缩前画面。双击单张查看试压画质和文件大小。") }}</p>
   <Gallery :original="stage==='source'||imageSrOverview"/>
  </template>
  <div v-else class="empty">
   <ImagePlus/>
   <template v-if="results&&!collection.length">
-   <b>当前功能还没有处理结果</b><p>点击下方“开始处理”后，可在这里查看已写出的文件。</p>
-   <button @click="stage='draft'">返回效果预览</button>
+   <b>{{ $t("当前功能还没有处理结果") }}</b><p>{{ $t("点击下方“开始处理”后，可在这里查看已写出的文件。") }}</p>
+   <button @click="stage='draft'">{{ $t("返回效果预览") }}</button>
   </template>
   <template v-else-if="items.length">
-   <p>没有匹配的素材</p><button @click="clearFilter">清除筛选</button>
+   <p>{{ $t("没有匹配的素材") }}</p><button @click="clearFilter">{{ $t("清除筛选") }}</button>
   </template>
   <template v-else>
-   <p>拖入文件或文件夹，也可直接粘贴图片</p>
-   <button :disabled="running" @click="choose('files')">选择素材</button>
+   <p>{{ $t("拖入文件或文件夹，也可直接粘贴图片") }}</p>
+   <button :disabled="running" @click="choose('files')">{{ $t("选择素材") }}</button>
   </template>
  </div>
 </section>

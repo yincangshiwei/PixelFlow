@@ -9,8 +9,8 @@ onMounted(()=>{notice.value='';el.value?.showModal()})
 <template>
 <Teleport to="#modals">
  <dialog ref="el" :aria-label="title" :class="{small}" @cancel.prevent="popup=''" @click.self="popup=''">
-   <div class="dialog-inner"><header class="panel-head"><h2>{{title}}</h2><button class="icon quiet" aria-label="关闭" @click="popup=''"><X/></button></header>
-   <div class="dialog-content"><slot/><p v-if="notice" role="status">{{notice}}</p></div></div>
+   <div class="dialog-inner"><header class="panel-head"><h2>{{title}}</h2><button class="icon quiet" :aria-label="$t('关闭')" @click="popup=''"><X/></button></header>
+   <div class="dialog-content"><slot/><p v-if="notice" role="status">{{$t(notice)}}</p></div></div>
  </dialog>
 </Teleport>
 </template>

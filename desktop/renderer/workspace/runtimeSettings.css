@@ -12,6 +12,10 @@ dialog:has(.workspace-settings){width:min(756px,92vw)}
 .workspace-settings>section>label{min-height:var(--control)}
 .workspace-settings>section>button{align-self:flex-start}
 .workspace-settings>section.migration{border-top:0;margin-top:0;padding-top:0}
+.workspace-settings>.language-settings{grid-column:1/-1;border-bottom:1px solid var(--border);padding-bottom:14px}
+.workspace-settings>.language-settings+section{border-left:0;padding-left:0}
+.language-settings .row{flex-wrap:wrap;gap:8px}
+.language-settings select{min-width:140px;max-width:100%}
 .workspace-settings>.migration p{margin:0}
 .workspace-settings>.migration .row{flex-wrap:wrap}
 @media(max-width:670px){

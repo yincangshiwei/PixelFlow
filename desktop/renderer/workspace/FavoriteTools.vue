@@ -2,6 +2,7 @@
 import {computed,nextTick,ref} from 'vue'
 import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,Folder,FolderInput,FolderMinus,FolderPlus,GripVertical,PanelTop,PenLine,RotateCcw,Star} from '@lucide/vue'
 import ActionMenu from '../shared/ActionMenu.vue'
+import {t} from '../i18n'
 import {keyOf,locate,type Favorite} from '../domain/favorites'
 import {favorites,pinGroups,atDefault,navigationOrder,pages,togglePin,movePin,removeGroup,resetOrder,
  groupError,saveGroup,usePinDrag,storageWarning} from './navigation'
@@ -39,7 +40,7 @@ const destinations=computed(()=>{
  const id=moving.value,parent=locate(favorites.value,id)?.parent
  return [
   {label:'直接显示在顶栏',icon:PanelTop,disabled:!parent,run:()=>move(id,'')},
-  ...pinGroups.value.map(g=>({label:g.name,icon:Folder,disabled:g.id===parent,run:()=>move(id,g.id)})),
+  ...pinGroups.value.map(g=>({label:g.name,literal:true,icon:Folder,disabled:g.id===parent,run:()=>move(id,g.id)})),
   {label:'新建分组',icon:FolderPlus,divider:true,run:()=>edit('',id)}
  ]
 })
@@ -72,7 +73,7 @@ function commit(){
  reveal(id)
 }
 function dissolve(id:string,name:string){
- if(!confirm('解散分组「'+name+'」？组内工具将按原顺序直接显示在顶栏。'))return
+ if(!confirm(t('解散分组「{0}」？组内工具将按原顺序直接显示在顶栏。',[name])))return
  removeGroup(id);folded.value.delete(id)
  if(editor.value?.id===id)editor.value=undefined
 }
@@ -90,69 +91,68 @@ function backToTop(e:DragEvent){
 }
 </script>
 <template>
- <section class="favorite-panel" aria-label="我的常用">
+ <section class="favorite-panel" :aria-label="$t('我的常用')">
   <header class="favorite-head">
    <div class="row">
-    <h2>我的常用 <small>{{navigationOrder.length}} 个工具 · {{pinGroups.length}} 个分组</small></h2>
+    <h2>{{ $t("我的常用") }} <small>{{ $t("{0} 个工具 · {1} 个分组", [navigationOrder.length, pinGroups.length]) }}</small></h2>
     <span class="flex"/>
-    <button class="quiet" :disabled="atDefault||!!editor" @click="resetOrder"><RotateCcw/>恢复默认顺序</button>
-    <button class="primary" :disabled="!!editor" @click="edit()"><FolderPlus/>新建分组</button>
+    <button class="quiet" :disabled="atDefault||!!editor" @click="resetOrder"><RotateCcw/>{{ $t("恢复默认顺序") }}</button>
+    <button class="primary" :disabled="!!editor" @click="edit()"><FolderPlus/>{{ $t("新建分组") }}</button>
    </div>
    <form v-if="editor" class="favorite-edit" @submit.prevent="commit" @keydown.esc.stop.prevent="editor=undefined">
-    <label>{{editor.id?'重命名分组':'分组名称'}}<input aria-label="分组名称" ref="nameInput" placeholder="例如 商品图片" v-model="groupName" maxlength="30"></label>
-    <small class="warning" v-if="issue&&groupName">{{issue}}</small>
+    <label>{{editor.id?$t("重命名分组"):$t("分组名称")}}<input :aria-label="$t('分组名称')" ref="nameInput" :placeholder="$t('例如 商品图片')" v-model="groupName" maxlength="30"></label>
+    <small class="warning" v-if="issue&&groupName">{{$t(issue)}}</small>
     <span class="flex"/>
-    <button type="button" @click="editor=undefined">取消</button>
-    <button class="primary" :disabled="!!issue">{{editor.id?'保存修改':'确认创建'}}</button>
+    <button type="button" @click="editor=undefined">{{ $t("取消") }}</button>
+    <button class="primary" :disabled="!!issue">{{editor.id?$t("保存修改"):$t("确认创建")}}</button>
    </form>
-   <p v-else-if="storageWarning" class="warning" role="status">本地存储不可用，修改仅在当前窗口有效。</p>
-   <p v-else>拖动工具或分组调整顶栏顺序。把工具拖到组名上，即可在顶栏下拉菜单中打开。</p>
+   <p v-else-if="storageWarning" class="warning" role="status">{{ $t("本地存储不可用，修改仅在当前窗口有效。") }}</p>
+   <p v-else>{{ $t("拖动工具或分组调整顶栏顺序。把工具拖到组名上，即可在顶栏下拉菜单中打开。") }}</p>
   </header>
-  <ol aria-label="常用工具排序" ref="tree" :class="{reordering:!!dragging}" @dragleave="leaveList">
+  <ol :aria-label="$t('常用工具排序')" ref="tree" :class="{reordering:!!dragging}" @dragleave="leaveList">
    <li v-for="r in rows" :key="r.id" :data-row="r.id" :data-pin="typeof r.item==='string'?r.id:undefined"
     :data-pin-group="typeof r.item!=='string'?r.item.name:undefined"
     :class="[mark(r.item),{'favorite-group-head':typeof r.item!=='string',nested:r.parent,last:r.parent&&r.index===r.count-1,chosen:current===r.id}]"
     draggable="true" @pointerdown="pressed=r.id" @pointerup="pressed=''" @dragstart="begin($event,r.id)" @dragend="clear" @dragover="over($event,r.id)" @drop="finish($event,r.id)">
     <GripVertical class="grip"/>
     <template v-if="typeof r.item==='string'">
-     <button type="button" class="quiet tool-open" :data-tool="r.id" :aria-label="pages[r.id].name" @click="$emit('select',r.id)">
+     <button type="button" class="quiet tool-open" :data-tool="r.id" :aria-label="$t(pages[r.id].name)" @click="$emit('select',r.id)">
       <span class="tool-glyph"><component :is="pages[r.id].icon"/></span>
-      <b>{{pages[r.id].name}}</b>
-      <small v-if="pages[r.id].layout" class="tool-soon">待开发</small>
-      <small v-if="r.id===current" class="accent-text">当前</small>
+      <b>{{$t(pages[r.id].name)}}</b>
+      <small v-if="pages[r.id].layout" class="tool-soon">{{ $t("待开发") }}</small>
+      <small v-if="r.id===current" class="accent-text">{{ $t("当前") }}</small>
      </button>
-     <small class="favorite-description">{{pages[r.id].description}}</small>
+     <small class="favorite-description">{{$t(pages[r.id].description)}}</small>
     </template>
     <template v-else>
      <button class="quiet folder-title" :aria-label="r.item.name" :aria-expanded="!folded.has(r.id)" @click="toggle(r.id)">
       <ChevronRight v-if="folded.has(r.id)"/><ChevronDown v-else/><Folder/>
       <b>{{r.item.name}}</b><small>{{r.item.tools.length}}</small>
      </button>
-     <small class="favorite-description">{{r.item.tools.length?'顶栏下拉菜单':'拖入工具后显示在顶栏'}}</small>
+     <small class="favorite-description">{{r.item.tools.length?$t("顶栏下拉菜单"):$t("拖入工具后显示在顶栏")}}</small>
     </template>
     <span class="flex"/>
     <div class="row favorite-actions">
-     <button class="icon quiet" :aria-label="'上移'+(typeof r.item==='string'?pages[r.id].name:r.item.name)" title="上移"
+     <button class="icon quiet" :aria-label="$t('上移{0}',[typeof r.item==='string'?$t(pages[r.id].name):r.item.name])" :title="$t('上移')"
       :disabled="!r.index" @click="move(r.id,r.parent,r.index-1)"><ArrowUp/></button>
-     <button class="icon quiet" :aria-label="'下移'+(typeof r.item==='string'?pages[r.id].name:r.item.name)" title="下移"
+     <button class="icon quiet" :aria-label="$t('下移{0}',[typeof r.item==='string'?$t(pages[r.id].name):r.item.name])" :title="$t('下移')"
       :disabled="r.index===r.count-1" @click="move(r.id,r.parent,r.index+1)"><ArrowDown/></button>
      <template v-if="typeof r.item==='string'">
-      <button class="icon quiet" :aria-label="'移动分组'+pages[r.id].name" title="移动到分组或顶栏" aria-haspopup="menu" @click="moveMenu($event,r.id)"><FolderInput/></button>
-      <button class="icon quiet unpin" :aria-label="'取消固定'+pages[r.id].name" title="取消固定" @click="togglePin(r.id)"><Star fill="currentColor"/></button>
+      <button class="icon quiet" :aria-label="$t('移动分组{0}',[$t(pages[r.id].name)])" :title="$t('移动到分组或顶栏')" aria-haspopup="menu" @click="moveMenu($event,r.id)"><FolderInput/></button>
+      <button class="icon quiet unpin" :aria-label="$t('取消固定{0}',[$t(pages[r.id].name)])" :title="$t('取消固定')" @click="togglePin(r.id)"><Star fill="currentColor"/></button>
      </template>
      <template v-else>
-      <button class="icon quiet" :aria-label="'重命名分组'+r.item.name" title="重命名分组" @click="edit(r.id)"><PenLine/></button>
-      <button class="icon quiet" :aria-label="'解散分组'+r.item.name" title="解散分组，保留工具" @click="dissolve(r.id,r.item.name)"><FolderMinus/></button>
+      <button class="icon quiet" :aria-label="$t('重命名分组{0}',[r.item.name])" :title="$t('重命名分组')" @click="edit(r.id)"><PenLine/></button>
+      <button class="icon quiet" :aria-label="$t('解散分组{0}',[r.item.name])" :title="$t('解散分组，保留工具')" @click="dissolve(r.id,r.item.name)"><FolderMinus/></button>
      </template>
     </div>
    </li>
   </ol>
   <div class="root-drop" v-if="pinGroups.length" :class="{inside:target?.key==='root'}" @dragover="backToTop" @drop="backToTop">
-   <PanelTop/>拖到这里，直接显示在顶栏
-  </div>
+   <PanelTop/>{{ $t("拖到这里，直接显示在顶栏") }} </div>
   <div v-if="!navigationOrder.length" class="empty tool-empty">
-   <Star/><b>点击工具旁的星标，固定到顶栏</b>
-   <button @click="$emit('browse')">浏览全部工具</button>
+   <Star/><b>{{ $t("点击工具旁的星标，固定到顶栏") }}</b>
+   <button @click="$emit('browse')">{{ $t("浏览全部工具") }}</button>
   </div>
   <ActionMenu ref="actions" :items="destinations"/>
  </section>

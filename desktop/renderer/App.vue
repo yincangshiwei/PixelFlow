@@ -55,13 +55,13 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
  </div>
  <Navigation/>
  <div class="row toolbar">
-  <button class="inspector-toggle" :aria-expanded="!inspectorHidden" :aria-label="inspectorHidden?'展开操作栏':'收起操作栏'"
-    :title="inspectorHidden?'展开操作栏':'收起操作栏'" @click="inspectorHidden=!inspectorHidden">
-   <PanelRightOpen v-if="inspectorHidden"/><PanelRightClose v-else/><span>{{inspectorHidden?'展开':'收起'}}操作栏</span>
+  <button class="inspector-toggle" :aria-expanded="!inspectorHidden" :aria-label="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))"
+    :title="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))" @click="inspectorHidden=!inspectorHidden">
+   <PanelRightOpen v-if="inspectorHidden"/><PanelRightClose v-else/><span>{{ $t("{0}操作栏", [inspectorHidden?$t("展开"):$t("收起")]) }}</span>
   </button>
   <BatchAcceleration/>
-  <button class="icon quiet" :title="dark?'切换浅色':'切换深色'" @click="dark=!dark"><Sun v-if="dark"/><Moon v-else/></button>
-  <button class="quiet settings-trigger" aria-label="工作区设置" title="工作区、开发环境、抠图模型配置与高清放大引擎" @click="popup='settings'"><Settings2/>设置</button>
+  <button class="icon quiet" :title="(dark?$t('切换浅色'):$t('切换深色'))" @click="dark=!dark"><Sun v-if="dark"/><Moon v-else/></button>
+  <button class="quiet settings-trigger" :aria-label="$t('工作区设置')" :title="$t('工作区、开发环境、抠图模型配置与高清放大引擎')" @click="popup='settings'"><Settings2/>{{ $t("设置") }}</button>
   <About/>
  </div>
 </header>
@@ -70,18 +70,18 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
 <PlannedWorkspace v-if="plannedPage" :key="plannedPage.id" :tool="plannedPage" :collapsed="inspectorHidden" @browse="popup='tools'"/>
 <main v-else :style="panes" :class="{'inspector-hidden':inspectorHidden}">
  <Studio/>
- <div class="gutter right" title="拖动调整参数栏宽度，双击恢复" @pointerdown="drag($event,'right')" @dblclick="sizes.right=0"></div>
+ <div class="gutter right" :title="$t('拖动调整参数栏宽度，双击恢复')" @pointerdown="drag($event,'right')" @dblclick="sizes.right=0"></div>
  <ResultInfo v-if="stage==='results'"/>
  <Inspector v-show="stage!=='results'" :locked="running"/>
 </main>
 <!-- Keep the settings maintenance log dialog available independently of the output controls. -->
 <div v-show="!plannedPage" class="dock" :class="{folded:outputCollapsed}">
- <div class="dock-resize" title="拖动调整下方面板高度，双击恢复" @pointerdown="drag($event,'dock')" @dblclick="resetDock"></div>
+ <div class="dock-resize" :title="$t('拖动调整下方面板高度，双击恢复')" @pointerdown="drag($event,'dock')" @dblclick="resetDock"></div>
  <OutputPanel v-if="!plannedPage" v-model:collapsed="outputCollapsed"/><LogPanel/>
 </div>
 <Actions v-if="!plannedPage"/>
 </template>
 <AppStatus/>
-<div class="toast" v-if="notice&&!popup" role="status">{{notice}}</div>
+<div class="toast" v-if="notice&&!popup" role="status">{{$t(notice)}}</div>
 <Settings @reset="reset();nodePanelHidden=false"/>
 </template>

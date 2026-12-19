@@ -4,6 +4,9 @@ import {existsSync,mkdirSync,openSync,closeSync,unlinkSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {describeError,safeText} from '../diagnostics.mts'
 import {applicationRoot} from './storage.mts'
+import {t,setNativeLanguage,HostIssueError} from './native-i18n.mts'
+import {chooseLocale} from '../locale.mts'
+import {readLanguages} from './locales.mts'
 import {verifyInstallation,type ReleaseTrust} from './release.mts'
 import {pathToFileURL} from 'node:url'
 import {EngineClient} from './engine-client.mts'
@@ -36,7 +39,7 @@ function executable(){
   const local=resolve(import.meta.dirname,'../../.venv',win?'Scripts/python.exe':'bin/python')
   const found=[process.env.PF_PYTHON,local,...(process.env.PATH||'').split(delimiter)
     .filter(Boolean).map(dir=>join(dir,win?'python.exe':'python3'))].find(file=>file&&existsSync(file))
-  if(!found)throw Error('未找到开发解释器，请设置 PF_PYTHON 为项目 Python 的绝对路径')
+  if(!found)throw Error(t('未找到开发解释器，请设置 PF_PYTHON 为项目 Python 的绝对路径'))
   return found
 }
 
@@ -73,13 +76,13 @@ try{
   }
   app.setPath('userData',profile)
 }catch(error){
-  dialog.showErrorBox(product.NAME+' 启动失败','无法准备工作区或临时目录。请将程序放在当前账号可读写的目录，检查磁盘空间后再启动。\n'+describeError(error,profile))
+  dialog.showErrorBox(t('{0} 启动失败',[product.NAME]),t('无法准备工作区或临时目录。请将程序放在当前账号可读写的目录，检查磁盘空间后再启动。')+'\n'+describeError(error,profile))
   app.exit(1)
 }
 if(process.platform==='win32')app.setAppUserModelId('com.pixelflow.'+product.NAME+'.Desktop')
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(open).catch(error=>{
-  dialog.showErrorBox(product.NAME+' 启动失败',describeError(error,localRoot||profile))
+  dialog.showErrorBox(t('{0} 启动失败',[product.NAME]),describeError(error,localRoot||profile))
   app.quit()
 })
 
@@ -88,14 +91,19 @@ async function open(){
     try{
       verifyInstallation(process.resourcesPath,__PF_TRUST__,product)
     }catch(error){
-      const reason='发行文件缺失或已更改，已停止启动。请从可信来源重新获取完整程序。\n'+describeError(error)
+      const reason=t('发行文件缺失或已更改，已停止启动。请从可信来源重新获取完整程序。')+'\n'+describeError(error)
       if(app.commandLine.hasSwitch('no-startup-window'))console.error(reason)
-      else dialog.showErrorBox(product.NAME+' 文件校验失败',reason)
+      else dialog.showErrorBox(t('{0} 文件校验失败',[product.NAME]),reason)
       app.exit(1)
       return
     }
   }
   const data=localRoot?join(localRoot,'workspace',product.NAME):join(app.getPath('userData'),'workspace')
+  const languageDirectory=join(data,'locales')
+  const systemLanguage=()=>app.getPreferredSystemLanguages()[0]||app.getSystemLocale()||'zh-CN'
+  let languageCatalog=await readLanguages(languageDirectory,systemLanguage())
+  let nativeLocale=chooseLocale(languageCatalog.packs.map(pack=>pack.locale),undefined,languageCatalog.systemLocale)
+  setNativeLanguage(languageCatalog.packs.find(pack=>pack.locale===nativeLocale))
   const engine=await EngineClient.connect(executable(),data,app.isPackaged,localRoot)
   const resources=registerResources(data)
   const grants=new Grants()
@@ -130,7 +138,7 @@ async function open(){
   web.on('will-navigate',event=>event.preventDefault())
   web.on('will-attach-webview',event=>event.preventDefault())
   web.setWindowOpenHandler(({url})=>{
-    if(allowedLinks.has(url))void shell.openExternal(url).catch(()=>dialog.showErrorBox('无法打开系统浏览器',url))
+    if(allowedLinks.has(url))void shell.openExternal(url).catch(()=>dialog.showErrorBox(t('无法打开系统浏览器'),url))
     return {action:'deny'}
   })
   let closing=false,closed=false
@@ -162,10 +170,11 @@ async function open(){
     jobs.flush();flows.flush()
     if(closing||closed)return
     active=undefined;workflow=undefined
-    send('event:fault','本机引擎已退出。重新打开工作台后核对中断的任务和输出文件。\n'+engine.problem)
+    send('event:fault',t('本机引擎已退出。重新打开工作台后核对中断的任务和输出文件。')+'\n'+engine.problem)
   })
   async function confirm(message:string,detail:string,button:string){
-    const reply=await dialog.showMessageBox(win,{type:'warning',message,detail,buttons:['取消',button],defaultId:0,cancelId:0})
+    // 调用处翻译模板，避免把已插入的文件路径、来源或完整译文再次拿去查表。
+    const reply=await dialog.showMessageBox(win,{type:'warning',message,detail,buttons:[t('取消'),t(button)],defaultId:0,cancelId:0})
     return reply.response===1
   }
   async function close(){
@@ -179,7 +188,7 @@ async function open(){
       const writing=maintenance&&!['detect','check_env','diagnose','verify','verify_imagesr'].includes(maintenance.action)
       if(launching||active||workflow||writing){
         const detail=writing?'将停止环境维护，等待安装进程退出并还原备份。':'将停止继续处理，已经写出的文件会保留。'
-        if(!await confirm('任务尚未结束',detail,'取消任务并退出'))return
+        if(!await confirm(t('任务尚未结束'),t(detail),'取消任务并退出'))return
       }
       // 主动取消后保留管道，超时可以选择留在工作台。
       if(workflow)await engine.request('workflow.cancel',workflow).catch(()=>{})
@@ -193,7 +202,7 @@ async function open(){
           if(state?.job?.status!=='running')maintenance=undefined
         }
       }
-      if((active||workflow||launching||maintenance)&&!await confirm('任务还在收尾','留在窗口可等待安全退出。强制退出后需核对中断记录。','强制退出'))return
+      if((active||workflow||launching||maintenance)&&!await confirm(t('任务还在收尾'),t('留在窗口可等待安全退出。强制退出后需核对中断记录。'),'强制退出'))return
       const timer=setTimeout(()=>engine.terminate(),5000)
       await engine.close()
       clearTimeout(timer)
@@ -206,15 +215,35 @@ async function open(){
   function bind<T extends unknown[]>(key:string,handler:(...args:T)=>unknown){
     ipcMain.handle(key,async(event:IpcMainInvokeEvent,...args:unknown[])=>{
       if(closing||event.sender!==web||event.senderFrame!==web.mainFrame
-        ||event.senderFrame.url!==pathToFileURL(page).href)throw Error('窗口已关闭或请求来源无效')
+        ||event.senderFrame.url!==pathToFileURL(page).href)throw Error(t('窗口已关闭或请求来源无效'))
       try{return await handler(...args as T)}
-      catch(error){throw Error(describeError(error))}
+      catch(error){
+        if(error instanceof HostIssueError&&key.startsWith('engine:'))return error.issue
+        throw Error(describeError(error))
+      }
     })
   }
   let importing=false
+  bind('languages:read',async()=>{
+    languageCatalog=await readLanguages(languageDirectory,systemLanguage())
+    nativeLocale=chooseLocale(languageCatalog.packs.map(pack=>pack.locale),nativeLocale,languageCatalog.systemLocale)
+    setNativeLanguage(languageCatalog.packs.find(pack=>pack.locale===nativeLocale))
+    return languageCatalog
+  })
+  bind('languages:select',(locale:unknown)=>{
+    const pack=typeof locale==='string'?languageCatalog.packs.find(pack=>pack.locale===locale):undefined
+    if(!pack)throw Error(t('不支持的界面语言'))
+    nativeLocale=pack.locale
+    setNativeLanguage(pack)
+  })
+  bind('languages:open',async()=>{
+    mkdirSync(languageDirectory,{recursive:true})
+    const error=await shell.openPath(languageDirectory)
+    if(error)throw Error(error)
+  })
   async function importPaths(paths:string[],source:'file'|'paste'|'drop'='file'):Promise<ImportResult>{
     if(!paths.length)return {entries:[],skipped:[]}
-    if(importing)throw Error('请等待当前素材导入完成')
+    if(importing)throw Error(t('请等待当前素材导入完成'))
     importing=true
     try{return await collectImport(paths,source)}
     finally{importing=false}
@@ -228,8 +257,8 @@ async function open(){
       for(let index=0;index<subset.length;index+=8){
         const batch=subset.slice(index,index+8)
         const remote=kind==='remote'
-        if(await confirm(remote?'允许下载网页引用的图片？':'允许读取文档引用的本地图片？',
-          (remote?'网络请求会向图片站点暴露本机网络地址。只下载列出的文件。':'这些图片保存在文档以外。')+'\n'+
+        if(await confirm(t(remote?'允许下载网页引用的图片？':'允许读取文档引用的本地图片？'),
+          t(remote?'网络请求会向图片站点暴露本机网络地址。只下载列出的文件。':'这些图片保存在文档以外。')+'\n'+
           batch.map(r=>safeText(r.location)).join('\n'),remote?'下载图片':'读取图片')){
           expirePlan()
           const extra=await readImport(engine,{ids:batch.map(x=>x.id)})
@@ -259,13 +288,13 @@ async function open(){
         break
       }
     }
-    if(!result.entries.length&&!result.skipped.length)throw Error('请复制本机图片、文件、网页或路径后粘贴')
+    if(!result.entries.length&&!result.skipped.length)throw Error(t('请复制本机图片、文件、网页或路径后粘贴'))
     return result
   })
   bind('path:desktop',()=>app.getPath('desktop'))
   for(const purpose of ['output','runtime','workflow'] as const){
     bind('path:'+purpose,async()=>{
-      const reply=await dialog.showOpenDialog(win,{title:purpose==='output'?'选择输出目录':purpose==='workflow'?'选择工作流素材目录':'选择运行时或模型目录',
+      const reply=await dialog.showOpenDialog(win,{title:t(purpose==='output'?'选择输出目录':purpose==='workflow'?'选择工作流素材目录':'选择运行时或模型目录'),
         properties:purpose==='workflow'?['openDirectory']:['openDirectory','createDirectory'],defaultPath:app.getPath('desktop')})
       const path=reply.filePaths[0]
       if(reply.canceled||!path)return null
@@ -278,7 +307,7 @@ async function open(){
     for(const use of ['workflow','output','assets'] as const){
       const missing=paths[use].filter(path=>!grants.has(path,use))
       if(!missing.length)continue
-      if(!ask)throw Error('需要确认工作流路径，请点击“授权路径”或重新选取 · '+missing[0])
+      if(!ask)throw new HostIssueError({pfIssue:'workflowPermission',path:missing[0]})
       if(!await grants.authorize(win,missing,use))return false
     }
     return true
@@ -286,21 +315,21 @@ async function open(){
   bind('workflow:allow',(flow:Record<string,unknown>)=>checkWorkflow(flow,true))
   bind('path:authorize',(paths:string[],purpose:import('./permissions.mts').Purpose)=>grants.authorize(win,paths,purpose))
   bind('path:reveal',(path:string)=>{
-    if(!grants.revealable.has(pathKey(path)))throw Error('未登记的文件')
+    if(!grants.revealable.has(pathKey(path)))throw Error(t('未登记的文件'))
     shell.showItemInFolder(path)
   })
   bind('legacy:import',async()=>{
-    const pick=await dialog.showOpenDialog(win,{title:'选择旧版根目录（包含 presets）',defaultPath:app.getPath('desktop'),properties:['openDirectory']})
+    const pick=await dialog.showOpenDialog(win,{title:t('选择旧版根目录（包含 presets）'),defaultPath:app.getPath('desktop'),properties:['openDirectory']})
     const root=pick.filePaths[0]
     if(pick.canceled||!root)return null
-    if(!await confirm('导入旧版预设？',root+'\n先备份旧预设与选择记录，再合并到当前预设库。同名项会跳过，旧版目录原样保留。','备份并导入'))return null
+    if(!await confirm(t('导入旧版预设？'),root+'\n'+t('先备份旧预设与选择记录，再合并到当前预设库。同名项会跳过，旧版目录原样保留。'),'备份并导入'))return null
     expirePlan()
     const result=await engine.request('migration.import',{root})
     grants.revealable.add(pathKey(result.backup))
     return result
   })
   bind('legacy:undo',async(id:string)=>{
-    if(!await confirm('撤销本次迁移？','只还原迁移涉及的新版预设库。迁移后有修改的预设库会阻止回退。','撤销迁移'))return null
+    if(!await confirm(t('撤销本次迁移？'),t('只还原迁移涉及的新版预设库。迁移后有修改的预设库会阻止回退。'),'撤销迁移'))return null
     expirePlan()
     return engine.request('migration.undo',{migration_id:id})
   })
@@ -309,18 +338,18 @@ async function open(){
   bind('text:copy',(text:string)=>{if(typeof text==='string')return clipboard.writeText(text)})
   async function begin(params:Requests['batch.start']){
     const plan=pendingPlan
-    if(!plan||plan.plan_id!==params.plan_id)throw Error('清单已过期，请重新核对')
+    if(!plan||plan.plan_id!==params.plan_id)throw Error(t('清单已过期，请重新核对'))
     const paths=plan.targets.flatMap(t=>t.extra?[t.path,t.extra]:[t.path])
-    if(plan.confirm_required&&!await confirm('已启用覆盖，确认写入 '+paths.length+' 个目标？',
-      '已存在的同名文件会被替换，操作无法撤销。\n'+paths.slice(0,8).join('\n')+(paths.length>8?'\n…':''),'确认覆盖'))throw Error('已取消覆盖')
-    if(closing||pendingPlan!==plan)throw Error('计划已变更')
+    if(plan.confirm_required&&!await confirm(t('已启用覆盖，确认写入 {0} 个目标？',[paths.length]),
+      t('已存在的同名文件会被替换，操作无法撤销。')+'\n'+paths.slice(0,8).join('\n')+(paths.length>8?'\n…':''),'确认覆盖'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
+    if(closing||pendingPlan!==plan)throw Error(t('计划已变更'))
     expirePlan()
     return engine.request('batch.start',{...params,confirm_overwrite:plan.confirm_required})
   }
   for(const method of commands)bind('engine:'+method,async(params:Requests[typeof method])=>{
     if(method==='session.snapshot')return readSnapshot(engine,params as Job)
     // 分页期间不能让另一项集合变更使未读游标失效。
-    if(importing&&method.startsWith('import.'))throw Error('请等待当前素材导入完成')
+    if(importing&&method.startsWith('import.'))throw Error(t('请等待当前素材导入完成'))
     if(['import.remove','import.clear','import.refresh','preset.load'].includes(method))expirePlan()
     if(method==='workflow.plan'){
       const p=params as Requests['workflow.plan']
@@ -329,20 +358,20 @@ async function open(){
       return prepared=await engine.request('workflow.plan',{...p,desktop:app.getPath('desktop')})
     }
     if(method==='workflow.start'||method==='workflow.retry'){
-      if(launching||active||workflow)throw Error('请等待当前任务完成')
+      if(launching||active||workflow)throw Error(t('请等待当前任务完成'))
       launching=true
       try{
         const p=params as Requests['workflow.retry']
         let plan=prepared
         if(method==='workflow.retry'){
           const snapshot=await engine.request('workflow.snapshot',{run_id:p.run_id})
-          if(!await checkWorkflow(snapshot.flow,true))throw Error('未授权工作流路径')
+          if(!await checkWorkflow(snapshot.flow,true))throw new HostIssueError({pfIssue:'cancelled',action:'workflow'})
           plan=snapshot.plan
-        }else if(!plan||plan.plan_id!==(params as Requests['workflow.start']).plan_id)throw Error('工作流清单已过期')
+        }else if(!plan||plan.plan_id!==(params as Requests['workflow.start']).plan_id)throw Error(t('工作流清单已过期'))
         const paths=plan.overwrites
-        if(paths.length&&!await confirm('工作流将覆盖 '+paths.length+' 个目标，确认继续？',
-             '请核对原图、上游文件与重名目标，已替换的文件无法撤销。\n'+paths.slice(0,10).join('\n')+(paths.length>10?'\n…':''),'确认覆盖'))throw Error('已取消覆盖')
-        if(closing||method==='workflow.start'&&plan!==prepared)throw Error('工作流清单已变更')
+        if(paths.length&&!await confirm(t('工作流将覆盖 {0} 个目标，确认继续？',[paths.length]),
+             t('请核对原图、上游文件与重名目标，已替换的文件无法撤销。')+'\n'+paths.slice(0,10).join('\n')+(paths.length>10?'\n…':''),'确认覆盖'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
+        if(closing||method==='workflow.start'&&plan!==prepared)throw Error(t('工作流清单已变更'))
         prepared=undefined
         const confirmed=!!paths.length
         return method==='workflow.start'?await engine.request('workflow.start',{plan_id:plan.plan_id,
@@ -351,14 +380,14 @@ async function open(){
       }finally{launching=false}
     }
     if(method==='batch.start'||method==='batch.resume'){
-      if(launching||active||workflow)throw Error('请等待当前任务完成')
+      if(launching||active||workflow)throw Error(t('请等待当前任务完成'))
       launching=true
       try{
         if(method==='batch.start')return await begin(params as Requests['batch.start'])
         const p=params as Requests['batch.resume']
         // 覆盖标志绑定整个批次，恢复执行时只需读取首项及其批次元数据。
         const snapshot=await engine.request('session.snapshot',{session_id:p.session_id,job_id:p.job_id,limit:1})
-        if(snapshot.confirm_required&&!await confirm('继续执行覆盖任务？','仅处理本轮待执行的条目，沿用原输出清单。','确认继续'))throw Error('已取消覆盖')
+        if(snapshot.confirm_required&&!await confirm(t('继续执行覆盖任务？'),t('仅处理本轮待执行的条目，沿用原输出清单。'),'确认继续'))throw new HostIssueError({pfIssue:'cancelled',action:'overwrite'})
         return await engine.request('batch.resume',p)
       }finally{launching=false}
     }
@@ -367,10 +396,10 @@ async function open(){
       for(const key of ['enginePath','ben3','ben2','rmbg2']){
         const path=patch[key]
         if(typeof path==='string'&&path&&(!grants.has(path,'runtime')&&!await grants.authorize(win,[path],'runtime')))
-          throw Error('已取消更换路径')
+          throw new HostIssueError({pfIssue:'cancelled',action:'path'})
       }
-      if((patch.skipGpu||patch.placeholder)&&!await confirm('开启开发或兼容选项？',
-        '开发占位只使用 LANCZOS。跳过架构检查只应在了解硬件情况时启用。','确认开启'))throw Error('已取消设置')
+      if((patch.skipGpu||patch.placeholder)&&!await confirm(t('开启开发或兼容选项？'),
+        t('开发占位只使用 LANCZOS。跳过架构检查只应在了解硬件情况时启用。'),'确认开启'))throw new HostIssueError({pfIssue:'cancelled',action:'settings'})
     }
     if(method==='runtime.start'){
       const {action}=params as Requests['runtime.start']
@@ -379,36 +408,36 @@ async function open(){
         const state=await engine.request('runtime.get',{})
         model??=state.settings.model
         const descriptions:Record<string,string>={
-          install_imagesr:'创建或修复 ImageSR 的独立 Python 环境，首次需要下载 PyTorch 等依赖',
-          download_imagesr:'下载 ImageSR W4A8 和 VAE（约 2.45 GB），已有目录会备份',
-          install_uv:'安装或修复 uv 工具',repair:'创建或修复 '+model+' 的 Python 依赖',rebuild:'备份并重建 '+model+' 的隔离环境',
-          download:'下载 '+model+' 模型权重，已有默认目录会备份',install_dlss:'下载并安装 DLSS 5 运行时，已有默认目录会备份'}
+          install_imagesr:t('创建或修复 ImageSR 的独立 Python 环境，首次需要下载 PyTorch 等依赖'),
+          download_imagesr:t('下载 ImageSR W4A8 和 VAE（约 2.45 GB），已有目录会备份'),
+          install_uv:t('安装或修复 uv 工具'),repair:t('创建或修复 {0} 的 Python 依赖',[model]),rebuild:t('备份并重建 {0} 的隔离环境',[model]),
+          download:t('下载 {0} 模型权重，已有默认目录会备份',[model]),install_dlss:t('下载并安装 DLSS 5 运行时，已有默认目录会备份')}
         const env=state.models[model]
         const target=action==='install_imagesr'?state.imagesr.env_dir:action==='download_imagesr'?state.imagesr.default_dir:
           action==='download'?env.default_dir:action==='install_dlss'?state.default_engine:
           action==='install_uv'?join(state.root,'uv'):env.env_dir
         const note=(action==='repair'&&env.exists)||(action==='install_imagesr'&&state.imagesr.exists)
-          ?'修复会临时备份现有环境，请预留一份环境所需的空间。\n':''
-        const mirror=state.settings.mirror||'uv 默认源'
-        const github=state.settings.proxy?'GitHub 加速站 '+state.settings.proxy:'GitHub 直连'
-        let source='普通依赖使用 '+mirror+'。托管 Python 优先南京大学镜像，PyTorch 优先上海交大镜像。'
+          ?t('修复会临时备份现有环境，请预留一份环境所需的空间。')+'\n':''
+        const mirror=state.settings.mirror||t('uv 默认源')
+        const github=state.settings.proxy?t('GitHub 加速站 {0}',[state.settings.proxy]):t('GitHub 直连')
+        let source=t('普通依赖使用 {0}。托管 Python 优先南京大学镜像，PyTorch 优先上海交大镜像。',[mirror])
         if(action==='download_imagesr'||action==='download'&&model==='ben3'){
-          source='优先从魔搭 ModelScope 下载。连接异常时依次尝试 HF 镜像和 Hugging Face，校验通过后启用。'
-        }else if(action==='download')source='从魔搭 ModelScope 下载。'
-        else if(action==='install_uv')source='优先使用 '+mirror+'，备用来源为 PyPI 和 GitHub。安装前校验 SHA-256。'
-        else if(action==='install_dlss')source=github+'，按已验证清单检查运行时文件。'
+          source=t('优先从魔搭 ModelScope 下载。连接异常时依次尝试 HF 镜像和 Hugging Face，校验通过后启用。')
+        }else if(action==='download')source=t('从魔搭 ModelScope 下载。')
+        else if(action==='install_uv')source=t('优先使用 {0}，备用来源为 PyPI 和 GitHub。安装前校验 SHA-256。',[mirror])
+        else if(action==='install_dlss')source=t('{0}，按已验证清单检查运行时文件。',[github])
         else if(action==='install_imagesr'){
           const device={
-            auto:'优先使用 GPU，显存不足时借助系统内存分层加载权重。仍无法使用 GPU 时改用 CPU。',
-            cuda:'仅使用支持原生 BF16 的 NVIDIA 显卡，显存不足时借助系统内存分层加载权重。',
-            cpu:'使用 CPU 和系统内存，无需独立显卡。'
+            auto:t('优先使用 GPU，显存不足时借助系统内存分层加载权重。仍无法使用 GPU 时改用 CPU。'),
+            cuda:t('仅使用支持原生 BF16 的 NVIDIA 显卡，显存不足时借助系统内存分层加载权重。'),
+            cpu:t('使用 CPU 和系统内存，无需独立显卡。')
           }[state.settings.device]
-          source=device+'\n'+source+'ImageSR 安装包优先从魔搭下载。'
+          source=device+'\n'+source+t('ImageSR 安装包优先从魔搭下载。')
         }
-        else if(model!=='rmbg2')source+='模型代码使用 '+github+'。'
-        if(!await confirm(descriptions[action]||'环境维护',target+'\n'+note+source+'\n请确认下载来源、许可与目标位置。','继续'))throw Error('操作已取消')
+        else if(model!=='rmbg2')source+=t('模型代码使用 {0}。',[github])
+        if(!await confirm(descriptions[action]||t('环境维护'),target+'\n'+note+source+'\n'+t('请确认下载来源、许可与目标位置。'),'继续'))throw new HostIssueError({pfIssue:'cancelled',action:'maintenance'})
       }
-      if(closing||closed)throw Error('工作台正在退出')
+      if(closing||closed)throw Error(t('工作台正在退出'))
       return maintenance=await engine.request('runtime.start',{action,model})
     }
     if(method==='asset.info')grants.require((params as Requests['asset.info']).path,'assets')
@@ -419,7 +448,7 @@ async function open(){
         const epoch=expirePlan()
         if(p.policy.mode==='custom'||p.policy.mode==='desktop')grants.require(p.policy.root_dir||'','output')
         const plan=await readPlan(engine,p)
-        if(epoch!==planEpoch||closing)throw Error('输出计划已变更，请重新核对')
+        if(epoch!==planEpoch||closing)throw Error(t('输出计划已变更，请重新核对'))
         return pendingPlan=plan
       }
     }

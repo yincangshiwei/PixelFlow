@@ -6,6 +6,7 @@ import {workflowRunning} from '../workflow/session'
 import ActionMenu from '../shared/ActionMenu.vue'
 import {popup} from '../shared/browser'
 import {configure,operation,runtime,system} from './runtimeSettings'
+import {t} from '../i18n'
 
 const modes={
  off:{label:'关闭',note:'按顺序逐项处理图片和工作流节点。'},
@@ -15,22 +16,25 @@ const modes={
 const warning='建议关闭其他软件，处理期间尽量不要操作其他软件。'
 type Level=typeof runtime.batchAcceleration
 const levels:Level[]=['off','standard','high']
+const modeLabel=(level:Level)=>t(modes[level].label,[],level==='off'?'switch':undefined)
 const menu=ref<InstanceType<typeof ActionMenu>>()
 const saving=ref(false)
 const locked=computed(()=>!system.value||saving.value||!!operation.value||running.value||workflowRunning.value)
-const title=computed(()=>'批量加速 · '+modes[runtime.batchAcceleration].label+
- (running.value||workflowRunning.value||operation.value?'（任务结束后可修改）':''))
+const title=computed(()=>t('批量加速 · {0}{1}',[modeLabel(runtime.batchAcceleration),
+ running.value||workflowRunning.value||operation.value?t('（任务结束后可修改）'):'' ]))
 const items=computed(()=>levels.map(level=>({
- label:modes[level].label,checked:runtime.batchAcceleration===level,
- description:modes[level].note+(level==='high'?warning:''),
+ label:modeLabel(level),checked:runtime.batchAcceleration===level,
+ description:t(modes[level].note)+(level==='high'?t(warning):''),
  run:()=>choose(level)
 })))
 async function choose(level:Level){
  if(locked.value||level===runtime.batchAcceleration)return
  saving.value=true
  try{
-  const note='批量加速 · '+modes[level].label+' · 已保存'
-  await configure({batchAcceleration:level},level==='high'?note+'。'+warning:note)
+  await configure({batchAcceleration:level},()=>{
+   const note=t('批量加速 · {0} · 已保存',[modeLabel(level)])
+   return level==='high'?t('{0}。{1}',[note,t(warning)]):note
+  })
  }finally{saving.value=false}
 }
 watch([popup,locked],()=>{
@@ -39,21 +43,21 @@ watch([popup,locked],()=>{
 </script>
 
 <template>
- <button id="batchAcceleration" type="button" class="icon quiet batch-trigger" aria-label="批量加速"
+ <button id="batchAcceleration" type="button" class="icon quiet batch-trigger" :aria-label="$t('批量加速')"
   :data-level="runtime.batchAcceleration" :title="title" :aria-description="title" :disabled="locked"
   aria-haspopup="menu" :aria-expanded="!!menu?.visible" @click="menu?.open($event)" @keydown.down.prevent="menu?.open($event)">
   <Zap :size="18" aria-hidden="true"/>
  </button>
- <ActionMenu ref="menu" heading="批量加速" :items="items">
+ <ActionMenu ref="menu" :heading="$t('批量加速')" :items="items" translated>
   <template #item="{item,index}">
    <span class="batch-option" :data-level="levels[index]">
     <Zap :size="16" aria-hidden="true"/>
-    <span><b>{{item.label}}</b><small>{{modes[levels[index]].note}}</small></span>
+    <span><b>{{item.label}}</b><small>{{$t(modes[levels[index]].note)}}</small></span>
     <Check v-if="item.checked" :size="16" aria-hidden="true"/>
    </span>
   </template>
   <template #footer>
-   <p class="batch-warning">使用高级加速时，{{warning}}</p>
+   <p class="batch-warning">{{ $t("使用高级加速时，{0}", [$t(warning)]) }}</p>
   </template>
  </ActionMenu>
 </template>

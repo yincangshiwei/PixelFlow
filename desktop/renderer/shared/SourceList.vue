@@ -12,12 +12,12 @@ function toggle(event:Event){
 </script>
 <template>
  <details @toggle="toggle">
-  <summary>{{names.length}} 张输入{{ordered?' · 按页面顺序':''}}</summary>
+  <summary>{{ $t("{0} 张输入{1}", [names.length, ordered?$t(" · 按页面顺序"):'']) }}</summary>
   <template v-if="open">
    <div v-if="pages>1" class="row">
-    <button type="button" :disabled="!page" @click="page--">上一组</button>
+    <button type="button" :disabled="!page" @click="page--">{{ $t("上一组") }}</button>
     {{page+1}} / {{pages}}
-    <button type="button" :disabled="page>=pages-1" @click="page++">下一组</button>
+    <button type="button" :disabled="page>=pages-1" @click="page++">{{ $t("下一组") }}</button>
    </div>
    <div v-for="(name,index) in rows" :key="index">{{name}}</div>
   </template>

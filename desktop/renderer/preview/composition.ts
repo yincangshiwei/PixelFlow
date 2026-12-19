@@ -1,4 +1,5 @@
 import {computed} from 'vue'
+import {t} from '../i18n'
 import {drafts,feature} from '../workspace/editor'
 import {focused as current,results} from '../workspace/gallery'
 import {lastBatch} from '../jobs/run'
@@ -24,23 +25,25 @@ export const sizeLabel=computed(()=>{
  if(feature.value==='img2doc')return page.value.width_cm+' × '+page.value.height_cm+' cm'
  if(!results.value&&feature.value==='upscale'&&options.value.upscale.engine==='imagesr'&&it.w){
   const {w,h,overLimit}=upscale(it,options.value.upscale)
-  return (overLimit?'超出上限 ':'')+dim(w,h)+' px'
+  const size=dim(w,h)+' px'
+  return overLimit?t('超出上限 {0}',[size]):size
  }
  if(it.resultSize)return dim(it.resultSize[0],it.resultSize[1])+' px'
- if(!it.w)return '尺寸未知'
+ if(!it.w)return t('尺寸未知')
  if(feature.value==='upscale'){
   const {w,h}=upscale(it,options.value.upscale)
-  return '上限 '+dim(w,h)+' px'
+  return t('上限 {0}',[dim(w,h)+' px'])
  }
- if(feature.value==='transparent_image'&&layout.value.enable_trim&&!layout.value.enable_layout)return '按裁边结果'
+ if(feature.value==='transparent_image'&&layout.value.enable_trim&&!layout.value.enable_layout)return t('按裁边结果')
  const r=frame(it)
  return dim(r.w,r.h)+' px'
 })
 export const metadataSummary=computed(()=>{
  const p=options.value.metadata_edit,it=current.value
- if(p.clear_all)return '将清空全部元数据'
+ if(p.clear_all)return t('将清空全部元数据')
  return (Object.keys(metaNames) as MetaKey[]).filter(k=>p.fields[k].enabled).map(k=>{
   const f=p.fields[k]
-  return metaNames[k]+' · '+(f.source==='filename'&&it?stem(it):f.source==='excel'?'Excel 第 '+f.data_column+' 列':f.value||'空')
- }).join('　')||'未选择写入字段'
+  const value=f.source==='filename'&&it?stem(it):f.source==='excel'?t('Excel 第 {0} 列',[f.data_column]):f.value||t('空')
+  return t(metaNames[k])+' · '+value
+ }).join('　')||t('未选择写入字段')
 })

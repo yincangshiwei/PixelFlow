@@ -11,6 +11,7 @@ import {lastJob,stateOf,states,preview} from './execution'
 import StateBadge from './StateBadge.vue'
 import {openNodeLogs} from '../jobs/logs'
 import {wire,useCanvas,outputY,inputY} from './view'
+import {t} from '../i18n'
 const {board,view,fit,local,world,zoom,wheel,insert,drag,arm,track,finish,draft,draftPath}=useCanvas()
 const menu=ref<InstanceType<typeof ActionMenu>>()
 const addMenu=ref<InstanceType<typeof ActionMenu>>()
@@ -63,13 +64,13 @@ function pathWire(e:Edge){
  return e.input==='path'||e.port==='saved'||graph.value.nodes.find(n=>n.id===e.from)?.kind==='path'
 }
 const incomingPaths=computed(()=>new Set(graph.value.edges.filter(pathWire).map(e=>e.to+':'+e.input)))
-const paths=computed(()=>new Map(preview.value.steps.filter(s=>s.outputs.length).map(s=>[s.id,s.directory||'多个原图目录'])))
+const paths=computed(()=>new Map(preview.value.steps.filter(s=>s.outputs.length).map(s=>[s.id,s.directory||t('多个原图目录')])))
 function lastFolder(path:string){return path.split(/[\\/]/).filter(Boolean).at(-1)||path}
 function chooseWire(e:Edge){
  draft.value=undefined;select();selectedEdge.value=e
 }
 function portReason(to:string,input:string){
- return draft.value?connectionError(graph.value,{from:draft.value.node.id,port:draft.value.port,to,input}):''
+ return draft.value?connectionError(graph.value,{from:draft.value.node.id,port:draft.value.port,to,input},t):''
 }
 function keys(e:KeyboardEvent){
  if(popup.value||workflowRunning.value||(e.target instanceof Element&&e.target.closest('input,textarea,select,[role=menu]')))return
@@ -81,7 +82,7 @@ onMounted(()=>window.addEventListener('keydown',keys))
 onBeforeUnmount(()=>window.removeEventListener('keydown',keys))
 </script>
 <template>
-<section ref="board" class="flow-board" aria-label="工作流画布" :class="{wiring:draft}"
+<section ref="board" class="flow-board" :aria-label="$t('工作流画布')" :class="{wiring:draft}"
  :style="{backgroundPosition:view.x+'px '+view.y+'px',backgroundSize:Math.max(8,22*view.k)+'px '+Math.max(8,22*view.k)+'px'}"
  @pointerdown="drag($event)" @pointermove="track" @wheel.prevent="wheel" @contextmenu.prevent="openAdd"
  @dragover="dragOver" @drop="drop">
@@ -99,44 +100,44 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',keys))
    @pointerdown.stop="drag($event,n)" @contextmenu.prevent.stop="nodeMenu($event,n)" @dblclick.stop="edit(n)">
    <div class="node-title row">
     <span class="node-symbol"><component :is="nodeIcon(n.kind)"/></span>
-    <b>{{titles[n.kind]}}</b>
+    <b>{{$t(titles[n.kind])}}</b>
     <small>{{String(i+1).padStart(2,'0')}}</small>
    </div>
    <div class="node-detail" :title="describe(n,graph)">{{describe(n,graph)}}</div>
    <button v-for="port in inputs(n)" :key="port.id" class="port in-port" :data-input="port.id" :data-id="n.id"
     :style="{top:inputY(n,port.id)+'px'}"
-    :class="{incompatible:portReason(n.id,port.id),pathPort:port.id==='path'||incomingPaths.has(n.id+':'+port.id)}" :title="portReason(n.id,port.id)||(port.id==='images'?'可直接接入原目录、保存目录或图片，自动识别支持的格式':port.label)"
-    :aria-label="titles[n.kind]+' · 输入'+port.label" :disabled="workflowRunning"
-    @pointerdown.stop @click.stop="finish(n.id,port.id)" @dblclick.stop><i/>{{port.label}}</button>
+    :class="{incompatible:portReason(n.id,port.id),pathPort:port.id==='path'||incomingPaths.has(n.id+':'+port.id)}" :title="(portReason(n.id,port.id)||(port.id==='images'?$t('可直接接入原目录、保存目录或图片，自动识别支持的格式'):$t(port.label)))"
+    :aria-label="$t('{0} · 输入{1}',[$t(titles[n.kind]),$t(port.label)])" :disabled="workflowRunning"
+    @pointerdown.stop @click.stop="finish(n.id,port.id)" @dblclick.stop><i/>{{$t(port.label)}}</button>
    <button v-for="port in ports(n)" :key="port" :data-port="port" class="port out-port"
     :class="{pathPort:outputType(n,port)==='path',armed:draft?.node===n&&draft?.port===port}"
-    :style="{top:outputY(n,port)+'px'}" :title="port==='saved'?'提交后传递本批保存目录和文件清单':'向一个或多个下游传递'+typeName(outputType(n,port))"
-    :aria-label="titles[n.kind]+' · 输出'+(port==='saved'?'保存目录':typeName(outputType(n,port)))" :disabled="workflowRunning"
+    :style="{top:outputY(n,port)+'px'}" :title="port==='saved'?$t('提交后传递本批保存目录和文件清单'):$t('向一个或多个下游传递{0}',[typeName(outputType(n,port))])"
+    :aria-label="$t('{0} · 输出{1}',[$t(titles[n.kind]),port==='saved'?$t('保存目录'):typeName(outputType(n,port))])" :disabled="workflowRunning"
     @pointerdown.stop.prevent="arm(n,port,$event)" @click.stop="!$event.detail&&arm(n,port)" @dblclick.stop>
-    {{port==='saved'?'保存目录':typeName(outputType(n,port))}}<i/>
+    {{port==='saved'?$t("保存目录"):typeName(outputType(n,port))}}<i/>
    </button>
    <div class="node-state">
     <StateBadge :id="n.id"/>
-    <small v-if="!states.has(n.id)&&paths.has(n.id)" class="node-destination" :title="paths.get(n.id)">存至 {{lastFolder(paths.get(n.id)!)}}</small>
-    <small v-else-if="!states.has(n.id)&&isFeature(n.kind)&&!n.output.enabled" class="node-destination">仅临时传递</small>
-    <button v-if="states.has(n.id)" class="link" title="查看本次节点日志" :aria-label="'查看节点日志 '+(i+1)" @pointerdown.stop @dblclick.stop @click.stop="openNodeLogs(n.id,lastJob)"><FileText/>日志</button>
+    <small v-if="!states.has(n.id)&&paths.has(n.id)" class="node-destination" :title="paths.get(n.id)">{{ $t("存至 {0}", [lastFolder(paths.get(n.id)!)]) }}</small>
+    <small v-else-if="!states.has(n.id)&&isFeature(n.kind)&&!n.output.enabled" class="node-destination">{{ $t("仅临时传递") }}</small>
+    <button v-if="states.has(n.id)" class="link" :title="$t('查看本次节点日志')" :aria-label="$t('查看节点日志 ')+(i+1)" @pointerdown.stop @dblclick.stop @click.stop="openNodeLogs(n.id,lastJob)"><FileText/>{{ $t("日志") }}</button>
    </div>
   </article>
  </div>
  <div v-if="!graph.nodes.length" class="flow-blank">
-  <Workflow :size="46"/><b>创建工作流</b>
+  <Workflow :size="46"/><b>{{ $t("创建工作流") }}</b>
   <div class="row" @pointerdown.stop>
-   <button class="primary" @click="popup='flow-library'"><LayoutTemplate/>选择模板</button>
-   <button @click="openAdd"><Plus/>添加首个节点</button>
+   <button class="primary" @click="popup='flow-library'"><LayoutTemplate/>{{ $t("选择模板") }}</button>
+   <button @click="openAdd"><Plus/>{{ $t("添加首个节点") }}</button>
   </div>
  </div>
  <div class="board-zoom row" @pointerdown.stop @contextmenu.stop.prevent>
-  <button class="icon quiet" title="缩小画布" aria-label="缩小画布" @click="zoom(view.k/1.2)"><Minus/></button>
+  <button class="icon quiet" :title="$t('缩小画布')" :aria-label="$t('缩小画布')" @click="zoom(view.k/1.2)"><Minus/></button>
   <button class="link" title="100%" @click="zoom(1)">{{Math.round(view.k*100)}}%</button>
-  <button class="icon quiet" title="放大画布" aria-label="放大画布" @click="zoom(view.k*1.2)"><Plus/></button>
-  <button class="icon quiet" title="适应画布" aria-label="适应画布" @click="fit"><Maximize/></button>
+  <button class="icon quiet" :title="$t('放大画布')" :aria-label="$t('放大画布')" @click="zoom(view.k*1.2)"><Plus/></button>
+  <button class="icon quiet" :title="$t('适应画布')" :aria-label="$t('适应画布')" @click="fit"><Maximize/></button>
  </div>
- <small class="flow-help">{{draft?'选择左侧输入口 · Esc 取消':'拖动空白处平移 · 滚轮缩放 · 右键添加节点'}}</small>
+ <small class="flow-help">{{draft?$t("选择左侧输入口 · Esc 取消"):$t("拖动空白处平移 · 滚轮缩放 · 右键添加节点")}}</small>
  <ActionMenu ref="menu" :items="actions"/><ActionMenu ref="addMenu" :items="choices"/>
 </section>
 </template>

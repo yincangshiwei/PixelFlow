@@ -14,31 +14,31 @@ const entries=[
 ]
 </script>
 <template>
- <button class="quiet about-trigger" aria-label="关于" aria-haspopup="menu" @click="menu?.open($event)" @keydown.down.prevent="menu?.open($event)">关于<ChevronDown/></button>
+ <button class="quiet about-trigger" :aria-label="$t('关于')" aria-haspopup="menu" @click="menu?.open($event)" @keydown.down.prevent="menu?.open($event)">{{ $t("关于") }}<ChevronDown/></button>
  <ActionMenu ref="menu" :items="entries"/>
- <Modal v-if="popup==='about'" :title="'关于 '+product.NAME" small>
+ <Modal v-if="popup==='about'" :title="$t('关于 ')+product.NAME" small>
   <div class="product-info">
    <div class="row identity"><Monitor/><strong>{{product.TITLE}}</strong></div>
    <dl>
-    <dt>版本</dt><dd>v{{product.VERSION}} <small>· 桌面版</small></dd>
-    <dt>软件版权</dt><dd>{{product.COPYRIGHT}}</dd>
-    <dt>发行标识</dt><dd>{{releaseId || '本地构建（无作者签名）'}}</dd>
-    <dt>主页</dt><dd><a target="_blank" rel="noopener noreferrer" :href="product.COPYRIGHT_URL">{{product.COPYRIGHT_URL}} <ExternalLink/></a></dd>
+    <dt>{{ $t("版本") }}</dt><dd>v{{product.VERSION}} <small>{{ $t("· 桌面版") }}</small></dd>
+    <dt>{{ $t("软件版权") }}</dt><dd>{{product.COPYRIGHT}}</dd>
+    <dt>{{ $t("发行标识") }}</dt><dd>{{releaseId || $t("本地构建（无作者签名）")}}</dd>
+    <dt>{{ $t("主页") }}</dt><dd><a target="_blank" rel="noopener noreferrer" :href="product.COPYRIGHT_URL">{{product.COPYRIGHT_URL}} <ExternalLink/></a></dd>
    </dl>
    <details>
-    <summary>软件许可协议</summary>
+    <summary>{{ $t("软件许可协议") }}</summary>
     <p tabindex="0">{{license}}</p>
    </details>
    <div class="row">
-    <button @click="popup='changelog'"><History/>版本日志</button>
-    <button @click="popup='updates'"><RefreshCw/>系统更新</button>
+    <button @click="popup='changelog'"><History/>{{ $t("版本日志") }}</button>
+    <button @click="popup='updates'"><RefreshCw/>{{ $t("系统更新") }}</button>
    </div>
   </div>
  </Modal>
- <Modal v-if="popup==='updates'" title="系统更新" small>
+ <Modal v-if="popup==='updates'" :title="$t('系统更新')" small>
   <h2><RefreshCw/>{{product.NAME}} v{{product.VERSION}}</h2>
-  <p>自动更新功能开发中。可在版本日志中查看各次更新内容。</p>
-  <div class="end"><button class="primary" @click="popup='changelog'">查看版本日志</button></div>
+  <p>{{ $t("自动更新功能开发中。可在版本日志中查看各次更新内容。") }}</p>
+  <div class="end"><button class="primary" @click="popup='changelog'">{{ $t("查看版本日志") }}</button></div>
  </Modal>
  <Changelog v-if="popup==='changelog'"/>
 </template>

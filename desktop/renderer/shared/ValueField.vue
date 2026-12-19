@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import {ref,watch} from 'vue'
+import {computed,ref,watch} from 'vue'
+import {t} from '../i18n'
 const props=withDefaults(defineProps<{label:string,min?:number,max?:number,unit?:string,decimal?:boolean,compact?:boolean}>(),{min:0,max:99999,unit:''})
 const value=defineModel<number>({required:true})
 const field=ref<HTMLInputElement>()
 const text=ref(String(value.value))
-const error=ref('')
+const invalid=ref(false)
+const error=computed(()=>{
+  if(!invalid.value)return ''
+  const args=[props.label,props.min,props.max]
+  return props.decimal?t('{0}需为 {1} 至 {2} 的数值',args):t('{0}需为 {1} 至 {2} 的整数',args)
+})
+watch(error,message=>field.value?.setCustomValidity(message),{flush:'sync'})
 let initial=value.value
 let editing=false
 function focus(){editing=true;initial=value.value}
 function blur(){editing=false;if(!error.value)reset()}
-function setError(message=''){
-  error.value=message
-  field.value?.setCustomValidity(message)
-}
 function reset(){
   text.value=String(value.value)
-  setError()
+  invalid.value=false
 }
 watch(value,()=>{ if(!editing)reset() })
 function input(event:Event){
@@ -23,17 +26,13 @@ function input(event:Event){
   text.value=raw
   const ok=props.decimal?/^-?\d+(\.\d+)?$/.test(raw):/^-?\d+$/.test(raw)
   const n=Number(raw)
-  if(!ok||n<props.min||n>props.max){
-    setError(`${props.label}需为 ${props.min} 至 ${props.max} 的${props.decimal?'数值':'整数'}`)
-    return
-  }
-  setError()
-  value.value=n
+  invalid.value=!ok||n<props.min||n>props.max
+  if(!invalid.value)value.value=n
 }
 function cancel(){
   value.value=initial
   text.value=String(initial)
-  setError()
+  invalid.value=false
   field.value?.blur()
 }
 </script>

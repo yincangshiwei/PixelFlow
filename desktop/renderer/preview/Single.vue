@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {diagnostic} from '../i18n'
 import {computed,ref,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {ChevronLeft,ChevronRight,Hand,Scan,ImageOff,Ellipsis,ArrowLeft} from '@lucide/vue'
 import {active,checked,errors,sourceIds} from '../workspace/materials'
@@ -94,45 +95,45 @@ function move(e:PointerEvent){
   <div class="zoom" ref="canvas" :style="{width:zoom*100+'%',height:zoom*100+'%'}">
    <div class="half" v-if="comparing||stage==='source'">
     <Scene :item="current" original/>
-    <small v-if="comparing">原图 · {{dim(current.w,current.h)}}</small>
+    <small v-if="comparing">{{ $t("原图 · {0}", [dim(current.w,current.h)]) }}</small>
    </div>
    <div class="half" v-if="stage!=='source'">
     <Scene :item="current" :interactive="!pan&&!results" @notice="notice=$event"/>
-    <small v-if="comparing">{{results?'处理结果':'效果预览'}} · {{sizeLabel}}</small>
+    <small v-if="comparing">{{results?$t("处理结果"):$t("效果预览")}} · {{sizeLabel}}</small>
    </div>
   </div>
  </div>
  <div class="no-preview" v-else @contextmenu="menu?.open($event,current)">
-  <ImageOff/><b>{{label(current)}} · 暂无成片</b><p>{{errors[current.id]}}</p>
-  <button @click="stage='source'">查看原图</button>
+  <ImageOff/><b>{{ $t("{0} · 暂无成片", [$t(label(current))]) }}</b><p>{{diagnostic(errors[current.id])}}</p>
+  <button @click="stage='source'">{{ $t("查看原图") }}</button>
  </div>
  <div class="preview-note row" v-if="imageSrPending&&stage==='draft'&&feature==='upscale'&&drafts.upscale.engine==='imagesr'">
-  <span role="status">正在计算 ImageSR 预览…{{system?.imagesr.device==='cpu'?' CPU 处理可能需要几分钟或更久。':''}}</span>
-  <button type="button" class="link" @click="mode=previousMode">取消预览并返回</button>
+  <span role="status">{{ $t("正在计算 ImageSR 预览…{0}", [system?.imagesr.device==='cpu'?$t(" CPU 处理可能需要几分钟或更久。"):'']) }}</span>
+  <button type="button" class="link" @click="mode=previousMode">{{ $t("取消预览并返回") }}</button>
  </div>
  <div class="preview-note" v-else-if="current.problem||current.previewWarning||stage!=='source'&&showImage(current)&&(notice||feature==='metadata_edit')">
-  {{current.problem||current.previewWarning||notice||metadataSummary}}
+  {{current.problem||current.previewWarning?diagnostic(current.problem||current.previewWarning):notice||metadataSummary}}
  </div>
  <div class="view-bottom row">
-  <button class="quiet icon" @click="mode=previousMode" title="返回总览 (Esc)" aria-label="返回总览"><ArrowLeft/></button>
-  <button class="quiet icon" @click="go(-1)" aria-label="上一张" :disabled="visible.length<2"><ChevronLeft/></button>
+  <button class="quiet icon" @click="mode=previousMode" :title="$t('返回总览 (Esc)')" :aria-label="$t('返回总览')"><ArrowLeft/></button>
+  <button class="quiet icon" @click="go(-1)" :aria-label="$t('上一张')" :disabled="visible.length<2"><ChevronLeft/></button>
   <span>{{index+1}} / {{visible.length}}</span>
-  <button class="quiet icon" @click="go(1)" aria-label="下一张" :disabled="visible.length<2"><ChevronRight/></button>
-  <input type="checkbox" :aria-label="'勾选 '+full(current)" :checked="checked.has(current.id)" @change="toggle(current.id)" :disabled="running||!sourceIds.has(current.id)">
+  <button class="quiet icon" @click="go(1)" :aria-label="$t('下一张')" :disabled="visible.length<2"><ChevronRight/></button>
+  <input type="checkbox" :aria-label="$t('勾选 ')+full(current)" :checked="checked.has(current.id)" @change="toggle(current.id)" :disabled="running||!sourceIds.has(current.id)">
   <div class="single-caption chosen" @contextmenu="menu?.open($event,current)" :title="pathOf(current)">
    <div class="current-name">{{nameOf(current)}}</div><span class="directory">{{dirOf(current)}}</span>
   </div>
-  <button class="quiet icon" aria-label="素材操作" aria-haspopup="menu" title="更多操作 · 也可右键单击图片" @click="menu?.open($event,current)"><Ellipsis/></button>
+  <button class="quiet icon" :aria-label="$t('素材操作')" aria-haspopup="menu" :title="$t('更多操作 · 也可右键单击图片')" @click="menu?.open($event,current)"><Ellipsis/></button>
   <span class="flex"></span>
   <span class="dims" v-if="showImage(current)&&!current.previewWarning">{{stage==='source'?dim(current.w,current.h)+' px':sizeLabel}}</span>
-  <button class="icon quiet" :disabled="zoom<=1" :aria-pressed="pan" aria-label="拖动画面"
-          title="手形工具 · 放大后拖动任意位置，也可按住鼠标中键平移" @click="pan=!pan"><Hand/></button>
-  <button class="quiet" title="一个图像像素对应一个屏幕像素" @click="actual">1:1</button>
-  <select aria-label="预览缩放" title="Ctrl / ⌘ + 滚轮，以指针位置缩放" :disabled="!showImage(current)" v-model="selectedZoom">
+  <button class="icon quiet" :disabled="zoom<=1" :aria-pressed="pan" :aria-label="$t('拖动画面')"
+          :title="$t('手形工具 · 放大后拖动任意位置，也可按住鼠标中键平移')" @click="pan=!pan"><Hand/></button>
+  <button class="quiet" :title="$t('一个图像像素对应一个屏幕像素')" @click="actual">1:1</button>
+  <select :aria-label="$t('预览缩放')" :title="$t('Ctrl / ⌘ + 滚轮，以指针位置缩放')" :disabled="!showImage(current)" v-model="selectedZoom">
    <option v-if="!levels.includes(zoom)" :value="zoom">{{Math.round(zoom*100)}}%</option>
-   <option v-for="ratio in levels" :key="ratio" :value="ratio">{{ratio===1?'适应':ratio*100+'%'}}</option>
+   <option v-for="ratio in levels" :key="ratio" :value="ratio">{{ratio===1?$t("适应"):ratio*100+'%'}}</option>
   </select>
-  <button class="quiet icon" title="适应画面" aria-label="适应画面" @click="reset"><Scan/></button>
+  <button class="quiet icon" :title="$t('适应画面')" :aria-label="$t('适应画面')" @click="reset"><Scan/></button>
  </div>
  <MaterialMenu ref="menu"/>
 </template>

@@ -4,12 +4,28 @@ import {newLayer} from './layers.ts'
 import {imageSrFactors,marginError,scales} from './layout.ts'
 import {ben3Candidates} from './matting.ts'
 import type {Kind,FlowNode} from './workflow.ts'
+import {translate} from '../../locale.mts'
 
-export function requireRecord(raw:unknown,keys:string[],label:string):asserts raw is Record<string,any>{
+export type Text=(source:string,params?:unknown[])=>string
+export const original:Text=(source,params)=>translate(undefined,source,params)
+export type FlowMessage={message:string,port?:string,params?:(string|number|{label:string})[]}
+export function formatMessage({message,port,params}:FlowMessage,text:Text=original){
+  return text(message,port?[text(port)]:params?.map(p=>typeof p==='object'?text(p.label):p))
+}
+// Keep Error.message compatible with existing callers while retaining the untranslated fields.
+export class FlowReadError extends Error{
+  readonly issue:FlowMessage
+  constructor(issue:FlowMessage){
+    super(formatMessage(issue))
+    this.issue=issue
+  }
+}
+export function requireRecord(raw:unknown,keys:string[],label:string|FlowMessage):asserts raw is Record<string,any>{
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||
     ![Object.prototype,null].includes(Object.getPrototypeOf(raw))||
     Object.keys(raw).length!==keys.length||keys.some(k=>!Object.hasOwn(raw,k))){
-    throw Error(label+'结构无效，请检查字段是否完整且受支持')
+    throw new FlowReadError(typeof label==='string'?
+      {message:'{0}结构无效，请检查字段是否完整且受支持',params:[{label}]}:label)
   }
 }
 
@@ -48,33 +64,34 @@ export function checkParameters(raw:unknown,shape:object,kind:Kind):number{
   let cost=0
   function visit(value:unknown,expected:unknown,key:string){
     cost+=key.length+8
-    const label='参数「'+key+'」'
+    // The schema keys are identifiers. Only these two synthetic labels are UI text.
+    const params=[key==='节点设置'||key==='叠加元素'?{label:key}:key]
     if(Array.isArray(expected)){
-      if(!Array.isArray(value)||value.length>100)throw Error(label+'应为数组，最多支持 100 个元素')
+      if(!Array.isArray(value)||value.length>100)throw new FlowReadError({message:'参数「{0}」应为数组，最多支持 100 个元素',params})
       const layer=newLayer('text',kind==='img2doc')
       for(const entry of value)visit(entry,layer,'叠加元素')
       return
     }
     if(expected&&typeof expected==='object'){
-      requireRecord(value,Object.keys(expected),label)
+      requireRecord(value,Object.keys(expected),{message:'参数「{0}」结构无效，请检查字段是否完整且受支持',params})
       for(const [field,sample] of Object.entries(expected))visit(value[field],sample,field)
       return
     }
-    if(typeof value!==typeof expected)throw Error(label+'类型不正确')
+    if(typeof value!==typeof expected)throw new FlowReadError({message:'参数「{0}」类型不正确',params})
     if(typeof value==='number'){
       const [min,max]=ranges[key]??[-1e6,1e6]
       if(!Number.isFinite(value)||value<min||value>max||(!decimals.has(key)&&!Number.isInteger(value))){
-        throw Error(label+'超出有效范围或精度不正确')
+        throw new FlowReadError({message:'参数「{0}」超出有效范围或精度不正确',params})
       }
     }
     if(typeof value==='string'){
-      if(value.length>16384||value.includes('\0'))throw Error(label+'过长或含有非法字符')
+      if(value.length>16384||value.includes('\0'))throw new FlowReadError({message:'参数「{0}」过长或含有非法字符',params})
       cost+=value.length
       const choicesForKey=key==='output_format'?
         (kind==='basic_process'?[...imageFormats,'bmp']:imageFormats):choices[key]
-      if(choicesForKey&&!choicesForKey.includes(value))throw Error(label+'选项不受支持')
+      if(choicesForKey&&!choicesForKey.includes(value))throw new FlowReadError({message:'参数「{0}」选项不受支持',params})
       if(['color','canvas_color','uniform_fill_color'].includes(key)&&!/^#[a-f\d]{6}([a-f\d]{2})?$/i.test(value)){
-        throw Error(label+'颜色格式不正确')
+        throw new FlowReadError({message:'参数「{0}」颜色格式不正确',params})
       }
     }
   }

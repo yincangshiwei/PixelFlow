@@ -16,9 +16,13 @@ import {readRuntime} from './workspace/runtimeSettings'
 import {readPresets} from './workspace/presets'
 import {restoreBatches} from './jobs/run'
 import {message} from './shared/browser'
+import {t,reloadLanguages} from './i18n'
 
-createApp(App).mount('#app')
+const app=createApp(App)
+app.config.globalProperties.$t=t
 async function boot(){
+ await reloadLanguages(true)
+ app.mount('#app')
  try{await initialize();await readRuntime();await readPresets();await restoreBatches();ready.value=true}
  catch(e){fault.value=message(e)}
 }

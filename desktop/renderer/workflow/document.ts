@@ -4,6 +4,7 @@ import {type Flow,type FlowNode,type Kind,type Edge,parseFlow,createNode,connect
 import {popup,download,inform} from '../shared/browser'
 import {workflowRunning} from './session'
 import {runtime} from '../workspace/runtimeSettings'
+import {t} from '../i18n'
 
 const blank=():Flow=>({version:2,name:'未命名流程',nodes:[],edges:[]})
 const initial=blank()
@@ -45,7 +46,7 @@ export function historyStep(redo=false){
 }
 function replace(next:Flow,imported=false){
  if(workflowRunning.value)return
- if(dirty.value&&!confirm('当前流程尚未保存，放弃改动并打开另一份流程？'))return
+ if(dirty.value&&!confirm(t('当前流程尚未保存，放弃改动并打开另一份流程？')))return
  graph.value=clone(next)
  snapshot.value=imported?'':JSON.stringify(next)
  select(firstNode(next))
@@ -74,15 +75,15 @@ export function renameTemplate(previous:string,next:string){
 }
 export function exportFlow(){
  try{
-  const data=JSON.stringify(parseFlow(graph.value),null,2)
+  const data=JSON.stringify(parseFlow(graph.value,t),null,2)
   download(graph.value.name.replace(/[\\/:*?"<>|]/g,'_')+'.pixelflow.json',data)
  }catch(e){inform((e as Error).message)}
 }
 export async function importFlow(file:File){
  try{
-  if(file.size>8*1024*1024)throw Error('流程文件不能超过 8 MB')
-  replace(parseFlow(JSON.parse((await file.text()).replace(/^\uFEFF/,''))),true)
- }catch(e){inform('无法导入流程 · '+(e as Error).message)}
+  if(file.size>8*1024*1024)throw Error(t('流程文件不能超过 8 MB'))
+  replace(parseFlow(JSON.parse((await file.text()).replace(/^\uFEFF/,'')),t),true)
+ }catch(e){inform(t('无法导入流程 · {0}',[(e as Error).message]))}
 }
 export function add(kind:Kind,x:number,y:number,source?:FlowNode){
  if(workflowRunning.value)return
@@ -95,7 +96,7 @@ export function add(kind:Kind,x:number,y:number,source?:FlowNode){
 }
 export function connect(edge:Edge){
  if(workflowRunning.value)return
- const error=connectionError(graph.value,edge)
+ const error=connectionError(graph.value,edge,t)
  if(error)return inform(error)
  checkpoint()
  graph.value.edges.push(edge)

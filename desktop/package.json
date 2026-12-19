@@ -13,6 +13,8 @@
     "start": "electron .",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "test:ui": "node test/desktop.cjs",
+    "test:i18n": "node test/i18n.cjs",
+    "test:logs": "node test/log-i18n.cjs",
     "test:templates": "node test/templates.cjs"
   },
   "dependencies": {

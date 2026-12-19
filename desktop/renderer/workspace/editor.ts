@@ -4,7 +4,9 @@ import {policyDefaults,atSource,rootPath,type Target} from '../domain/plan'
 import {marginError} from '../domain/layout'
 import {current,items,selected,itemFromPath,refresh,entryScope} from './materials'
 import {layersFor,layerIssue,assetFor,fonts,resources} from './layerAssets'
-import {load,inform,message} from '../shared/browser'
+import {load,inform,message,rawMessage} from '../shared/browser'
+import {isHostIssue,type HostIssue} from '../../host-issue.mts'
+import {diagnostic,t} from '../i18n'
 
 import type {Requests,Policy} from '../../../contracts/requests.mts'
 import type {Responses} from '../../../contracts/responses.mts'
@@ -27,7 +29,11 @@ export const scopeParams=computed(()=>entryScope(scope.value))
 
 type Plan=Responses['output.plan']
 const result=shallowRef<Plan>()
-export const planning=ref('')
+export const planning=shallowRef<string|HostIssue>('')
+export const permissionNeeded=computed(()=>{
+  const problem=planning.value
+  return typeof problem!=='string'&&problem.pfIssue==='permission'?problem.purpose:undefined
+})
 export const epoch=ref(0)
 export const recalculate=()=>epoch.value++
 export async function refreshSource(item:Item){
@@ -81,7 +87,12 @@ export const parameterIssue=computed(()=>{
 const blocked=computed(()=>fault.value||(!ready.value?'正在载入本机服务…':available[feature.value])||parameterIssue.value||
   (!scope.value.length?(policy.selected?'请先勾选需要处理的素材':'请先添加素材'):
     !atSource(policy)&&!rootPath(policy)?'请填写输出目录':''))
-export const issue=computed(()=>blocked.value||planning.value||(!result.value?'正在核对清单…':''))
+export const issue=computed(()=>{
+  if(blocked.value)return diagnostic(blocked.value)
+  const problem=planning.value
+  if(problem)return message(problem)
+  return !result.value?t('正在核对清单…'):''
+})
 export const planArgs=computed<Requests['output.plan']>(()=>({
   feature_id:feature.value,schema_version:1,...scopeParams.value,
   policy:outputPolicy(),options:options.value,
@@ -99,7 +110,7 @@ watch([planArgs,blocked,epoch],([args,error],_,cleanup)=>{
       inFlight=window.pixelHost.engine['output.plan'](clone(args))
       const reply=await inFlight.finally(()=>{inFlight=undefined})
       if(current)result.value=reply
-    }catch(error){if(current)planning.value=message(error)}
+    }catch(error){if(current)planning.value=isHostIssue(error)?error:rawMessage(error)}
   },120)
   cleanup(()=>{current=false;clearTimeout(timer)})
 },{immediate:true,flush:'sync'})

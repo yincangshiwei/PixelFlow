@@ -17,6 +17,7 @@ export type Tool={
 }
 
 // 搜索直接打开顶栏菜单，不新增工具、固定项或工作流节点。
+// Names/descriptions remain stable source keys; renderers and search resolve them through JSON language packs.
 export const batchSettings:Tool={
   id:'batchAcceleration',name:'批量加速',group:'顶栏',icon:Zap,
   description:'打开顶栏闪电菜单，选择加速档位',keywords:'自动批量加速 标准加速 高级加速 批次 并行 并发 batch CPU 内存 显存'
@@ -99,3 +100,21 @@ export const plannedTools:Tool[]=[
 ]
 export const tools=[...available,...plannedTools]
 export const pages:Record<string,Tool>=Object.fromEntries(tools.map(t=>[t.id,t]))
+
+export function searchTools(query:string,translate:(source:string)=>string){
+  const text=query.trim().toLowerCase().replace(/\s+/g,' ')
+  if(!text)return []
+  const terms=text.split(' ')
+  const variants=(label:string)=>[label.toLowerCase(),translate(label).toLowerCase()]
+  return [...tools,batchSettings].flatMap(tool=>{
+    // A shortcut can have a different name on the parameter panel (e.g. 批量编号).
+    const names=variants(tool.name)
+    if(tool.target&&tool.target!==tool.name)names.push(...variants(tool.target))
+    const labels=[tool.task,tool.group,tool.description,tool.keywords,...(tool.examples??[]),tool.layout?'待开发':'']
+    const words=[tool.id.toLowerCase(),...names,...labels.flatMap(label=>label?variants(label):[])].join(' ')
+    const compact=words.replace(/\s/g,'')
+    if(!terms.every(word=>words.includes(word)||compact.includes(word)))return []
+    const rank=names.includes(text)?2:names.some(name=>name.includes(text))?1:0
+    return [{tool,rank}]
+  }).sort((a,b)=>b.rank-a.rank).map(match=>match.tool)
+}

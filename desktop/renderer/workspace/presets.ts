@@ -4,6 +4,7 @@ import {feature,drafts,layerIndex,formOK,optionsFor,recalculate} from './editor'
 import {inform,message,popup,download} from '../shared/browser'
 import {log} from '../jobs/logs'
 import {runtime} from './runtimeSettings'
+import {t} from '../i18n'
 
 type Profile={name:string,data:Drafts[Feature]}
 const records=reactive<Partial<Record<Feature,Profile[]>>>({})
@@ -62,12 +63,12 @@ export async function readPresets(refresh=false){
     try{
      const preset=await api['preset.peek']({...args(f),name})
      all.push({name,data:dataFor(f,preset.options)})
-    }catch(e){log('warn','预设不可用 · '+name,message(e),undefined,'',f)}
+    }catch(e){log('warn',()=>t('预设不可用 · ')+name,()=>message(e),undefined,'',f)}
    }
    records[f]=all
    if(refresh)chosen[f]=list.selected
    else apply(f,list.selected)
-  }catch(e){log('error','预设库读取失败，已保留原件',message(e),undefined,'',f)}
+  }catch(e){log('error',()=>t('预设库读取失败，已保留原件'),()=>message(e),undefined,'',f)}
  }
  recalculate()
 }
@@ -111,13 +112,13 @@ export async function save(){
     apply(f,name)
   }
   popup.value=''
-  inform(catalog[f].name+' · 已保存「'+name+'」')
+  inform(t('{0} · 已保存「{1}」',[t(catalog[f].name),name]))
  }catch(e){inform(message(e))}
  finally{saving.value=false}
 }
 export async function removePreset(){
  const f=feature.value,name=selectedName.value
- if(name==='default'||!confirm('删除「'+name+'」并恢复默认参数？'))return
+ if(name==='default'||!confirm(t('删除「{0}」并恢复默认参数？',[name])))return
  try{
   await api['preset.delete']({...args(f),name})
   records[f]=profilesFor(f).filter(x=>x.name!==name)

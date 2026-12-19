@@ -7,6 +7,7 @@ import {inform} from '../shared/browser'
 import {workflowRunning} from './session'
 import {enabled,locked} from './outputPolicy'
 import {isFeature} from './nodes'
+import {t} from '../i18n'
 const props=defineProps<{node:FlowNode}>()
 function toggle(event:Event){
  const n=props.node
@@ -21,8 +22,8 @@ function toggle(event:Event){
    for(const e of flow.edges)if(e.from===id&&e.port==='result'&&e.input!=='path')affected.add(e.to)
   }
   const originals=flow.nodes.filter(next=>affected.has(next.id)&&enabled(next)&&outputRoute(flow,next).original)
-  if(originals.length&&!confirm(originals.map(next=>nodeLabel(flow,next)).join('、')+
-    ' 将改用上游输入的原图目录。“原图目录 · 覆盖”可能写回原素材。确认切换到仅传递？')){
+  if(originals.length&&!confirm(t('{0} 将改用上游输入的原图目录。“原图目录 · 覆盖”可能写回原素材。确认切换到仅传递？',
+    [originals.map(next=>nodeLabel(flow,next,t)).join('、')]))){
    (event.target as HTMLInputElement).checked=true
    return
   }
@@ -41,8 +42,7 @@ function toggle(event:Event){
 </script>
 <template>
  <div class="row node-controls" v-if="isFeature(node.kind)">
-  <label :title="locked(node)?'请先断开输出目录或读取图片目录连线':'关闭后仅临时传递结果，保存目录到图片输入的连线会改为直传图片'">
-   独立输出<input type="checkbox" role="switch" aria-label="独立输出" :checked="node.output.enabled" :disabled="workflowRunning||locked(node)" @change="toggle">
+  <label :title="(locked(node)?$t('请先断开输出目录或读取图片目录连线'):$t('关闭后仅临时传递结果，保存目录到图片输入的连线会改为直传图片'))"> {{ $t("独立输出") }}<input type="checkbox" role="switch" :aria-label="$t('独立输出')" :checked="node.output.enabled" :disabled="workflowRunning||locked(node)" @change="toggle">
   </label>
   <FormatField :feature="node.kind" :params="node.params" :disabled="workflowRunning" @before-change="checkpoint" @change="node.preset=''"/>
  </div>

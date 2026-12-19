@@ -2,6 +2,9 @@
 const {app,dialog,BrowserWindow}=require('electron')
 const path=require('node:path')
 const fs=require('node:fs')
+// 默认中文保持旧套件稳定；国际化套件显式模拟首次启动的系统语言。
+app.getLocale=()=>process.env.PF_TEST_LOCALE||'zh-CN'
+app.getPreferredSystemLanguages=()=>[process.env.PF_TEST_LOCALE||'zh-CN']
 const base=process.env.PF_TEST_HOME
 if(!base||!fs.existsSync(path.join(base,'.isolated')))throw Error('需要独立测试目录')
 if(process.env.PF_INPUT_STATION){
@@ -26,6 +29,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 BrowserWindow.prototype.show=function(){}
 global.testDialogs=[]
 global.testWarnings=[]
+global.testOpenDialogs=[]
 dialog.showErrorBox=(title,text)=>{console.error(title,text);process.exit(1)}
 dialog.showMessageBox=async(_,opts)=>{
  global.testWarnings.push(opts)
@@ -33,6 +37,7 @@ dialog.showMessageBox=async(_,opts)=>{
 }
 const nativeOpen=dialog.showOpenDialog.bind(dialog)
 dialog.showOpenDialog=async(...args)=>{
+ global.testOpenDialogs.push(args.at(-1))
  if(global.inputStation&&global.nativePick){
   global.nativePick=false
   try{return global.nativeReply=await nativeOpen(...args)}

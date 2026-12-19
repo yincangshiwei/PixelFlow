@@ -15,8 +15,9 @@ type Action={
  hint?:string
  checked?:boolean
  description?:string
+ literal?:boolean
 }
-defineProps<{items:Action[],heading?:string}>()
+defineProps<{items:Action[],heading?:string,translated?:boolean}>()
 
 const panel=ref<HTMLElement>()
 const host=ref<HTMLElement>(document.body)
@@ -104,18 +105,18 @@ defineExpose({open,close,visible})
 </script>
 <template>
  <Teleport :to="host">
-  <div v-if="visible" ref="panel" role="menu" :aria-label="heading||'快捷操作'" class="action-menu" tabindex="-1"
+  <div v-if="visible" ref="panel" role="menu" :aria-label="(heading||$t('快捷操作'))" class="action-menu" tabindex="-1"
        @keydown.stop="keys" @contextmenu.prevent.stop>
    <div v-if="heading" class="menu-title" aria-hidden="true">{{heading}}</div>
    <template v-for="(item,index) in items" :key="item.label">
     <div v-if="index&&item.divider" role="separator"/>
     <button type="button" :role="item.checked===undefined?'menuitem':'menuitemradio'" :aria-checked="item.checked"
-            tabindex="-1" :aria-label="item.label" :aria-description="item.description" :disabled="item.disabled"
+            tabindex="-1" :aria-label="translated||item.literal?item.label:$t(item.label)" :aria-description="translated||item.literal?item.description:$t(item.description)" :disabled="item.disabled"
             :class="{danger:item.danger}" @click.stop="choose(item)">
      <slot name="item" :item="item" :index="index">
       <span aria-hidden="true" class="symbol"><component v-if="item.icon" :is="item.icon"/></span>
-      <span class="caption">{{item.label}}</span>
-      <small v-if="item.hint">{{item.hint}}</small>
+      <span class="caption">{{translated||item.literal?item.label:$t(item.label)}}</span>
+      <small v-if="item.hint">{{translated||item.literal?item.hint:$t(item.hint)}}</small>
      </slot>
     </button>
    </template>

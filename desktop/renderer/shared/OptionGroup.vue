@@ -7,7 +7,7 @@ defineProps<{label:string,hint?:string,locked?:string,requiredBy?:string}>()
 <section class="option-group" :class="{off:!!locked||enabled===false}">
   <label class="group-head">
     <b>{{label}}</b>
-    <span v-if="locked||enabled===false" class="muted reason"><LockKeyhole :size="12"/>{{locked||hint||'未启用'}}</span>
+    <span v-if="locked||enabled===false" class="muted reason"><LockKeyhole :size="12"/>{{(locked||hint||$t("未启用"))}}</span>
     <span v-else-if="requiredBy" class="muted reason"><LockKeyhole :size="12"/>{{requiredBy}}</span>
     <slot name="header"/>
     <input v-if="enabled!==undefined" :aria-label="label" type="checkbox" role="switch" :checked="!locked&&enabled" @change="enabled=($event.target as HTMLInputElement).checked" :disabled="!!locked||!!requiredBy">

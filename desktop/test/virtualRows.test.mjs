@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {rowWindow} from '../renderer/domain/virtualRows.ts'
 import {eventBatch} from '../main/event-batch.mts'
 import {encodingSummary} from '../renderer/domain/encoding.ts'
+import {translate} from '../locale.mts'
+import english from '../locales/en.json' with {type:'json'}
 
 test('虚拟网格跨列数、缩放和末尾不满行时保持滚动总高度',()=>{
  for(const length of [65,100,500,1000,5000,10000]){
@@ -39,4 +41,7 @@ test('试压显示原始字节、编码质量和达标状态',()=>{
  assert.match(encodingSummary({bytes:1025,quality:10,target_bytes:1024}),/1025 字节.*质量 10.*超过目标/)
  assert.match(encodingSummary({bytes:1024,target_bytes:1024}),/已满足目标/)
  assert.equal(encodingSummary(), '')
+ const details={bytes:1025,quality:10,target_bytes:1024}
+ assert.match(encodingSummary(details,(source,params)=>translate(english,source,params)),/1025 bytes.*Quality 10.*Over target/)
+ assert.deepEqual(details,{bytes:1025,quality:10,target_bytes:1024})
 })

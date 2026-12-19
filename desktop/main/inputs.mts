@@ -5,14 +5,15 @@ import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
 import formats from '../renderer/domain/importFormats.json' with {type:'json'}
 import type {Pick} from '../host.mts'
+import {t} from './native-i18n.mts'
 
 export async function choose(win:BrowserWindow,kind:Pick){
   const dir=kind==='folders'
   const reply=await dialog.showOpenDialog(win,{
-    title:dir?'递归添加文件夹':'添加图片、相机 RAW 或文档',
+    title:t(dir?'递归添加文件夹':'添加图片、相机 RAW 或文档'),
     defaultPath:app.getPath('desktop'),
     properties:[dir?'openDirectory':'openFile','multiSelections'],
-    filters:dir?[]:[{name:'图片和文档',extensions:Object.values(formats).flat()},{name:'全部文件',extensions:['*']}],
+    filters:dir?[]:[{name:t('图片和文档'),extensions:Object.values(formats).flat()},{name:t('全部文件'),extensions:['*']}],
   })
   return reply.canceled?[]:reply.filePaths
 }
@@ -61,11 +62,11 @@ export async function* paste(data:string,files:string[]){
 export async function saveText(win:BrowserWindow,name:string,text:string){
   const ext=extname(name).toLowerCase()
   if(!['.json','.txt','.log','.md'].includes(ext)||/[\\/:\0]/.test(name)
-      ||typeof text!=='string'||Buffer.byteLength(text)>32*1024*1024)throw Error('导出名称或内容不支持')
-  const dest=await dialog.showSaveDialog(win,{title:'另存为',defaultPath:join(app.getPath('desktop'),name),
-    filters:[{name:'导出文件',extensions:[ext.slice(1)]}]})
+      ||typeof text!=='string'||Buffer.byteLength(text)>32*1024*1024)throw Error(t('导出名称或内容不支持'))
+  const dest=await dialog.showSaveDialog(win,{title:t('另存为'),defaultPath:join(app.getPath('desktop'),name),
+    filters:[{name:t('导出文件'),extensions:[ext.slice(1)]}]})
   if(dest.canceled||!dest.filePath)return false
-  if(extname(dest.filePath).toLowerCase()!==ext)throw Error('请保留扩展名 '+ext)
+  if(extname(dest.filePath).toLowerCase()!==ext)throw Error(t('请保留扩展名 {0}',[ext]))
   await writeFile(dest.filePath,text,'utf8')
   return true
 }

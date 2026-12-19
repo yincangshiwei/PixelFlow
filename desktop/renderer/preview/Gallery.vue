@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {diagnostic} from '../i18n'
 import {ref,watch} from 'vue'
 import {useVirtualGallery} from './virtualGallery'
 import {Check,Ellipsis,AlertCircle,LoaderCircle,Clock3,Pause,ImageOff} from '@lucide/vue'
@@ -62,7 +63,7 @@ function wheel(event:WheelEvent){
  <div ref="gallery" @wheel="wheel" @scroll.passive="scroll" :style="{'--grid-zoom':gridZoom}"
       :class="[mode==='grid'?'grid-preview':'path-list',gridZoom<=1.2?'small':gridZoom<1.8?'normal':'large',{virtual,'showing-results':results}]">
   <div class="table-head" v-if="mode==='list'">
-   <span></span><span>源文件 / 目录</span><span>原图尺寸</span><span>{{results?'本批输出路径':'预计输出路径'}}</span><span>状态</span><span></span>
+   <span></span><span>{{ $t("源文件 / 目录") }}</span><span>{{ $t("原图尺寸") }}</span><span>{{results?$t("本批输出路径"):$t("预计输出路径")}}</span><span>{{ $t("状态") }}</span><span></span>
   </div>
   <div v-if="range.before" aria-hidden="true" class="spacer" :style="{height:range.before+'px'}"/>
   <article v-for="(it,index) in rows" :key="it.id" class="file-row" :data-index="range.start+index"
@@ -70,31 +71,31 @@ function wheel(event:WheelEvent){
            @mousedown.left.shift.prevent
            @contextmenu="menu?.open($event,it)" @keydown.shift.f10.prevent="menu?.open($event,it)"
            :class="{chosen:it.id===active,selected:checked.has(it.id),bad:statuses[it.id]==='error'}">
-   <label class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="'勾选 '+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
-   <button class="file-open" :title="pathOf(it)+(sourceIds.has(it.id)?' · 单击勾选 · Shift 连选':'')+' · 双击或按 Enter 单张查看'" :aria-current="it.id===active"
+   <label class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="$t('勾选 ')+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
+   <button class="file-open" :title="(pathOf(it)+(sourceIds.has(it.id)?$t(' · 单击勾选 · Shift 连选'):'')+$t(' · 双击或按 Enter 单张查看'))" :aria-current="it.id===active"
            @keydown.enter.prevent="pick(it.id)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
            @keydown.home.prevent="navigate(0)" @keydown.end.prevent="navigate(visible.length-1)">
     <span class="tile">
      <Scene v-if="showImage(it)" :item="it" :original="original"/>
-     <span v-else class="no-preview"><ImageOff/><span>{{statuses[it.id]==='error'?'未生成结果':label(it)}}</span></span>
+     <span v-else class="no-preview"><ImageOff/><span>{{statuses[it.id]==='error'?$t("未生成结果"):$t(label(it))}}</span></span>
     </span>
     <span class="item-info">
-     <span class="name"><b>{{mode==='list'?it.name:nameOf(it)}}</b><small v-if="isDupe(it)&&(!results||mode==='list')">同名</small></span>
+     <span class="name"><b>{{mode==='list'?it.name:nameOf(it)}}</b><small v-if="isDupe(it)&&(!results||mode==='list')">{{ $t("同名") }}</small></span>
      <span class="directory">{{mode==='list'?it.dir:dirOf(it)}}</span>
-     <span v-if="errors[it.id]||it.problem" class="error reason-text" :title="errors[it.id]||it.problem">{{errors[it.id]||it.problem}}</span>
-     <span v-else-if="it.previewWarning" class="reason-text">{{it.previewWarning}}</span>
+     <span v-if="errors[it.id]||it.problem" class="error reason-text" :title="diagnostic(errors[it.id]||it.problem)">{{diagnostic(errors[it.id]||it.problem)}}</span>
+     <span v-else-if="it.previewWarning" class="reason-text">{{diagnostic(it.previewWarning)}}</span>
     </span>
    </button>
    <template v-if="mode==='list'">
     <span class="resolution">{{it.w?dim(it.w,it.h):'—'}}</span>
-    <span class="target-path" :title="target(it)">{{target(it)||'不在处理范围'}}</span>
+    <span class="target-path" :title="target(it)">{{target(it)||$t("不在处理范围")}}</span>
    </template>
    <span v-if="mode==='list'||results||statuses[it.id]" class="status" :class="statuses[it.id]">
     <Check v-if="statuses[it.id]==='ok'"/><AlertCircle v-else-if="statuses[it.id]==='error'"/>
     <LoaderCircle class="spin" v-else-if="statuses[it.id]==='busy'"/><Pause v-else-if="statuses[it.id]==='stopped'"/><Clock3 v-else/>
-    {{label(it)}}
+    {{$t(label(it))}}
    </span>
-   <button class="icon quiet show-detail" @click.stop="menu?.open($event,it)" @dblclick.stop title="更多操作 · 也可右键单击图片" aria-label="素材操作" aria-haspopup="menu"><Ellipsis/></button>
+   <button class="icon quiet show-detail" @click.stop="menu?.open($event,it)" @dblclick.stop :title="$t('更多操作 · 也可右键单击图片')" :aria-label="$t('素材操作')" aria-haspopup="menu"><Ellipsis/></button>
   </article>
   <div v-if="range.after" aria-hidden="true" class="spacer" :style="{height:range.after+'px'}"/>
  </div>

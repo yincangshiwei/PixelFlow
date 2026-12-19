@@ -13,6 +13,7 @@ import {checkpoint,editingNode,graph} from './document'
 import {titles} from './nodes'
 import NodeLinks from './NodeLinks.vue'
 import {nodeParameterError,renameLock} from '../domain/workflow'
+import {t} from '../i18n'
 const node=editingNode.value!
 const feature=node.kind as Feature
 const draft=reactive(defaults())
@@ -25,7 +26,7 @@ layerIndex.value=0
 onBeforeUnmount(()=>{layerIndex.value=previousIndex;stage.value=previousStage;editingNode.value=undefined})
 function apply(){
  const error=nodeParameterError(graph.value,working)
- if(error)return inform(titles[feature]+error)
+ if(error)return inform(t('{0} · {1}',[t(titles[feature]),t(error)]))
  checkpoint()
  node.params=clone(working.params);node.preset=''
  for(const l of node.params.elements??node.params.overlay_layers??[]){
@@ -36,7 +37,7 @@ function apply(){
 }
 </script>
 <template>
-<Modal :title="'节点参数 · '+titles[feature]">
+<Modal :title="$t('节点参数 · ')+$t(titles[feature])">
  <div class="node-layout">
  <div class="inspector pane node-inspector">
   <form id="parameters" :class="feature" @submit.prevent="apply">
@@ -49,8 +50,8 @@ function apply(){
  </aside>
  </div>
  <div class="row">
-  <small>修改仅应用于此节点</small><span class="flex"/>
-  <button @click="popup=''">取消</button><button class="primary" form="parameters" type="submit">应用到节点</button>
+  <small>{{ $t("修改仅应用于此节点") }}</small><span class="flex"/>
+  <button @click="popup=''">{{ $t("取消") }}</button><button class="primary" form="parameters" type="submit">{{ $t("应用到节点") }}</button>
  </div>
 </Modal>
 </template>

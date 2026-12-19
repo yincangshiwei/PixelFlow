@@ -1,5 +1,6 @@
 import {documentFormats} from './formats.ts'
 import type {Edge,Flow,FlowNode,Port} from './workflow.ts'
+import {formatMessage,type FlowMessage,type Text} from './workflowParams.ts'
 
 export type InputPort={id:string,label:string,optional?:boolean}
 
@@ -52,19 +53,22 @@ function wouldReadDocuments(flow:Flow,edge:Edge,from:FlowNode,to:FlowNode){
   }
   return false
 }
-export function portError(flow:Flow,edge:Edge):string{
+export function portError(flow:Flow,edge:Edge,text?:Text):string{
+  const issue=portIssue(flow,edge)
+  return issue?formatMessage(issue,text):''
+}
+export function portIssue(flow:Flow,edge:Edge):FlowMessage|undefined{
   const from=flow.nodes.find(n=>n.id===edge.from),to=flow.nodes.find(n=>n.id===edge.to)
-  if(!from||!to)return '连线的端点不存在'
-  if(from===to)return '不能连接节点自身'
-  if(!ports(from).includes(edge.port))return '来源节点没有这个输出端口'
+  if(!from||!to)return {message:'连线的端点不存在'}
+  if(from===to)return {message:'不能连接节点自身'}
+  if(!ports(from).includes(edge.port))return {message:'来源节点没有这个输出端口'}
   const type=outputType(from,edge.port)
   const port=inputs(to).find(p=>p.id===edge.input)
-  if(!port)return '目标节点没有这个输入端口'
+  if(!port)return {message:'目标节点没有这个输入端口'}
   const compatible=port.id==='data'?type==='images'||documentFormats.includes(type):
     port.id==='images'?type==='images'||type==='path':type===port.id
-  if(!compatible)return '类型不匹配，此端口需要'+port.label
-  if(wouldReadDocuments(flow,edge,from,to))return '类型不匹配，保存的是文档，无法作为图片目录读取'
+  if(!compatible)return {message:'类型不匹配，此端口需要{0}',port:port.label}
+  if(wouldReadDocuments(flow,edge,from,to))return {message:'类型不匹配，保存的是文档，无法作为图片目录读取'}
   const used=flow.edges.find(e=>e.to===to.id&&e.input===port.id)
-  if(used)return used.from===from.id&&used.port===edge.port?'不能重复连线':'该输入端口已有连线，请先断开'
-  return ''
+  if(used)return {message:used.from===from.id&&used.port===edge.port?'不能重复连线':'该输入端口已有连线，请先断开'}
 }

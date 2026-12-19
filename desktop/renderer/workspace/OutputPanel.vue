@@ -8,13 +8,14 @@ import FormatField from '../features/FormatField.vue'
 import PathFields from './PathFields.vue'
 import SourceList from '../shared/SourceList.vue'
 import {current,items,reveal} from './materials'
-import {drafts,feature,policy,targets,issue,currentTarget,authorizeOutput,authorizeAssets,recalculate,refreshSource,stage} from './editor'
+import {drafts,feature,policy,targets,issue,planning,permissionNeeded,currentTarget,authorizeOutput,authorizeAssets,recalculate,refreshSource,stage} from './editor'
+import {diagnostic,t as translate} from '../i18n'
 import {running,start} from '../jobs/run'
 import {popup} from '../shared/browser'
 import Modal from '../shared/Modal.vue'
 const changed=computed(()=>{
- const error=issue.value
- if(!error.includes('原图已修改'))return
+ const error=planning.value
+ if(typeof error!=='string'||!error.includes('原图已修改'))return
  return items.value.find(item=>error.endsWith(' '+full(item)))
 })
 async function refreshChanged(){
@@ -33,7 +34,7 @@ watch([popup,targets],()=>{page.value=0})
 watch(page,()=>list.value?.scrollTo(0,0))
 const source=computed(()=>atSource(policy))
 const overwrite=computed(()=>policy.mode==='overwrite'||(!source.value&&policy.replace))
-const destination=computed(()=>policy.mode==='custom'?policy.custom.trim():modes[policy.mode])
+const destination=computed(()=>policy.mode==='custom'?policy.custom.trim():translate(modes[policy.mode]))
 async function browse(){
   const dir=await window.pixelHost.chooseOutput()
   if(dir){policy.custom=dir;recalculate()}
@@ -43,42 +44,44 @@ async function browse(){
 <section class="output pane">
  <header class="panel-head">
   <h2><button class="output-toggle quiet" :aria-expanded="!collapsed" aria-controls="output-options output-fields output-target"
-    :aria-label="collapsed?'展开输出设置':'收起输出设置'" @click="collapsed=!collapsed">
-    <FolderOutput/>输出设置
-    <span><ChevronUp v-if="collapsed"/><ChevronDown v-else/>{{collapsed?'展开':'收起'}}</span>
+    :aria-label="(collapsed?$t('展开输出设置'):$t('收起输出设置'))" @click="collapsed=!collapsed">
+    <FolderOutput/>{{ $t("输出设置") }} <span><ChevronUp v-if="collapsed"/><ChevronDown v-else/>{{collapsed?$t("展开"):$t("收起")}}</span>
   </button></h2>
   <div v-if="collapsed" class="output-summary" :title="issue||currentTarget?.path||destination">
-   <b>{{formatLabel(feature,drafts[feature])}}</b>
-   <span v-if="overwrite" class="warning">{{policy.mode==='overwrite'?'覆盖原图':'覆盖同名'}}</span>
+   <b>{{$t(formatLabel(feature,drafts[feature]))}}</b>
+   <span v-if="overwrite" class="warning">{{policy.mode==='overwrite'?$t("覆盖原图"):$t("覆盖同名")}}</span>
    <span v-if="issue" class="summary-issue error" role="status"><TriangleAlert/>{{issue}}</span>
    <span v-else-if="policy.mode!=='overwrite'" class="summary-dir">{{destination}}</span>
   </div>
   <div id="output-options" v-show="!collapsed" class="row">
-   <FormatField label="格式" :feature="feature" :params="drafts[feature]" :disabled="running"/>
-   <button class="quiet" @click="popup='plan'"><ListChecks/>输出清单</button>
+   <FormatField :label="$t('格式')" :feature="feature" :params="drafts[feature]" :disabled="running"/>
+   <button class="quiet" @click="popup='plan'"><ListChecks/>{{ $t("输出清单") }}</button>
   </div>
  </header>
  <PathFields v-show="!collapsed" :policy="policy" :disabled="running"
              :matting="feature==='transparent_image'&&drafts.transparent_image.enable_matting" @browse="browse"/>
  <div id="output-target" v-show="!collapsed" class="destination" :class="{danger:issue}" :title="issue||currentTarget?.path">
-   <span v-if="issue">{{issue}} <button v-if="issue.includes('授权写入')" class="link" @click="authorizeOutput">确认路径</button><button v-if="issue.includes('授权读取')" class="link" @click="authorizeAssets">确认引用</button><button v-if="changed" class="link" :disabled="running" @click="refreshChanged">定位并刷新原图</button></span><template v-else><small>预计</small> {{currentTarget?.path||(current?'当前素材不在处理范围':'—')}} <strong class="warning" v-if="currentTarget?.note">{{currentTarget.note}}</strong></template>
+   <span v-if="issue">{{issue}}
+    <button v-if="permissionNeeded==='output'" class="link" @click="authorizeOutput">{{ $t("确认路径") }}</button>
+    <button v-if="permissionNeeded==='assets'" class="link" @click="authorizeAssets">{{ $t("确认引用") }}</button>
+    <button v-if="changed" class="link" :disabled="running" @click="refreshChanged">{{ $t("定位并刷新原图") }}</button>
+   </span>
+   <template v-else><small>{{ $t("预计") }}</small> {{currentTarget?.path||(current?$t("当前素材不在处理范围"):'—')}} <strong class="warning" v-if="currentTarget?.note">{{diagnostic(currentTarget.note)}}</strong></template>
  </div>
 </section>
-<Modal v-if="popup==='plan'||popup==='overwrite'" :title="popup==='overwrite'?'覆盖前核对清单':'输出清单 · '+targets.length+' 项'">
- <p class="warning row" v-if="popup==='overwrite'||issue"><TriangleAlert/>{{issue||'已启用覆盖。请核对每一项的目标位置。'}}</p>
- <p>本批按顺序预留文件名。提交前将再次核对原图和目标文件。</p>
+<Modal v-if="popup==='plan'||popup==='overwrite'" :title="(popup==='overwrite'?$t('覆盖前核对清单'):$t('输出清单 · ')+targets.length+$t(' 项'))">
+ <p class="warning row" v-if="popup==='overwrite'||issue"><TriangleAlert/>{{issue||$t("已启用覆盖。请核对每一项的目标位置。")}}</p>
+ <p>{{ $t("本批按顺序预留文件名。提交前将再次核对原图和目标文件。") }}</p>
  <div class="row" v-if="pages>1">
-  <button :disabled="!page" @click="page--">上一页</button>
-  {{page+1}} / {{pages}} 页 · 共 {{targets.length}} 项
-  <button :disabled="page>=pages-1" @click="page++">下一页</button>
+  <button :disabled="!page" @click="page--">{{ $t("上一页") }}</button> {{ $t("{0} / {1} 页 · 共 {2} 项", [page+1, pages, targets.length]) }} <button :disabled="page>=pages-1" @click="page++">{{ $t("下一页") }}</button>
  </div>
  <div ref="list" class="table-wrap">
-  <table><thead><tr><th>#</th><th>源文件</th><th>预计输出</th><th>处理策略</th></tr></thead>
+  <table><thead><tr><th>#</th><th>{{ $t("源文件") }}</th><th>{{ $t("预计输出") }}</th><th>{{ $t("处理策略") }}</th></tr></thead>
    <tbody><tr v-for="t in pageRows" :key="t.item.id" :class="{conflict:t.conflict}">
-    <td>{{t.order}}</td><td><SourceList v-if="t.sources" :names="t.sources"/><span v-else>{{full(t.item)}}</span></td><td>{{t.path}}<br v-if="t.extra">{{t.extra}}</td><td>{{t.note||'正常'}}</td>
+    <td>{{t.order}}</td><td><SourceList v-if="t.sources" :names="t.sources"/><span v-else>{{full(t.item)}}</span></td><td>{{t.path}}<br v-if="t.extra">{{t.extra}}</td><td>{{diagnostic(t.note)||$t("正常")}}</td>
    </tr></tbody>
   </table>
  </div>
- <div class="end"><button @click="popup=''">返回工作区</button><button v-if="popup==='overwrite'" @click="popup='';start(true)" class="primary">继续</button></div>
+ <div class="end"><button @click="popup=''">{{ $t("返回工作区") }}</button><button v-if="popup==='overwrite'" @click="popup='';start(true)" class="primary">{{ $t("继续") }}</button></div>
 </Modal>
 </template>

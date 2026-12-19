@@ -5,6 +5,7 @@ import type {Policy} from '../domain/plan'
 import {policy as local} from '../workspace/editor'
 import {graph} from './document'
 import {preview} from './execution'
+import {t} from '../i18n'
 
 export const outputFolded=ref(false)
 export function locked(node:FlowNode){
@@ -48,12 +49,12 @@ export function useOutputPolicy(node:()=>FlowNode){
  }
  const linked=computed(()=>{
   const from=route.value.linked
-  if(from)return directory(from)||(from.kind==='path'?from.params.path:nodeLabel(graph.value,from)+' · 保存目录')
+  if(from)return directory(from)||(from.kind==='path'?from.params.path:t('{0} · 保存目录',[nodeLabel(graph.value,from,t)]))
  })
  const upstream=computed(()=>{
   const {parent,replacing}=route.value
-  if(parent)return directory(parent)||nodeLabel(graph.value,parent)+' · 等待规划'
-  if(replacing)return '上游未保存，请重新选择路径'
+  if(parent)return directory(parent)||t('{0} · 等待规划',[nodeLabel(graph.value,parent,t)])
+  if(replacing)return t('上游未保存，请重新选择路径')
  })
  const destination=computed(()=>directory(node()))
  return {policy,route,label,linked,upstream,destination,change}

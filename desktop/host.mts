@@ -15,6 +15,9 @@ type Api = {[K in Command]:(params:Requests[K])=>Promise<Responses[K]>}
 export type Pick = 'files'|'folders'
 export type ImportResult = Responses['import.add']
 export type Host = {
+  readLanguages():Promise<import('./locale.mts').LanguageCatalog>
+  openLanguages():Promise<void>
+  selectLanguage(locale:string):Promise<void>
   engine: Api
   onWorkflow(listener:(event:WorkflowEvent)=>void):()=>void
   chooseWorkflowDirectory():Promise<string|null>

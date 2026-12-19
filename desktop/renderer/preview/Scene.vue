@@ -8,9 +8,11 @@ import {buildOverlays} from './overlays'
 import {running} from '../jobs/run'
 import {results} from '../workspace/gallery'
 import {layout,layers,page,frame} from './composition'
+import {message} from '../shared/browser'
 import {usePreview} from './request'
 import {encodingSummary} from '../domain/encoding'
 import {smartMattingNote} from '../domain/matting'
+import {diagnostic,t,language,languages} from '../i18n'
 const props=defineProps<{item:Item,original?:boolean,interactive?:boolean}>()
 const emit=defineEmits<{notice:[string]}>()
 const paper=ref<HTMLElement>()
@@ -30,15 +32,15 @@ onMounted(()=>{
  if(paper.value)resize.observe(paper.value)
 })
 watch(info,update)
-watch(info,value=>{
+watch([info,language,languages],([value])=>{
  if(props.original)return
  const details=value?.details
  const notes=Array.isArray(details?.warnings)?details.warnings:[details?.warning]
- const notice=notes.filter(note=>typeof note==='string'&&note).join(' · ')
+ const notice=notes.filter(note=>typeof note==='string'&&note).map(diagnostic).join(' · ')
  const device=feature.value==='upscale'&&drafts.upscale.engine==='imagesr'&&details?.device
- const encoded=feature.value==='basic_process'&&encodingSummary(details)
- const matting=feature.value==='transparent_image'&&smartMattingNote(details)
- emit('notice',[encoded?'试压 · '+encoded:'',matting,notice||(device?'ImageSR 预览 · '+device:'')].filter(Boolean).join(' · '))
+ const encoded=feature.value==='basic_process'&&encodingSummary(details,t)
+ const matting=feature.value==='transparent_image'&&diagnostic(smartMattingNote(details))
+ emit('notice',[encoded?t('试压 · {0}',[encoded]):'',matting,notice||(device?t('ImageSR 预览 · {0}',[device]):'')].filter(Boolean).join(' · '))
 })
 onBeforeUnmount(()=>{view?.removeEventListener('scroll',update);resize.disconnect();clearTimeout(timer)})
 const scene=computed(()=>frame(props.item,props.original))
@@ -81,13 +83,13 @@ function move(e:PointerEvent){
 <div class="scene">
  <div ref="paper" class="paper checked-bg" :style="{'--ratio':ratio}" :data-width="info?.width" :data-height="info?.height"
    @pointermove="move" @lostpointercapture="moving=undefined">
-  <div class="picture" :class="{movable:canPlace}" :title="canPlace?'拖动主体调整九宫格位置':''" @pointerdown="begin($event)">
+  <div class="picture" :class="{movable:canPlace}" :title="(canPlace?$t('拖动主体调整九宫格位置'):'')" @pointerdown="begin($event)">
    <img v-if="url&&!error" class="asset" :src="url" :style="{clipPath:tile?.loaded?tile.clip:undefined}"
     :alt="item.name" draggable="false" @error="error='预览已过期'">
    <img v-if="tile&&!error" :key="tile.url" class="native-tile" :src="tile.url" :style="tile.style" alt="" draggable="false"
     @load="tile.loaded=true" @error="error='局部预览已过期'">
-   <span v-if="error" class="preview-error" :title="error" @pointerdown.stop @click.stop="reload">{{error}} · 刷新</span>
-   <span v-else-if="!url" class="preview-loading">处理中…</span>
+   <span v-if="error" class="preview-error" :title="message(error)" @pointerdown.stop @click.stop="reload">{{ $t("{0} · 刷新", [message(error)]) }}</span>
+   <span v-else-if="!url" class="preview-loading">{{ $t("处理中…") }}</span>
   </div>
   <template v-if="canMove&&url">
     <div v-for="{i,style} in overlays" :key="i" class="overlay-item"

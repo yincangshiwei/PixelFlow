@@ -38,8 +38,8 @@ onBeforeUnmount(()=>{
 })
 </script>
 <template>
- <div v-if="hovering" class="drop-target"><div><FolderInput/>松开以添加到素材列表<small>支持文件、文件夹和文档抽图</small></div></div>
- <div v-if="importing" class="toast" role="status">正在读取素材和内嵌图片…</div>
+ <div v-if="hovering" class="drop-target"><div><FolderInput/>{{ $t("松开以添加到素材列表") }}<small>{{ $t("支持文件、文件夹和文档抽图") }}</small></div></div>
+ <div v-if="importing" class="toast" role="status">{{ $t("正在读取素材和内嵌图片…") }}</div>
 </template>
 <style scoped>
 .drop-target{position:fixed;inset:8px;z-index:15;border:2px dashed var(--accent);background:color-mix(in srgb,var(--active) 70%,transparent);display:grid;place-items:center;pointer-events:none;border-radius:12px}

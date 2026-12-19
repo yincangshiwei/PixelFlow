@@ -3,6 +3,7 @@ import {features} from '../domain/catalog'
 import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,without,type Favorite} from '../domain/favorites'
 import {load,persist} from '../shared/browser'
 import {pages} from './tools'
+import {t} from '../i18n'
 export {pages}
 
 export const pageIcon=(id:string)=>pages[id].icon
@@ -68,7 +69,7 @@ export function saveGroup(name:string,editing='',tool=''){
 }
 export function removeGroup(id:string){save(dissolve(favorites.value,id))}
 export function resetOrder(){
- if(pinGroups.value.length&&!confirm('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？'))return
+ if(pinGroups.value.length&&!confirm(t('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？')))return
  save([...defaultOrder])
 }
 

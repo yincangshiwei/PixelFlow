@@ -71,8 +71,7 @@ async function select(id:string){
   }
   // The shortcuts only reveal controls. Choosing a tool must not edit an existing draft.
   if(tool.target){
-    const target=document.querySelector<HTMLInputElement>('#parameters input[role=switch][aria-label="'+tool.target+'"]')
-    const group=target?.closest<HTMLElement>('.option-group')
+    const group=document.querySelector<HTMLElement>('#parameters [data-shortcut="'+tool.id+'"]')
     if(group){
       group.scrollIntoView({block:'nearest'})
       group.tabIndex=-1
@@ -122,37 +121,37 @@ onBeforeUnmount(()=>{
 })
 </script>
 <template>
- <nav ref="nav" class="feature-nav" aria-label="图像处理">
+ <nav ref="nav" class="feature-nav" :aria-label="$t('图像处理')">
   <button class="tool-launch" :disabled="locked" aria-haspopup="dialog" :aria-expanded="popup==='tools'"
-   title="查找工具与管理常用功能 (Ctrl / ⌘ + K)" @click="browse()" @keydown.down.prevent="browse()">
-   <LayoutGrid/>全部工具<ChevronDown :size="13"/>
+   :title="$t('查找工具与管理常用功能 (Ctrl / ⌘ + K)')" @click="browse()" @keydown.down.prevent="browse()">
+   <LayoutGrid/>{{ $t("全部工具") }}<ChevronDown :size="13"/>
   </button>
   <div class="tool-strip" ref="strip" :class="{reordering:dragging}">
    <button v-for="entry in order" :key="keyOf(entry)" type="button" class="feature-link"
     :class="[mark(entry),{measuring:hidden.includes(keyOf(entry)),folder:typeof entry!=='string'}]"
     :aria-current="selected===keyOf(entry)?'page':undefined"
-    :aria-label="typeof entry==='string'?pages[entry].name:entry.name"
+    :aria-label="typeof entry==='string'?$t(pages[entry].name):entry.name"
     :aria-haspopup="typeof entry==='string'?undefined:'menu'"
     :aria-expanded="typeof entry==='string'?undefined:opened===entry.id&&!!menu?.visible"
     :disabled="locked&&(typeof entry!=='string'||current!==entry)"
-    :title="locked?'处理期间不能切换功能':typeof entry==='string'?pages[entry].name+(pages[entry].layout?' · 待开发':''):entry.name+' · '+entry.tools.length+' 个工具'"
+    :title="locked?$t('处理期间不能切换功能'):typeof entry==='string'?$t(pages[entry].name)+(pages[entry].layout?$t(' · 待开发'):''):entry.name+' · '+entry.tools.length+$t(' 个工具')"
     :draggable="!locked&&(typeof entry!=='string'||navigationOrder.includes(entry))"
     @dragstart="startDrag($event,keyOf(entry))" @dragend="clear"
     @dragover="over($event,keyOf(entry))" @drop="drop($event,keyOf(entry))"
     @click="typeof entry==='string'?select(entry):openGroup($event,entry)"
     @keydown.down="typeof entry!=='string'&&openGroup($event,entry)">
     <template v-if="typeof entry==='string'">
-     <component :is="pages[entry].icon"/>{{pages[entry].name}}<i v-if="pages[entry].layout" class="planned-dot" aria-hidden="true"/>
+     <component :is="pages[entry].icon"/>{{$t(pages[entry].name)}}<i v-if="pages[entry].layout" class="planned-dot" aria-hidden="true"/>
     </template>
     <template v-else>
      <Folder/><span class="folder-label">{{entry.name}}</span>
-     <span v-if="selected===entry.id" class="selected-child">{{pages[current].name}}</span>
+     <span v-if="selected===entry.id" class="selected-child">{{$t(pages[current].name)}}</span>
      <ChevronDown :size="13"/>
     </template>
    </button>
   </div>
   <button type="button" class="feature-link workflow-link" :aria-current="workflowOpen?'page':undefined"
-   :disabled="locked&&!workflowOpen" @click="select('workflow')"><Workflow/>工作流</button>
+   :disabled="locked&&!workflowOpen" @click="select('workflow')"><Workflow/>{{ $t("工作流") }}</button>
  </nav>
  <ActionMenu ref="menu" :items="menuItems"/>
  <ToolLibrary v-if="popup==='tools'" :start-in-favorites="startInFavorites" :current="current" @select="select"/>

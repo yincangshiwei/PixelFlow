@@ -5,12 +5,14 @@ from typing import Any, Optional
 
 from services.contracts.feature_descriptor import FeatureDescriptor, InputKind
 from core.processors.basic_processor import default_basic_options
+from core.geometry import normalize_geometry
+from core.precision import normalize_precision
 from .validation import ValidationResult
 
 FEATURE_ID = "basic_process"
 FEATURE_NAME = "基础处理"
 FEATURE_ICON = "⚙"
-FEATURE_DESCRIPTION = "格式转换 / 图片压缩 / 修改 DPI / 批量重命名，可任意组合"
+FEATURE_DESCRIPTION = "旋转翻转、裁剪、尺寸调整、格式转换、精准压缩、DPI 和编号"
 
 _VALID_FORMATS = frozenset({"png", "jpg", "bmp", "webp"})
 _COMPRESS_FORMATS = frozenset({"jpg", "webp"})
@@ -164,10 +166,25 @@ class BasicService:
         start_index = _int("start_index", base["start_index"], 0, 99999)
         digits = _int("digits", base["digits"], 1, 8)
 
+        try:
+            geometry = normalize_geometry(raw_state.get("geometry", {}))
+            precision = normalize_precision(raw_state.get("precision", {}))
+            sizes = raw_state.get("sizes", [])
+            if not isinstance(sizes, list) or len(sizes) > 7:
+                raise ValueError("最多可添加 7 个附加规格")
+            for size in sizes:
+                if not isinstance(size, dict) or set(size) != {"resize_mode", "resize_w", "resize_h"}:
+                    raise ValueError("附加规格需要尺寸模式和宽高")
+                normalize_geometry(size)
+        except ValueError as error:
+            return ValidationResult.failure(str(error))
         if errors:
             return ValidationResult.failure(*errors)
 
         return ValidationResult.success({
+            "geometry": geometry,
+            "sizes": [s.copy() for s in sizes],
+            "precision": precision,
             "enable_compress": enable_compress,
             "compress_mode": compress_mode,
             "quality": quality,

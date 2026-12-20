@@ -1,5 +1,5 @@
 .tool-library{width:min(1160px,94vw);height:min(762px,91dvh);max-height:94dvh;overflow:hidden}
-@media(min-width:1011px){.tool-library.single-catalog{height:min(562px,91dvh)}}
+@media(min-width:1011px){.tool-library.single-catalog{height:min(530px,91dvh)}}
 .library-frame{
  height:100%;display:grid;grid-template-columns:188px minmax(0,1fr);
  grid-template-rows:72px minmax(0,1fr) 42px

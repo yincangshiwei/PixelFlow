@@ -49,7 +49,7 @@ flowchart TD
 | 功能 | 面板 | 处理路径 |
 | --- | --- | --- |
 | [透明图处理](docs/features/transparent.md) | [Transparent.vue](desktop/renderer/features/Transparent.vue) | [参数和能力](engine/features/transparent.py) · [抠图与裁边](core/processors/transparent_processor.py) · [透明副本与编码](engine/adapters/transparent.py) |
-| [基础处理](docs/features/basic.md) | [Basic.vue](desktop/renderer/features/Basic.vue) | [命名和冲突](engine/domain/output.py) · [压缩与 DPI](engine/adapters/image_outputs.py) |
+| [基础处理](docs/features/basic.md) | [Basic.vue](desktop/renderer/features/Basic.vue) · [几何设置](desktop/renderer/features/Geometry.vue) · [裁框](desktop/renderer/features/CropEditor.vue) | [方向和尺寸](core/geometry.py) · [多规格](engine/features/basic.py) · [命名和冲突](engine/domain/output.py) · [精准压缩](core/precision.py) · [编码与 DPI](engine/adapters/image_outputs.py) |
 | [高清放大](docs/features/upscale.md) | [Upscale.vue](desktop/renderer/features/Upscale.vue) | [运行时状态](engine/adapters/runtime.py) · [DLSS 计划](core/upscale/dlss5.py) · [原生会话](core/upscale/dlss5_session.py) · [ImageSR 依赖](core/runtime/imagesr_env.py) · [权重校验](engine/adapters/imagesr.py) · [推理进程](core/upscale/imagesr.py) |
 | [排版导出](docs/features/layout.md) | [Document.vue](desktop/renderer/features/Document.vue) | [排序与分组](engine/features/documents.py) · [页面合成](engine/adapters/pages.py) · [文档写出](engine/adapters/documents.py) |
 | [图片叠加](docs/features/overlay.md) | [Layers.vue](desktop/renderer/features/Layers.vue) · [LayerProperties.vue](desktop/renderer/features/LayerProperties.vue) | [旧图层迁移](engine/features/layers.py) · [文字与图片绘制](engine/adapters/layers.py) · [字体](engine/adapters/fonts.py) |
@@ -61,7 +61,7 @@ flowchart TD
 
 | 场景 | 实现与验收要求 |
 | --- | --- |
-| 导航与布局 | 保留「全部工具」、搜索和工作流入口。常用项和分组沿用用户顺序，窄窗下隐藏的工具仍可搜索。按任务选择文件表格、检测分组或画布。待开发页仅展示布局，不能运行、写盘或加入可执行流程 |
+| 导航与布局 | 「工具箱」和分类按独立工具计数。页内步骤通过名称和编号搜索直达，可独立固定。最近使用按主工具去重。顶栏默认先列基础处理，已有常用项和分组沿用用户顺序。窄窗下隐藏的工具仍可搜索。待开发页仅展示布局，不能运行、写盘或加入可执行流程 |
 | 素材与范围 | 宫格、列表、单张和工作流的「当前素材」共用条目 ID。单击定位、双击或 Enter 打开，切换视图保留勾选。表头全选只作用于筛选后的可见项。底栏按「全部」或「仅选中」显示实际数量，空范围禁止执行。移出素材保留磁盘原件 |
 | 预览与结果 | 区分原始素材、当前草稿和已提交结果。Ctrl 或 ⌘ 配合滚轮以指针为中心缩放，1:1 按屏幕像素核对。只在效果预览中编辑主体或图层，将拖动换算回源图或页面坐标。结果缺失、变更或不可解码时显示原因，禁止用草稿替代 |
 | 操作栏 | 按容器宽度排列相关选项，窄栏将标签、数值和单位整组换行，路径和文字优先伸展。操作栏和输出设置可分别收起，保留草稿、目标摘要、风险提示和日志入口。验证窄屏、长文件名、键盘焦点与 100%–200% 缩放 |

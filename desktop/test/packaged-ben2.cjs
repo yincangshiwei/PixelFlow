@@ -2,6 +2,7 @@
 const path=require('node:path')
 const assert=require('node:assert/strict')
 const fs=require('node:fs')
+const {openTool}=require('./support.cjs')
 
 const id=process.argv.includes('--ben3')?'ben3':'ben2'
 const root=path.resolve(process.env.PF_BEN_ROOT||path.join(__dirname,'../..'))
@@ -24,6 +25,7 @@ sample(profile).rename(Path(sys.argv[3])/"例.png")
 
 async function configure(app,page,reopen){
  page.setDefaultTimeout(120000)
+ await openTool(page,'透明图处理')
  const label=name=>page.getByLabel(name,{exact:true})
  const button=name=>page.getByRole('button',{name,exact:true})
  const selectable=()=>label('抠图模型').locator('option').evaluateAll(items=>items.filter(el=>!el.disabled).map(el=>el.value))

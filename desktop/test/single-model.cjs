@@ -28,6 +28,7 @@ async function setup({app,p}){
 }
 
 async function check({app,p,q,click,label,dialogs,wait}){
+ await openTool(p,'透明图处理')
  await click('原始素材')
  // 两张测试图保留了不同草稿。即使断言失败也要能退出这个隔离会话。
  await dialogs(images,1)

@@ -3,8 +3,9 @@ import {catalog,features,clone,full,dim,defaults,type Feature,type Drafts,type S
 import {type Target, modes,type ResultFile} from '../domain/plan'
 import {upscale} from '../domain/layout'
 import {mattingSummary} from '../domain/matting'
-import {feature,drafts,issue,policy,targets,formOK,planId,confirmRequired,recalculate,fault,toRows,planning} from '../workspace/editor'
-import {statuses,errors,items,checked,acceptWrittenSource} from '../workspace/materials'
+import {feature,drafts,issue,policy,targets,formOK,planId,confirmRequired,recalculate,fault,toRows,planning,stage} from '../workspace/editor'
+import {statuses,errors,items,checked,acceptWrittenSource,overLimit,filter,query} from '../workspace/materials'
+import {directory} from '../workspace/mode'
 import {log,allLogs,type LogText} from './logs'
 import {inform,popup,message} from '../shared/browser'
 import type {Job,JobEvent} from '../../../contracts/responses.mts'
@@ -29,10 +30,29 @@ export const summary=computed(()=>{
  return {total,ok,failed,done:ok+failed,left:Math.max(0,total-ok-failed-uncertain),uncertain}
 })
 export const canResume=computed(()=>!!lastBatch.value&&catalog[feature.value].resume&&!running.value)
+function trackLimit(row:Target){
+ const d=row.result?.details
+ if(typeof d?.bytes==='number'&&typeof d.target_bytes==='number'&&d.bytes>d.target_bytes){
+   overLimit.add(row.item.id)
+   if(row.inputs?.length===1)overLimit.add(row.inputs[0])
+ }
+}
 function project(){
+ overLimit.clear()
+ if(filter.value==='overLimit')filter.value='all'
  for(const obj of [statuses,errors])for(const key in obj)delete obj[key]
  const b=lastBatch.value
- if(b){Object.assign(statuses,b.states);Object.assign(errors,b.problems)}
+ if(b){Object.assign(statuses,b.states);Object.assign(errors,b.problems);b.rows.forEach(trackLimit)}
+}
+export function selectOverLimit(){
+ const ids=new Set(items.value.filter(it=>overLimit.has(it.id)).map(it=>it.id))
+ if(!ids.size)return inform(t('本批原图已移出，请重新添加'))
+ checked.value=ids
+ query.value=''
+ directory.value=''
+ filter.value='overLimit'
+ policy.selected=true
+ stage.value='draft'
 }
 watch(feature,()=>{project();currentProgress.value=''},{flush:'sync'})
 let previousIssue=''
@@ -59,7 +79,10 @@ export function detail(b:Pick<Batch,'feature'|'options'>,target:Pick<Target,'ite
   }
   case 'basic_process':{
    const p=d.basic_process
-   return [p.enable_dpi?p.dpi+' DPI':'',p.enable_compress&&/\.(jpe?g|webp)$/i.test(target.path)?p.compress_mode==='quality'?text('质量 {0}',[p.quality]):p.target_size_kb+' KB':'',p.enable_rename?text('重命名'):''].filter(Boolean).join(' · ')
+   const g=p.geometry
+   return [g.enable_rotate?text('旋转翻转'):'',g.enable_crop?text('图片裁剪'):'',
+     g.enable_resize?text('尺寸调整')+' × '+(1+p.sizes.length):'',
+     p.enable_dpi?p.dpi+' DPI':'',p.enable_compress&&/\.(jpe?g|webp)$/i.test(target.path)?p.compress_mode==='quality'?text('质量 {0}',[p.quality]):p.target_size_kb+' KB':'',p.enable_rename?text('重命名'):''].filter(Boolean).join(' · ')
   }
   case 'upscale':{
    if(d.upscale.engine==='imagesr'){
@@ -87,11 +110,22 @@ function savedDetail(batch:Batch,target:Target,route:string){
 
 const sequence=new Map<string,number>()
 const batches=new Map<string,Map<string,Target>>()
+const variants=new WeakMap<Batch,Map<string,string[]>>()
 function put(b:Omit<Batch,'ok'|'failed'>){
  const old=saved[b.feature]
  if(old){batches.delete(old.session_id);sequence.delete(old.job_id)}
  saved[b.feature]={...b,ok:0,failed:0}
  const batch=saved[b.feature]!
+ if(b.feature==='basic_process'&&b.options.basic_process.sizes.length){
+   const index=new Map<string,string[]>()
+   for(const row of batch.rows){
+     const source=row.inputs?.[0]
+     if(!source)continue
+     if(!index.has(source))index.set(source,[])
+     index.get(source)!.push(row.item.id)
+   }
+   variants.set(batch,index)
+ }
  batches.set(b.session_id,new Map(batch.rows.map(row=>[row.item.id,row])))
  if(feature.value===b.feature)project()
  return batch
@@ -103,6 +137,15 @@ function update(b:Batch,key:string,state:Status,error=''){
    b.failed+=Number(state==='error')-Number(previous==='error')
  }
  b.states[key]=state
+ const parent=batches.get(b.session_id)?.get(key)?.inputs?.[0]
+ const group=parent&&variants.get(b)?.get(parent)
+ if(parent&&group){
+   const list=group.map(id=>b.states[id]??'waiting')
+   const status=list.includes('error')?'error':list.includes('busy')?'busy':
+     list.includes('stopped')?'stopped':list.includes('waiting')?'waiting':'ok'
+   b.states[parent]=status
+   if(b.feature===feature.value)statuses[parent]=status
+ }
  if(error)b.problems[key]=error
  else delete b.problems[key]
  if(b.feature===feature.value){
@@ -119,8 +162,9 @@ function apply(event:JobEvent,replay=false){
  const job='batch:'+event.session_id+':'+event.job_id
  const p=event.payload
  const key=event.entry_id??''
+ const source=f==='basic_process'?batches.get(event.session_id)?.get(key)?.inputs?.[0]:undefined
  const write=(level:Parameters<typeof log>[0],text:LogText,detail:LogText='')=>
-   log(level,text,detail,key||undefined,job,f,undefined,event.time)
+   log(level,text,detail,source||key||undefined,job,f,undefined,event.time)
  const b=saved[f]
  if(!b||b.session_id!==event.session_id||(!replay&&b.job_id!==event.job_id)){
    write('info',()=>t('历史任务 · {0}',[eventName(event.type,t)]),()=>JSON.stringify(eventFields(p,t)));return
@@ -144,7 +188,7 @@ function apply(event:JobEvent,replay=false){
  }else{
    const target=batches.get(b.session_id)?.get(key)
    if(!target)return
-   if(target.inputs){
+   if(target.inputs&&f!=='basic_process'){
      const state=({processing:'busy',interrupted:'stopped',succeeded:'ok',failed:'error'} as const)[event.type]
      for(const id of target.inputs){
        if(id===key)continue
@@ -160,6 +204,7 @@ function apply(event:JobEvent,replay=false){
      write('info',()=>t('{0} · 读取源图',[prefix]),path)
    }else if(event.type==='succeeded'){
      target.result={...p,job_id:event.job_id,session_id:b.session_id} as ResultFile
+     if(feature.value===f)trackLimit(target)
      target.path=String(p.path);target.extra=String(p.matting_path||'')
      target.item.resultSize=[Number(p.width),Number(p.height)]
      update(b,key,'ok')
@@ -221,7 +266,7 @@ export async function restoreBatches(){
        const options=defaults()
        Object.assign(options[f],plan.options)
        const b=put({session_id,job_id,round:row.jobs.length,id:session_id.slice(0,8),feature:f,
-         rows:toRows(plan,[]),states:{},problems:{},policy:modes[plan.policy.mode],options,uncertain:row.uncertain})
+         rows:toRows(plan,[],f),states:{},problems:{},policy:modes[plan.policy.mode],options,uncertain:row.uncertain})
        for(const job of row.jobs){
          await readEvents(f,job,true)
          if(job!==job_id)sequence.delete(job)

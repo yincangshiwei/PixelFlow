@@ -21,6 +21,7 @@ from engine.adapters.transparent import load_source,write_result,save_image,prep
 from engine.application.image_schedule import MattingPipeline,run_ordered
 from engine.domain.output import OutputTarget,DocumentInput
 from engine.features.registry import check_resources
+from engine.features.basic import for_size, size_count
 
 
 def artifact(pixel, encoded=None, extra=None, result=None):
@@ -226,6 +227,8 @@ class Artifacts:
         source,ext = target.source,target.format
         label = self.plan.artifacts[step.groups[index][0]]["label"]
         options = step.options
+        if step.kind == "basic_process":
+            options = for_size(options, index % size_count(options))
         if step.kind=="output" and (ext in ("pdf","pptx","docx") or
                 not is_raw_path(source) and detect_true_format(io_path(source))==ext):
             return self.records[step.groups[index][0]]
@@ -258,8 +261,9 @@ class Artifacts:
                 info["color_conversion"] = image.info["color_conversion"]
                 return self._save_transparent(target,output,info,options)
             output,info = self.features.transform(step.kind,image,options,label,index+1,self.cancelled)
-            result = save_processed(output,target,options,info,**controls)
-            return self._pixels(target,output,result)
+            saved_pixels = []
+            result = save_processed(output,target,options,info,saved_pixels=saved_pixels,**controls)
+            return self._pixels(target,saved_pixels[0] if saved_pixels else output,result)
 
     def _save_transparent(self,target,output,info,options):
         result = write_result(target,output,info,options,cancelled=self.cancelled)
@@ -381,6 +385,7 @@ class Artifacts:
                       "source":label,"width":details.get("width"),"height":details.get("height"),
                       "pages":details.get("pages"),"warnings":details.get("warnings",[])[:10],
                       "backend":info.get("backend",""),
+                      **{k:info[k] for k in ("quality","bytes","target_bytes","original_encoding") if k in info},
                       **({"matting_batch":info["matting_batch"]} if "matting_batch" in info else {})})
 
         matting = None

@@ -23,7 +23,9 @@ export function describe(node:FlowNode,flow:Flow){
   case 'folder':return t('读取指定目录的图片')
   case 'output':return p.name||t('请填写文件名')
   case 'transparent_image':return [p.enable_matting?t('抠图 {0}',[mattingSummary(p as Transparent,t)]):t(p.enable_trim?'裁边':'原图'),p.enable_layout?p.canvas_w+' × '+p.canvas_h:t('原尺寸')].join(' · ')
-  case 'basic_process':return [p.enable_format?p.output_format.toUpperCase():t('原格式'),p.enable_compress?t('压缩'):'',usesBatchNames(flow,node)?t('重命名'):'',p.enable_dpi?p.dpi+' DPI':''].filter(Boolean).join(' · ')
+  case 'basic_process':return [p.geometry?.enable_rotate?t('旋转翻转'):'',p.geometry?.enable_crop?t('图片裁剪'):'',
+    p.geometry?.enable_resize?t('尺寸调整')+' × '+(p.sizes.length+1):'',
+    p.enable_format?p.output_format.toUpperCase():t('原格式'),p.enable_compress?t('压缩'):'',usesBatchNames(flow,node)?t('重命名'):'',p.enable_dpi?p.dpi+' DPI':''].filter(Boolean).join(' · ')
   case 'upscale':return p.engine==='imagesr'?t('ImageSR · {0}× · 创意 {1}',[p.engines.imagesr.factor,p.engines.imagesr.creativity]):
     'DLSS 5 · '+(p.engines.dlss5.use_multi_pass?p.engines.dlss5.target_scale+'×':p.engines.dlss5.scale_mode)
   case 'img2doc':return t('{0} · 每页 {1} 张',[p.format,p.count_per_page])

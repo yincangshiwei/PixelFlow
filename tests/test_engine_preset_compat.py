@@ -38,6 +38,13 @@ class PresetCompatibility(unittest.TestCase):
                     expected.update(matting_protect_interior=False, ben3_hypothesis="auto", matting_smart=False)
                 if feature in ("image_overlay", "img2doc"):
                     self.assertEqual(expected.pop("custom_fonts"), {})
+                if feature == "basic_process":
+                    expected.update(sizes=[], precision=dict(min_quality=10, allow_shrink=False,
+                        min_width=1, min_height=1, keep_smaller=False), geometry=dict(
+                        enable_rotate=False, rotate=0, flip_h=False, flip_v=False,
+                        enable_crop=False, crop_mode="ratio", crop_w=1, crop_h=1, crop_anchor="center",
+                        adapt_orientation=False, crop_x=0, crop_y=0, edge_color="auto", edge_tolerance=12,
+                        enable_resize=False, resize_mode="long", resize_w=1200, resize_h=1200, no_upscale=True))
                 if feature == "upscale":
                     expected["engines"]["imagesr"] = {"factor":"2","creativity":2}
                     dlss = expected["engines"]["dlss5"]

@@ -10,19 +10,19 @@ const layout=()=>['basic_process',group(1,'导出','format','compress','dpi'),'t
 
 test('单图筛选保留可用的混合组成员，保存排序时还原不可见项和仅批量分组',()=>{
  const visible=id=>allowed.includes(id)
- const initial=[group(1,'排版','img2doc','stitch'),'format',group(2,'常用','compress','sequence','dpi'),'crop',group(3,'空组')]
+ const initial=[group(1,'排版','img2doc','stitch'),'format',group(2,'常用','compress','sequence','dpi'),'phone',group(3,'空组')]
  const filtered=visibleFavorites(initial,visible)
  assert.deepEqual(filtered,['format',group(2,'常用','compress','dpi'),group(3,'空组')])
  assert.deepEqual(restoreHiddenFavorites(initial,filtered,visible),initial)
  const reordered=moveFavorite(filtered,'dpi','folder-2',0)
  const saved=restoreHiddenFavorites(initial,reordered,visible)
- assert.deepEqual(saved,[initial[0],'format',group(2,'常用','dpi','sequence','compress'),'crop',initial[4]])
+ assert.deepEqual(saved,[initial[0],'format',group(2,'常用','dpi','sequence','compress'),'phone',initial[4]])
  assert.deepEqual(visibleFavorites(saved,visible),reordered)
  assert.deepEqual(initial[2].tools,['compress','sequence','dpi'])
  const reset=restoreHiddenFavorites(saved,defaults,visible)
  assert.deepEqual(visibleFavorites(reset,visible),defaults)
  assert.deepEqual(folderList(reset),[initial[0],group(2,'常用','sequence')])
- assert.deepEqual(flatten(reset).filter(id=>!visible(id)),['img2doc','stitch','sequence','crop'])
+ assert.deepEqual(flatten(reset).filter(id=>!visible(id)),['img2doc','stitch','sequence','phone'])
 })
 
 test('调整常用工具后重新载入，保留顺序、分组和空组并过滤已移除的工具',()=>{

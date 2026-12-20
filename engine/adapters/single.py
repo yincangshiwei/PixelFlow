@@ -52,6 +52,8 @@ class SingleEdits:
             raise ValueError("此工具需要批量模式")
         source, (base, stamp) = self.base(entry_id, source_version, edit_id)
         opts = self.features.normalize(feature, options)
+        if feature == "basic_process" and opts["geometry"]["enable_resize"] and opts["sizes"]:
+            raise ValueError("单图编辑每次只能应用一个规格")
         self.features.preflight(feature, opts)
         self.features.resources(feature, opts)
         if feature == "transparent_image":

@@ -179,6 +179,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  await language('zh-CN')
 }).then(()=>launch(async({app,q,click,dialogs,wait})=>{
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false))
+ await click('透明图处理')
  await wait(()=>document.querySelector('.logs')?.innerText.includes('整张图都是透明的'))
  await q('.settings-trigger').click()
  await q('.language-settings select').selectOption('en')

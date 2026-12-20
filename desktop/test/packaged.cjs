@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { _electron }=require('playwright-core')
 const fs=require('node:fs'),path=require('node:path')
-const {suite}=require('./support.cjs')
+const {suite,openTool}=require('./support.cjs')
 const {home,py,done}=suite('package')
 const executablePath=fs.realpathSync(path.resolve(process.argv[2]))
 const resources=path.resolve(path.dirname(executablePath),process.platform==='darwin'?'../Resources':'resources')
@@ -56,8 +56,7 @@ async function verify(reopen){
      return [app.isPackaged,app.getPath('userData'),win.isVisible(),win.webContents.getLastWebPreferences().sandbox,app.getVersion()]
    },[dest,fixture])
    assert.deepEqual(state,[true,profile,false,true,product.VERSION])
-   await page.getByLabel('宽',{exact:true}).waitFor()
-   await wait(()=>document.querySelector('.feature-nav')&&!document.body.innerText.includes('正在载入本机服务'))
+   await wait(()=>!!document.querySelector('.mode-switch:enabled'))
    const ready=Date.now()
    const renderer=await page.evaluate(()=>({
      navigationStart:Math.round(performance.timeOrigin),now:Math.round(performance.now()),
@@ -70,10 +69,10 @@ async function verify(reopen){
    assert.equal(await page.locator('.app-status a').getAttribute('href'),product.COPYRIGHT_URL)
    assert.equal(await page.locator('.app-status a').innerText(),'@'+product.COPYRIGHT)
    if(!model){
-     const tools=page.getByRole('dialog',{name:'全部工具'})
+     const tools=page.getByRole('dialog',{name:'工具箱'})
      const group=page.getByRole('navigation',{name:'图像处理'}).getByRole('button',{name:'常用交付',exact:true})
      if(!reopen){
-       await click('全部工具')
+       await click('工具箱')
        await click('我的常用')
        await click('新建分组')
        await page.getByLabel('分组名称',{exact:true}).fill('常用交付')
@@ -81,22 +80,22 @@ async function verify(reopen){
        const header=tools.locator('[data-pin-group="常用交付"]')
        await tools.locator('[data-pin="basic_process"]').dragTo(header)
        await header.dragTo(tools.locator('[data-pin="transparent_image"]'))
-       await click('关闭全部工具')
+       await click('关闭工具箱')
      }
      await group.click()
      await page.getByRole('menuitem',{name:'基础处理',exact:true}).waitFor()
      await page.keyboard.press('Escape')
      await page.getByRole('menuitem',{name:'基础处理',exact:true}).waitFor({state:'hidden'})
      console.log('✓ 成包常用分组'+(reopen?'重开保留':'拖入与顶栏下拉'))
-   }
-   if(!model && !reopen){
-     await page.keyboard.press('Control+k')
-     const library=page.locator('dialog.tool-library')
-     await library.getByRole('searchbox').fill('A01')
-     await library.locator('[data-tool="rename"]').click()
-     await page.locator('main.planned .file-example').waitFor()
-     assert.equal(await page.locator('.actions .run').count(),0)
-     await click('透明图处理')
+     if(!reopen){
+       await page.keyboard.press('Control+k')
+       const library=page.locator('dialog.tool-library')
+       await library.getByRole('searchbox').fill('A01')
+       await library.locator('[data-tool="rename"]').click()
+       await page.locator('main.planned .file-example').waitFor()
+       assert.equal(await page.locator('.actions .run').count(),0)
+     }
+     await openTool(page,'透明图处理')
      assert.equal(await page.getByLabel('宽',{exact:true}).inputValue(),'3000')
      assert.equal(await page.getByLabel('高',{exact:true}).inputValue(),'3000')
    }

@@ -40,13 +40,17 @@ function shortcut(id:string,name:string,icon:Component,description:string,keywor
   return {id,name,icon,description,keywords,feature,target:name,group:feature==='basic_process'?'基础处理':'图片制作'}
 }
 const available:Tool[]=[
-  page('basic_process','基础处理',SlidersHorizontal,'转换、压缩、DPI 和编号','格式 大小 改名'),
+  page('basic_process','基础处理',SlidersHorizontal,'旋转、裁剪、尺寸、格式、压缩、DPI 和编号','方向 转换 大小 改名'),
+  shortcut('rotate','旋转翻转',RotateCw,'纠正方向、旋转与镜像','A05 拍摄方向 水平 垂直 EXIF'),
+  shortcut('crop','图片裁剪',Crop,'固定尺寸、按比例或去黑白边','A03 剪裁 截取 九宫格定位 自动去边'),
+  shortcut('resize','尺寸调整',Scaling,'等比缩放并输出多套规格','A03 长短边 分辨率 改大小 像素'),
   shortcut('format','格式转换',FileType,'转为 JPG、PNG、WebP 或 BMP','转格式 JPEG'),
   shortcut('compress','图片压缩',FileDown,'按质量或目标大小压缩','KB MB 体积 压缩率'),
+  shortcut('compressPlus','精准压缩',FileImage,'同时检查尺寸和文件大小','A06 KB 报名照 达标 质量下限 超限检查'),
   shortcut('dpi','修改 DPI',Printer,'设置打印分辨率','打印 像素密度'),
   {...shortcut('sequence','批量重命名',Hash,'基础处理中的前缀与编号','序号 补零 改名'),name:'批量编号'},
   page('metadata_edit','文件管理',Tags,'读取、填写或清空图片信息','EXIF 作者 版权 标题'),
-  page('transparent_image','图片制作',ScanLine,'去背景、裁边与画布布局','抠图 透明 PNG 主体 九宫格 方向键'),
+  page('transparent_image','图片制作',ScanLine,'AI 抠图、裁剪透明边缘与画布布局','去背景 裁边 透明 PNG 主体 九宫格 方向键'),
   page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel 图层 拖动 方向键 微调'),
   shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔','transparent_image'),
   shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
@@ -63,10 +67,6 @@ function planned(group:Category,rows:Entry[]):Tool[]{
 }
 export const plannedTools:Tool[]=[
   ...planned('基础处理',[
-    ['A03','crop','图片裁剪',Crop,'image','固定尺寸、按比例或去黑白边',['裁剪比例','九宫格定位','自动去边'],'剪裁 截取'],
-    ['A03','resize','尺寸调整',Scaling,'image','等比缩放并输出多套规格',['限制长短边','自定义宽高','多规格输出'],'分辨率 改大小 像素'],
-    ['A05','rotate','旋转翻转',RotateCw,'image','纠正方向、旋转与镜像',['自动纠正方向','旋转角度','水平或垂直翻转'],'EXIF'],
-    ['A06','compressPlus','精准压缩',FileImage,'image','同时检查尺寸和文件大小',['体积范围','允许缩小尺寸','超限检查'],'KB 报名照 达标'],
     ['A08','phone','手机照片转换',Smartphone,'image','扩展 HEIC、HEIF 等格式支持',['检查真实格式','校正拍摄方向','转换为常用格式'],'iPhone AVIF 兼容性'],
     ['E02','enhance','图片调色',Sun,'image','调整明暗、色彩与锐度',['亮度与对比度','饱和度与灰度','锐化与反色'],'滤镜 黑白']
   ]),
@@ -110,20 +110,45 @@ export const plannedTools:Tool[]=[
   ])
 ]
 export const tools=[...available,...plannedTools]
-function directory(items:Tool[],links:Tool[]){
-  const pages:Record<string,Tool>=Object.fromEntries(items.map(t=>[t.id,t]))
-  return {items,pages,links,searchable:[...items,...links]}
+function directory(entries:Tool[],links:Tool[]){
+  // 同页操作保留稳定 ID，供搜索、已固定的快捷项和工作流定位使用。工具箱只列主工具。
+  const items=entries.filter(t=>!t.target)
+  const pages:Record<string,Tool>=Object.fromEntries(entries.map(t=>[t.id,t]))
+  return {items,pages,links,searchable:[...entries,...links]}
 }
 const batch=directory(tools,workspaceLinks)
 // 单图只收录能直接作用于当前图的工具。文档抽图是素材导入操作，只放在总览。
 const singleItems=available.filter(t=>t.feature&&singleFeatures.includes(t.feature)&&t.id!=='sequence')
-  .map(t=>t.id==='basic_process'?{...t,description:'转换格式、压缩图片和修改 DPI',keywords:'格式 大小'}:t)
+  .map(t=>t.id==='basic_process'?{...t,description:'方向、裁剪、尺寸、格式、压缩和 DPI',keywords:'格式 大小'}:t)
 const singleLinks=workspaceLinks.filter(t=>t.id==='folderView')
 const browse=directory([...singleItems,batch.pages.extract],singleLinks)
 const edit=directory(singleItems,singleLinks)
 export const pages=batch.pages
 export function toolDirectory(single:boolean,editing:boolean){
   return !single?batch:editing?edit:browse
+}
+
+export const defaultFeature:Feature='basic_process'
+// 顺序由当前顶栏提供。跳过文档抽图等一次性命令，启动不弹文件选择框。
+export function firstPage(order:readonly string[],scope=batch){
+  for(const id of order){
+    if(!Object.hasOwn(scope.pages,id))continue
+    const tool=scope.pages[id]
+    if(tool.feature)return {feature:tool.feature,shortcut:tool.target?id:'',preview:''}
+    if(tool.layout)return {feature:defaultFeature,shortcut:'',preview:id}
+  }
+  return {feature:defaultFeature,shortcut:'',preview:''}
+}
+
+// 先按当前模式过滤，再将旧记录中的快捷项归到所属页面，保留最近一次的顺序。
+export function recentTools(visits:readonly string[],scope=batch){
+  const ids=new Set<string>()
+  for(const id of visits){
+    if(!Object.hasOwn(scope.pages,id))continue
+    const tool=scope.pages[id]
+    ids.add(tool.feature??id)
+  }
+  return [...ids]
 }
 
 export function searchTools(query:string,translate:(source:string)=>string,scope=batch){

@@ -6,7 +6,7 @@ import {ref,computed} from 'vue'
 import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,ClipboardCheck,Eye,RotateCcw} from '@lucide/vue'
 import {full,statusText,dim} from '../domain/catalog'
 import Asset from '../preview/Asset.vue'
-import {items,checked,filter,query,statuses,errors,duplicates} from './materials'
+import {items,checked,filter,query,statuses,errors,duplicates,overLimit} from './materials'
 import {importing,choose} from './imports'
 import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused} from './gallery'
 import {mode,stage,compare,currentTarget} from './editor'
@@ -49,7 +49,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
   <label v-if="!singleMode" :title="$t('Ctrl / ⌘ + A 全选或取消勾选当前可见素材')"><input type="checkbox" :aria-label="$t('全选当前结果')" :checked="all" :indeterminate="some" @change="selectAll" :disabled="running||!selectable.length">{{ $t("全选 {0}", [selectable.length]) }}</label>
   <span v-if="!singleMode" class="picked-count">{{ $t("已选 {0}", [checked.size]) }}</span>
   <div class="search"><Search/><input type="search" :placeholder="$t('搜索文件名或目录')" v-model="query" :aria-label="$t('搜索文件名或目录')"></div>
-  <select :aria-label="$t('素材筛选')" v-model="filter"><option value="all">{{results?$t("全部状态"):$t("全部素材")}}</option><option value="dupe">{{ $t("同名文件") }}</option><template v-if="!singleMode"><option value="selected">{{ $t("已勾选") }}</option><option v-for="(label,s) in statusText" :key="s" :value="s">{{$t(label)}}</option></template></select>
+  <select :aria-label="$t('素材筛选')" v-model="filter"><option value="all">{{results?$t("全部状态"):$t("全部素材")}}</option><option value="dupe">{{ $t("同名文件") }}</option><template v-if="!singleMode"><option value="selected">{{ $t("已勾选") }}</option><option v-if="overLimit.size" value="overLimit">{{ $t("压缩超限") }}</option><option v-for="(label,s) in statusText" :key="s" :value="s">{{$t(label)}}</option></template></select>
   <span class="flex"/>
   <select v-if="mode==='grid'" class="grid-density" v-model="density" :aria-label="$t('宫格大小')" :title="$t('Ctrl / ⌘ + 滚轮连续缩放')">
     <option v-if="density==='custom'" value="custom" disabled>{{ $t("自定") }}</option>

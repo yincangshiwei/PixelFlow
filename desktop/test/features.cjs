@@ -27,6 +27,7 @@ const sourceFiles=['A.png','B.png'].map(n=>path.join(source,n))
 const originals=sourceFiles.map(f=>fs.readFileSync(f))
 
 async function exercise({p,q,click,label,button,wait,dialogs,size}){
+ await openTool(p,'透明图处理')
  const width=Number(process.env.PF_TEST_WIDTH||1330)
  await size(width,Number(process.env.PF_TEST_HEIGHT)||(width<=1100?728:860))
  await dialogs([source])

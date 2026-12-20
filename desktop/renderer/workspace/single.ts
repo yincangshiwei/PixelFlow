@@ -6,7 +6,8 @@ import {previousMode,visible,gridZoom} from './gallery'
 import {editIds,singleMode,editingSingle,singleBusy,singleTrial,unsaved,savedImages,directory,folderView,folderOnly,recursive} from './mode'
 import {runtime,operation,mattingProblem} from './runtimeSettings'
 import {mattingBlocked} from './mattingSession'
-import {previewKey} from './navigation'
+import {activeShortcut,currentTools,navigationOrder,previewKey} from './navigation'
+import {defaultFeature,firstPage} from './tools'
 import {renderKey,chosen} from './presets'
 import {changedSingleParams} from '../domain/singleParams'
 import {resources} from './layerAssets'
@@ -80,12 +81,12 @@ export const canUndo=computed(()=>!!state.value&&(state.value.pending||state.val
 export const canRedo=computed(()=>!!state.value&&!state.value.pending&&state.value.at<state.value.steps.length)
 const allowed=(tool:Feature)=>singleFeatures.includes(tool)
 const fresh=()=>singleDefaults(runtime.model)
-function initial():State{return {steps:[],at:0,saved:'',tool:'basic_process',params:fresh(),pending:false}}
+function initial(tool:Feature=defaultFeature):State{return {steps:[],at:0,saved:'',tool,params:fresh(),pending:false}}
 function snapshot(){
  return {params:clone(drafts),tool:feature.value,mode:mode.value,previous:previousMode.value,stage:stage.value,
   compare:compare.value,hidden:inspectorHidden.value,active:active.value,query:query.value,filter:filter.value,
   folder:directory.value,tree:folderView.value,only:folderOnly.value,recursive:recursive.value,zoom:gridZoom.value,
-  profiles:clone(chosen),planned:previewKey.value}
+  profiles:clone(chosen),planned:previewKey.value,shortcut:activeShortcut.value}
 }
 let batch:ReturnType<typeof snapshot>|undefined
 function mark(id:string,s:State){
@@ -135,6 +136,7 @@ watch(()=>items.value.map(it=>[it.id,fileKey(it)] as const),pairs=>{
      old.steps.every(step=>step&&allowed(step.tool)&&typeof step.edit_id==='string')&&old.params&&features.every(f=>old.params[f])){
    // 旧版仅进入透明图处理、高清放大就标记待应用。只清理无改动的标记，保留历史和真实参数。
    if('useDefaults' in old){delete old.useDefaults;migrated=true}
+   old.params.basic_process={...fresh().basic_process,...old.params.basic_process,sizes:[]}
    if(old.pending&&!changedSingleParams(old.tool,old.params)){
     old.pending=false
     if(!old.steps.length)disk.delete(k)
@@ -173,7 +175,7 @@ export function switchMode(single:boolean){
  if(single===singleMode.value||!ready.value||singleBusy.value||running.value||workflowRunning.value||workflowOpen.value||popup.value)return
  if(single){
   batch=snapshot()
-  singleMode.value=true;previewKey.value=''
+  singleMode.value=true;previewKey.value='';activeShortcut.value=''
   if(filter.value!=='dupe')filter.value='all'
   mode.value=mode.value==='single'?previousMode.value:mode.value
   stage.value='source';compare.value=false
@@ -186,7 +188,7 @@ export function switchMode(single:boolean){
   query.value=b.query;filter.value=b.filter;stage.value=b.stage;compare.value=b.compare
   folderView.value=b.tree;directory.value=b.folder;folderOnly.value=b.only;recursive.value=b.recursive;gridZoom.value=b.zoom
   active.value=items.value.find(i=>i.id===b.active)?.id||items.value[0]?.id||''
-  previewKey.value=b.planned
+  previewKey.value=b.planned;activeShortcut.value=b.shortcut
   singleMode.value=false;batch=undefined;recalculate()
  }
 }
@@ -195,7 +197,11 @@ export function enterEdit(item:Item){
  if(working.value)flush()
  endTrial()
  active.value=item.id;working.value=item.id
- const s=notebook.get(item.id)??initial()
+ const previous=notebook.get(item.id)
+ // 新素材使用单图顶栏的首项。已有编辑记录以该图原来的工具和参数为准。
+ const start=previous?undefined:firstPage(navigationOrder.value,currentTools.value)
+ const s=previous??initial(start?.feature)
+ activeShortcut.value=start?.shortcut??''
  notebook.set(item.id,s);state.value=s
  editingSingle.value=true;mode.value='single';stage.value='draft';compare.value=false;singleError.value=''
  inspectorHidden.value=false
@@ -203,7 +209,7 @@ export function enterEdit(item:Item){
 }
 export function leaveEdit(){
  if(singleBusy.value||!editingSingle.value)return
- endTrial();flush();working.value='';state.value=undefined
+ endTrial();flush();working.value='';state.value=undefined;activeShortcut.value=''
  editingSingle.value=false;mode.value=previousMode.value;stage.value='source';singleError.value=''
 }
 export function moveEdit(delta:number){

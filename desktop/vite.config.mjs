@@ -26,7 +26,11 @@ export default defineConfig(({command})=>{
     base: './',
     build: {
       target:'es2022', outDir:'dist/renderer', emptyOutDir:true,
-      rollupOptions:{input:['index.html','auxiliary.html'],output:{manualChunks:{'log-messages':['./history-text.mts']}}}
+      rollupOptions:{input:['index.html','auxiliary.html'],output:{manualChunks:{
+        'log-messages':['./history-text.mts'],
+        // 每版都会增长的更新日志和许可文本与工作台逻辑分别构建。
+        'product':['./renderer/workspace/product.ts']
+      }}}
     }
   }
 })

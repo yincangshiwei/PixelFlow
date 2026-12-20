@@ -30,6 +30,8 @@ export function requireRecord(raw:unknown,keys:string[],label:string|FlowMessage
 }
 
 export const choices:Record<string,string[]>={
+  crop_mode:['ratio','fixed','auto','manual'],crop_anchor:positions,
+  edge_color:['auto','black','white'],resize_mode:['long','short','fit','width','height'],
   format:documentFormats,target_format:[...imageFormats,'bmp','tiff'],
   matting_model:['ben3','ben2','rmbg2'],ben3_hypothesis:['auto',...ben3Candidates],
   subject_position:positions,detail_restore:['normal','subtle','off'],
@@ -44,6 +46,9 @@ export const choices:Record<string,string[]>={
   boxUnit:['px','cm','percent'],anchor:positions,placement:['overlay','reserved']
 }
 export const ranges:Record<string,[number,number]>={
+  min_quality:[1,95],min_width:[1,99999],min_height:[1,99999],rotate:[0,270],
+  crop_x:[0,99999],crop_y:[0,99999],crop_w:[1,99999],crop_h:[1,99999],
+  resize_w:[1,99999],resize_h:[1,99999],edge_tolerance:[0,64],
   canvas_w:[1,99999],canvas_h:[1,99999],subject_percent:[1,100],alpha_threshold:[0,254],
   reserve_left_percent:[0,99],reserve_right_percent:[0,99],reserve_top_percent:[0,99],reserve_bottom_percent:[0,99],
   quality:[1,100],target_size_kb:[1,100000],dpi:[1,2400],digits:[1,8],start_index:[0,99999],
@@ -68,6 +73,11 @@ export function checkParameters(raw:unknown,shape:object,kind:Kind):number{
     const params=[key==='节点设置'||key==='叠加元素'?{label:key}:key]
     if(Array.isArray(expected)){
       if(!Array.isArray(value)||value.length>100)throw new FlowReadError({message:'参数「{0}」应为数组，最多支持 100 个元素',params})
+      if(key==='sizes'){
+        if(value.length>7)throw Error('最多可添加 7 个附加规格')
+        for(const item of value)visit(item,{resize_mode:'long',resize_w:1,resize_h:1},key)
+        return
+      }
       const layer=newLayer('text',kind==='img2doc')
       for(const entry of value)visit(entry,layer,'叠加元素')
       return
@@ -80,7 +90,7 @@ export function checkParameters(raw:unknown,shape:object,kind:Kind):number{
     if(typeof value!==typeof expected)throw new FlowReadError({message:'参数「{0}」类型不正确',params})
     if(typeof value==='number'){
       const [min,max]=ranges[key]??[-1e6,1e6]
-      if(!Number.isFinite(value)||value<min||value>max||(!decimals.has(key)&&!Number.isInteger(value))){
+      if(!Number.isFinite(value)||value<min||value>max||(!decimals.has(key)&&!Number.isInteger(value))||key==='rotate'&&value%90!==0){
         throw new FlowReadError({message:'参数「{0}」超出有效范围或精度不正确',params})
       }
     }

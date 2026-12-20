@@ -60,6 +60,7 @@ function batchControls(p){
 async function initial({app,p,q,click,label,wait,dialogs,button}){
  workspace=path.join(await app.evaluate(({app})=>app.getPath('userData')),'workspace')
  assert.ok(workspace.startsWith(home+path.sep))
+ await click('透明图处理')
  assert.deepEqual(await modelStatus(label),empty)
  assert.ok(await label('候选蒙版').isDisabled())
  assert.ok(await label('智能抠图增强').isDisabled())
@@ -243,6 +244,7 @@ async function sessionFixture(app,firstFails=false){
 
 async function reopened({app,p,q,click,label,wait,dialogs,button}){
  await sessionFixture(app,true)
+ await click('透明图处理')
  assert.equal(await q('html').getAttribute('data-theme'),'dark')
  assert.equal(await label('宽').inputValue(),'934')
  assert.equal(await label('功能预设').inputValue(),'已存在')
@@ -369,6 +371,7 @@ async function main(){
  await launch(async context=>{
   const {p,q,label,click}=context
   await sessionFixture(context.app)
+  await click('透明图处理')
   assert.equal(await label('功能预设').locator('option').count(),2)
   assert.equal(await label('抠图模型').inputValue(),'ben3')
   assert.equal((await p.evaluate(()=>window.pixelHost.engine['runtime.get']({}))).settings.model,'rmbg2')

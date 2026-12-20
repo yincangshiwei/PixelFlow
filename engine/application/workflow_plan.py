@@ -22,6 +22,7 @@ from engine.adapters.state import current_version
 from engine.adapters.transparent import load_source
 from engine.adapters.layers import text_warnings
 from engine.features.documents import sorted_groups
+from engine.features.basic import for_size, size_count, size_suffix
 
 # 持久化清单的算法版本随不兼容的解码、处理或目录变更递增。
 ENGINE_VERSION = APP_VERSION+"/workflow-1"
@@ -295,6 +296,7 @@ class Planner:
             step.detail = f"{len(step.results)} 张图片"
             return
         tokens = self._inputs(step)
+        count = size_count(p) if kind == "basic_process" else 1
         step.detail = f"{len(tokens)} 张图片"
         if kind=="output":
             step.detail = f"{len(tokens)} 个文件"
@@ -307,7 +309,11 @@ class Planner:
             pages = sum(math.ceil(len(g)/p["count_per_page"]) for g in step.groups)
             step.detail += f" → {len(step.groups)} 份 {p['format']} · {pages} 页"
         else:
-            step.groups = [[token] for token in tokens]
+            if count > 1:
+                if len(tokens) * count > 100000 or len(plan.artifacts) + len(tokens) * count > 200000:
+                    raise ValueError("多规格输出数量过多，请减少规格或分批处理")
+                step.detail += f" → {len(tokens)*count} 张图片"
+            step.groups = [[token] for token in tokens for _ in range(count)]
         dlss_modes = None
         if kind=="upscale" and p["engine"]=="dlss5":
             from core.upscale.dlss5 import plan_passes
@@ -315,6 +321,8 @@ class Planner:
             dlss_modes = plan_passes(engine["target_scale"])[0] if engine["use_multi_pass"] else (engine["scale_mode"],)
         for index,group in enumerate(step.groups):
             info = plan.artifacts[group[0]].copy()
+            if count > 1:
+                info["multiple"] = True
             if kind=="img2doc":
                 merged = len({Path(plan.artifacts[k]["label"]).parent for k in group})>1
                 parent = Path(info["label"]).parent
@@ -335,6 +343,19 @@ class Planner:
             w,h = self.bounds[group[0]]
             if kind=="transparent_image" and p["enable_layout"]:
                 w,h = p["canvas_w"],p["canvas_h"]
+            elif kind=="basic_process":
+                g = for_size(p, index % count)["geometry"]
+                if g["enable_rotate"] and g["rotate"] in (90, 270):
+                    w, h = h, w
+                if g["enable_resize"] and not g["no_upscale"]:
+                    # 执行前未解码裁框，短边和单边约束按允许的像素上限保守估算。
+                    if g["resize_mode"] == "fit":
+                        w, h = g["resize_w"], g["resize_h"]
+                    elif g["resize_mode"] == "long":
+                        w = h = g["resize_w"]
+                    else:
+                        from PIL import Image
+                        plan.max_pixels = max(plan.max_pixels, Image.MAX_IMAGE_PIXELS or 89478485)
             elif kind=="upscale":
                 if dlss_modes:
                     from core.upscale.dlss5 import apply_output_cap,MAX_OUTPUT_LONG,MAX_OUTPUT_SHORT
@@ -357,6 +378,9 @@ class Planner:
         node = graph.nodes[step.id]
         opts,via,original,replace,sub = graph.route(step.id)
         rewrite = original and opts["mode"]=="overwrite"
+        count = size_count(step.options) if step.kind == "basic_process" else 1
+        if rewrite and any(plan.artifacts[k].get("multiple") for k in step.results):
+            raise ValueError("多规格输出不能覆盖原图，请选择另存位置")
         overwrite = bool(rewrite or replace or (not original and opts["replace"]))
         linked = plan.steps.get(via)
         rename = step.kind=="basic_process" and step.options["enable_rename"] and not (rewrite or replace)
@@ -397,10 +421,12 @@ class Planner:
                 suffix = label.suffix[1:].lower()
                 candidate = label if {"jpeg":"jpg","tif":"tiff"}.get(suffix,suffix)==ext else label.with_suffix("."+ext)
             elif rename:
-                stem = _name(build_stem(label.stem,step.options,index+1))
+                stem = _name(build_stem(label.stem,step.options,index//count+1)) + size_suffix(step.options,index%count)
                 candidate = folder/(stem+"."+ext)
             else:
-                stem = base+(f"_{index+1:03d}" if len(step.results)>1 else "")
+                stem = base+(f"_{index//count+1:03d}" if len(step.results)>count else "")
+                if count > 1:
+                    stem += size_suffix(step.options,index%count)
                 candidate = folder/(stem+"."+ext)
             owner = info.get("source") if rewrite else None
             target = self._reserve(step,candidate,root,overwrite,owner,via if replace else None)

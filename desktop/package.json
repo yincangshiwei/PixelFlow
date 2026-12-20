@@ -1,6 +1,6 @@
 {
   "name": "pixelflow-desktop",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "private": true,
   "license": "SEE LICENSE IN ../LICENSE",
   "description": "PixelFlow 图像处理工作台",

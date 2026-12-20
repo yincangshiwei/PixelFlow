@@ -11,7 +11,7 @@ import {currentTools,previewKey,navigationOrder,recent,togglePin} from './naviga
 import {folderView,editingSingle,singleMode} from './mode'
 import {leaveEdit} from './single'
 import {workflowOpen} from '../workflow/session'
-import {groups,searchTools} from './tools'
+import {groups,searchTools,type Tool} from './tools'
 import FavoriteTools from './FavoriteTools.vue'
 import '../styles/tools.css'
 import {diagnostic,t as translate} from '../i18n'
@@ -21,14 +21,14 @@ const emit=defineEmits<{select:[id:string]}>()
 const dialog=ref<HTMLDialogElement>()
 const search=ref<HTMLInputElement>()
 const list=ref<HTMLElement>()
-const category=ref(props.startInFavorites?'我的常用':'全部工具')
+const category=ref(props.startInFavorites?'我的常用':'工具箱')
 const query=ref('')
 const icons=[SlidersHorizontal,Folders,Layers,ScanLine,Files,Workflow]
 const categories=computed(()=>groups.map((name,i)=>({
   name,icon:icons[i],items:currentTools.value.items.filter(t=>t.group===name)
 })).filter(group=>group.items.length))
 const tabs=computed(()=>[
-  {name:'全部工具',icon:LayoutGrid,count:currentTools.value.items.length},
+  {name:'工具箱',icon:LayoutGrid,count:currentTools.value.items.length},
   {name:'我的常用',icon:Star,count:navigationOrder.value.length},
   {name:'最近使用',icon:Clock3,count:recent.value.length},
   ...categories.value.map(({name,icon,items})=>({name,icon,count:items.length}))
@@ -40,16 +40,22 @@ const sections=computed(()=>{
   if(name==='最近使用'){
     return [{name,items:recent.value.map(id=>currentTools.value.pages[id])}]
   }
-  if(singleMode.value&&name==='全部工具')return [{name:'单图模式',items:currentTools.value.items}]
-  return categories.value.filter(group=>name==='全部工具'||name===group.name)
+  if(singleMode.value&&name==='工具箱')return [{name:'单图模式',items:currentTools.value.items}]
+  return categories.value.filter(group=>name==='工具箱'||name===group.name)
 })
 const first=computed(()=>sections.value[0]?.items[0])
+function toolHint(tool:Tool){
+  const description=translate(tool.description)
+  if(tool.task)return translate(tool.task)+translate(' · 待开发 · ')+description
+  if(tool.target&&tool.feature)return translate(currentTools.value.pages[tool.feature].name)+' · '+description
+  return description
+}
 function choose(name:string){
   category.value=name
   query.value=''
 }
 function reset(){
-  choose('全部工具')
+  choose('工具箱')
   search.value?.focus()
 }
 function open(id:string){
@@ -91,10 +97,10 @@ onMounted(()=>{
 </script>
 <template>
 <Teleport to="#modals">
- <dialog class="tool-library" :class="{'single-catalog':singleMode}" ref="dialog" :aria-label="$t('全部工具')" @cancel.prevent="popup=''" @click.self="popup=''">
+ <dialog class="tool-library" :class="{'single-catalog':singleMode}" ref="dialog" :aria-label="$t('工具箱')" @cancel.prevent="popup=''" @click.self="popup=''">
   <div class="library-frame">
    <header class="library-head">
-    <h2><LayoutGrid/>{{ $t("全部工具") }}</h2>
+    <h2><LayoutGrid/>{{ $t("工具箱") }}</h2>
     <div class="tool-search">
      <Search/>
      <input type="search" :aria-label="$t('搜索工具')" :placeholder="singleMode?$t('搜索工具或用途，如抠图、压缩、DPI'):$t('搜索工具、用途或清单编号，如改名、压缩、A01')" v-model="query" ref="search"
@@ -102,7 +108,7 @@ onMounted(()=>{
      <button v-if="query" class="icon quiet" :aria-label="$t('清空搜索')" @click="query='';search?.focus()"><X/></button>
      <kbd v-else>Ctrl / ⌘ K</kbd>
     </div>
-    <button class="icon quiet library-close" :aria-label="$t('关闭全部工具')" @click="popup=''"><X/></button>
+    <button class="icon quiet library-close" :aria-label="$t('关闭工具箱')" @click="popup=''"><X/></button>
    </header>
    <nav class="tool-categories" :aria-label="$t('工具分类')">
     <button v-for="tab in tabs" :key="tab.name" class="quiet" :aria-label="$t(tab.name)"
@@ -118,7 +124,7 @@ onMounted(()=>{
      <div class="tool-grid" v-if="section.items.length">
       <div v-for="t in section.items" :key="t.id" class="tool-card" :class="{'is-current':t.id===current}">
        <button class="tool-open" :data-tool="t.id" :data-task="t.task" :aria-label="$t(t.name)"
-        :title="t.task?$t(t.task)+$t(' · 待开发 · ')+$t(t.description):$t(t.description)" @click="open(t.id)">
+        :title="toolHint(t)" @click="open(t.id)">
         <span class="tool-glyph"><component :is="t.icon"/></span>
         <span class="tool-copy">
          <span class="tool-label"><b>{{$t(t.name)}}</b>
@@ -142,7 +148,7 @@ onMounted(()=>{
      <div class="empty tool-empty" v-else>
       <SearchX/>
       <b>{{searching?$t("未找到匹配的工具"):$t("打开过的工具会显示在这里")}}</b>
-      <button @click="reset">{{searching?$t("清空搜索条件"):$t("浏览全部工具")}}</button>
+      <button @click="reset">{{searching?$t("清空搜索条件"):$t("浏览工具箱")}}</button>
      </div>
     </section>
     </template>

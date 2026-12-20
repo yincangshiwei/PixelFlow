@@ -22,6 +22,7 @@ class Plan:
             "plan_id": self.plan_id, "confirm_required": self.policy.overwrite,
             "targets": [
                 {"entry_id": t.entry_id, "source": t.source, "order": t.order,
+                 **({"inputs": [t.source_id], "sources": [t.source]} if t.source_id else {}),
                  **({"inputs": [m.entry_id for m in t.members],
                      "sources": [m.label for m in t.members]} if t.members else {}),
                  "path": t.path, "extra": t.extra, "format": t.format,

@@ -15,6 +15,7 @@ export const placeNames=['左上','居上','右上','靠左','居中','靠右','
 
 import type {Layer} from './layers.ts'
 import {maskDefaults} from './matting.ts'
+import {defaultGeometry,type ResizeSpec} from './geometry.ts'
 export type {Layer} from './layers.ts'
 export const metaNames={title:'标题',description:'描述',author:'作者',copyright:'版权',keywords:'标记'}
 export type MetaKey = keyof typeof metaNames
@@ -36,6 +37,8 @@ export function defaults(){
       detail_restore:'normal',output_format:'png',jpg_background:''
     },
     basic_process:{
+      geometry:defaultGeometry(),sizes:[] as ResizeSpec[],
+      precision:{min_quality:10,allow_shrink:false,min_width:1,min_height:1,keep_smaller:false},
       enable_format:false,output_format:'png',enable_compress:false,compress_mode:'quality',
       quality:85,target_size_kb:500,enable_dpi:false,dpi:300,enable_rename:false,
       prefix_mode:'custom',prefix:'',start_index:1,digits:3

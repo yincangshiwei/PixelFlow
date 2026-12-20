@@ -7,6 +7,7 @@ import {log} from '../jobs/logs'
 import {runtime} from './runtimeSettings'
 import {singleMode,editingSingle,singleTrial} from './mode'
 import {t} from '../i18n'
+import {cropOverrides,sizePreview} from './cropOverrides'
 
 type Profile={name:string,data:Drafts[Feature]}
 const records=reactive<Partial<Record<Feature,Profile[]>>>({})
@@ -42,13 +43,17 @@ function snapshot(f:Feature){
  delete options.keep_matting
  return options
 }
-function apply(f:Feature,name:string){
+function apply(f:Feature,name:string,keepBoxes=false){
  const profile=records[f]?.find(x=>x.name===name)
  if(name==='default'&&f==='transparent_image'){
    base.transparent_image.matting_model=runtime.model
    base.transparent_image.matting_refine=false
  }
  Object.assign(drafts[f],clone(profile?.data??(editingSingle.value?singleDefaults(runtime.model)[f]:base[f])))
+ if(f==='basic_process'){
+   if(editingSingle.value)drafts.basic_process.sizes=[]
+   else if(!keepBoxes){cropOverrides.clear();sizePreview.value=0}
+ }
  chosen[f]=profile?.name??'default'
  renderKey.value++
  layerIndex.value=0
@@ -118,7 +123,7 @@ export async function save(){
     const options=editMode.value==='import'?clone(imported.value):snapshot(f)
     const result=await api['preset.save']({...args(f),name,options,overwrite:collision.value})
     records[f]=[...list.filter(x=>x.name!==name),{name,data:dataFor(f,result.options)}]
-    apply(f,name)
+    apply(f,name,editMode.value==='save')
   }
   popup.value=''
   inform(t('{0} · 已保存「{1}」',[t(catalog[f].name),name]))

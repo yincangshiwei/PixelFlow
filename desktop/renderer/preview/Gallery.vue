@@ -11,8 +11,8 @@ import {Check,Ellipsis,AlertCircle,LoaderCircle,Clock3,Pause,ImageOff} from '@lu
 import MaterialMenu from './MaterialMenu.vue'
 import {full,dim} from '../domain/catalog'
 import {mode} from '../workspace/editor'
-import {active,checked,statuses,isDupe,errors,sourceIds} from '../workspace/materials'
-import {gridZoom,density,results,visible,label,pick,toggle,showImage,nameOf,dirOf,target,pathOf} from '../workspace/gallery'
+import {active,statuses,isDupe,errors} from '../workspace/materials'
+import {gridZoom,density,results,visible,label,pick,toggle,showImage,nameOf,dirOf,target,pathOf,canSelect,isSelected} from '../workspace/gallery'
 import {running} from '../jobs/run'
 import {wheelScale,zoomAt} from './zoom'
 import Scene from './Scene.vue'
@@ -60,7 +60,7 @@ function clickMark(event:MouseEvent,id:string){
  toggle(id,event.shiftKey)
  // Shift 区间与原生 checkbox 预设的翻转方向可能不同。
  const input=event.currentTarget as HTMLInputElement
- input.checked=checked.value.has(id)
+ input.checked=isSelected(id)
 }
 
 // Keep one material as the anchor for a wheel gesture, even when changing the
@@ -92,10 +92,10 @@ function wheel(event:WheelEvent){
            :aria-posinset="range.start+index+1" :aria-setsize="visible.length" @click="clickRow($event,it.id)" @dblclick="openItem(it)"
            @mousedown.left.shift.prevent
            @contextmenu="menu?.open($event,it)" @keydown.shift.f10.prevent="menu?.open($event,it)"
-           :class="{chosen:it.id===active,selected:!singleMode&&checked.has(it.id),bad:!singleMode&&statuses[it.id]==='error'}">
-   <label v-if="!singleMode" class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="$t('勾选 ')+full(it)" :checked="checked.has(it.id)" @click="clickMark($event,it.id)" :disabled="running||!sourceIds.has(it.id)"></label>
+           :class="{chosen:it.id===active,selected:!singleMode&&isSelected(it.id),bad:!singleMode&&statuses[it.id]==='error'}">
+   <label v-if="!singleMode" class="mark" @click.stop @dblclick.stop><input type="checkbox" :aria-label="$t('勾选 ')+full(it)" :checked="isSelected(it.id)" @click="clickMark($event,it.id)" :disabled="running||!canSelect(it.id)"></label>
    <span v-else-if="mode==='list'"></span>
-   <button class="file-open" :title="singleMode?pathOf(it)+' · '+t('单击看图，双击编辑'):(pathOf(it)+(sourceIds.has(it.id)?$t(' · 单击勾选 · Shift 连选'):'')+$t(' · 双击或按 Enter 单张查看'))" :aria-current="it.id===active"
+   <button class="file-open" :title="singleMode?pathOf(it)+' · '+t('单击看图，双击编辑'):(pathOf(it)+(canSelect(it.id)?$t(' · 单击勾选 · Shift 连选'):'')+$t(' · 双击或按 Enter 单张查看'))" :aria-current="it.id===active"
            @keydown.enter.prevent="openItem(it)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
            @keydown.home.prevent="navigate(0)" @keydown.end.prevent="navigate(visible.length-1)">
     <span class="tile">

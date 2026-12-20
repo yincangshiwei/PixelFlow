@@ -190,7 +190,7 @@ async function verifyLastEdit(){
   try{
     const page=await app.firstWindow()
     const click=name=>page.getByRole('button',{name,exact:true}).click()
-    await page.getByLabel('宽',{exact:true}).waitFor()
+    await page.locator('.mode-switch:enabled').waitFor()
     await app.evaluate((_,file)=>{global.testDialogs.push([file])},files[0])
     await click('添加文件')
     await click('单图模式')

@@ -152,7 +152,7 @@ function backToTop(e:DragEvent){
    <PanelTop/>{{ $t("拖到这里，直接显示在顶栏") }} </div>
   <div v-if="!navigationOrder.length" class="empty tool-empty">
    <Star/><b>{{ $t("点击工具旁的星标，固定到顶栏") }}</b>
-   <button @click="$emit('browse')">{{ $t("浏览全部工具") }}</button>
+   <button @click="$emit('browse')">{{ $t("浏览工具箱") }}</button>
   </div>
   <ActionMenu ref="actions" :items="destinations"/>
  </section>

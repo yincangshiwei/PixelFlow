@@ -9,6 +9,7 @@ from pathlib import Path
 
 from core.metadata_utils import fields_for_format
 from engine.features.documents import document_targets, normalize_document
+from engine.features.basic import for_size
 from engine.adapters.documents import save_document
 from engine.adapters.pages import compose, page_size, raster
 from engine.adapters.layers import overlay, text_warnings
@@ -154,13 +155,22 @@ class Features:
         return options["output_format"]
 
     def plan(self, feature, sources, policy, raw):
+        overrides = {}
+        if feature == "basic_process" and isinstance(raw, dict) and "crop_overrides" in raw:
+            raw = raw.copy()
+            overrides = raw.pop("crop_overrides")
+            if not isinstance(overrides, dict):
+                raise ValueError("逐图裁框与所选素材不匹配")
         options = self.normalize(feature, raw)
+        if overrides and not options["geometry"]["enable_crop"]:
+            raise ValueError("逐图修正需要开启裁剪")
         self.preflight(feature, options)
         resources = self.resources(feature, options)
         if feature == "img2doc":
             targets = document_targets(sources, policy, options)
         else:
-            targets = plan_outputs(sources, policy, {**options, "_output_format": self.format(feature, options)})
+            targets = plan_outputs(sources, policy, {**options, "_output_format": self.format(feature, options)},
+                                   crop_overrides=overrides)
         runtime = self.runtime.snapshot(feature, options) if self.runtime else {}
         resources.update(runtime.get("files", {}))
         protected = {path_key(Path(path)) for path in resources}
@@ -271,6 +281,7 @@ class Features:
         if feature == "metadata_edit":
             return save_metadata(item, options, **controls)
         if feature == "basic_process":
+            options = for_size(options, item.size_index, item.crop_box)
             if copied := copy_renamed(item, options, **controls):
                 return copied
         with load_source(item.source) as source:

@@ -5,10 +5,11 @@ import {ClipboardCheck,Copy,SlidersHorizontal,Columns2,FolderOutput} from '@luci
 import {catalog,full} from '../domain/catalog'
 import {encodingSummary} from '../domain/encoding'
 import {smartMattingNote} from '../domain/matting'
-import {lastBatch,summary,running,detail} from './run'
+import {lastBatch,summary,running,detail,selectOverLimit} from './run'
 import {stage,feature,mode,compare} from '../workspace/editor'
 import {focused,focusedRow,completed,label} from '../workspace/gallery'
-import {errors} from '../workspace/materials'
+import {errors,overLimit,filter,query} from '../workspace/materials'
+import {directory} from '../workspace/mode'
 import {artifact,pageNumber,refreshVersion} from '../preview/request'
 import {copy,inform,message} from '../shared/browser'
 import {diagnostic,t} from '../i18n'
@@ -17,6 +18,7 @@ async function reveal(path:string){
 }
 const info=computed(()=>focused.value&&lastBatch.value&&focusedRow.value?detail(lastBatch.value,focusedRow.value,t):'')
 const mattingNote=computed(()=>smartMattingNote(focusedRow.value?.result?.details))
+const oversized=computed(()=>lastBatch.value?.rows.filter(row=>overLimit.has(row.item.id)).length??0)
 </script>
 <template>
  <aside class="inspector pane result-info">
@@ -26,6 +28,10 @@ const mattingNote=computed(()=>smartMattingNote(focusedRow.value?.result?.detail
     <h2>{{ $t("批次 {0} · {1}", [lastBatch.id, $t(catalog[feature].name)]) }}</h2>
     <p>{{ $t("第 {0} 轮 · {1} · {2}", [lastBatch.round, running?$t("处理中"):$t("本批共 {0} 项",[summary.total]), $t(lastBatch.policy)]) }}</p>
     <div class="row stats"><span class="ok">{{ $t("成功 {0}", [summary.ok]) }}</span><span :class="{error:summary.failed}">{{ $t("失败 {0}", [summary.failed]) }}</span><span>{{ $t("未完成 {0}", [summary.left]) }}</span></div>
+    <div v-if="overLimit.size" class="row wrap">
+     <button class="warning" :aria-pressed="filter==='overLimit'" @click="query='';directory='';filter=filter==='overLimit'?'all':'overLimit'">{{ $t("压缩超限 {0}",[oversized]) }}</button>
+     <button :disabled="running" @click="selectOverLimit">{{ $t("选中超限原图并调参") }}</button>
+    </div>
    </section>
    <section v-if="focused&&focusedRow">
     <div class="row spread"><h2><FolderOutput/>{{ $t("第 {0} 项", [focusedRow.order]) }}</h2><b :class="completed(focused)?'ok':'warning'">{{$t(label(focused))}}</b></div>

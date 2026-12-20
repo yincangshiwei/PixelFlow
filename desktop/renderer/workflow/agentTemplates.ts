@@ -24,6 +24,9 @@ function capabilities(){
    outputs:Object.fromEntries(ports(node).map(port=>[port,outputType(node,port)]))
   }])),
   layer:newLayer('text'),choices,ranges,
+  basic_process:{rotate_degrees:[0,90,180,270],max_extra_sizes:7,
+    extra_size:{resize_mode:'long',resize_w:640,resize_h:640},
+    size_units:'px',size_limit_units:'KiB',multi_size_overwrite_original:false},
   output_formats:{basic_process:[...imageFormats,'bmp'],other_images:imageFormats}
  }
 }

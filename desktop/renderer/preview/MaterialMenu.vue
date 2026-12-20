@@ -5,9 +5,9 @@ import {fileMenu,fileBusy,manage,showFile} from '../workspace/fileActions'
 import {singleMode,editingSingle} from '../workspace/mode'
 import {full,type Item} from '../domain/catalog'
 import {copy} from '../shared/browser'
-import {active,checked,sourceIds} from '../workspace/materials'
+import {active} from '../workspace/materials'
 import {mode,stage,compare,refreshSource} from '../workspace/editor'
-import {pick,inspect,results,focused as current,previousMode,selectVisible,target,completed,toggle,dropEntries} from '../workspace/gallery'
+import {pick,inspect,results,focused as current,previousMode,selectVisible,target,completed,toggle,dropEntries,canSelect,isSelected} from '../workspace/gallery'
 import {running} from '../jobs/run'
 import ActionMenu from '../shared/ActionMenu.vue'
 const menu=ref<InstanceType<typeof ActionMenu>>()
@@ -20,7 +20,7 @@ defineExpose({open})
 const actions=computed(()=>{
  const it=current.value
  if(!it)return []
- const isChecked=checked.value.has(it.id)
+ const isChecked=isSelected(it.id)
  const single=mode.value==='single'
  const path=target(it)
  const locked=running.value||fileBusy.value
@@ -32,8 +32,8 @@ const actions=computed(()=>{
    if(stage.value==='source')stage.value='draft'
    pick(it.id);compare.value=!comparing
   }},
-  {label:isChecked?'取消勾选此项':'勾选此项',icon:isChecked?Square:CheckSquare,divider:true,disabled:locked||!sourceIds.value.has(it.id),run:()=>toggle(it.id)},
-  {label:'勾选同目录可见项',icon:FolderCheck,disabled:locked||!sourceIds.value.has(it.id),run:()=>selectVisible(true,it.dir)},
+  {label:isChecked?'取消勾选此项':'勾选此项',icon:isChecked?Square:CheckSquare,divider:true,disabled:locked||!canSelect(it.id),run:()=>toggle(it.id)},
+  {label:'勾选同目录可见项',icon:FolderCheck,disabled:locked||!canSelect(it.id),run:()=>selectVisible(true,it.dir)},
   ]),
   ...(results.value?[]:[{label:'刷新原图',icon:Scan,disabled:locked,run:()=>refreshSource(it)}]),
   {label:'素材详情',icon:Info,divider:true,run:()=>inspect(it)},

@@ -45,14 +45,15 @@ export const query=ref('')
 export const filter=ref('all')
 export const statuses=reactive<Record<string,Status>>({})
 export const errors=reactive<Record<string,string>>({})
+export const overLimit=reactive(new Set<string>())
 export const duplicates=computed(()=>{
   const seen=new Set<string>(), dupe=new Set<string>()
   items.value.forEach(x=>{const key=x.name.toLowerCase();if(seen.has(key))dupe.add(key);seen.add(key)})
   return dupe
 })
 export const isDupe=(it:Item)=>duplicates.value.has(it.name.toLowerCase())
-export const matches=(x:Item,extra='')=>(full(x)+' '+(x.origin||'')+' '+extra).toLowerCase().includes(query.value.trim().toLowerCase())&&(
-  filter.value==='all'||(filter.value==='dupe'?isDupe(x):filter.value==='selected'?checked.value.has(x.id):(statuses[x.id]||'waiting')===filter.value)
+export const matches=(x:Item,extra='',selectionId=x.id)=>(full(x)+' '+(x.origin||'')+' '+extra).toLowerCase().includes(query.value.trim().toLowerCase())&&(
+  filter.value==='all'||(filter.value==='overLimit'?overLimit.has(x.id):filter.value==='dupe'?isDupe(x):filter.value==='selected'?checked.value.has(selectionId):(statuses[x.id]||'waiting')===filter.value)
 )
 export function reveal(id:string){
   directory.value=''

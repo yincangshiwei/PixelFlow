@@ -29,4 +29,4 @@ export function persist(key:string,data:unknown) {
   try{localStorage.setItem('pf.desktop.v1.'+key,JSON.stringify(data));return true}
   catch{inform('本地存储不可用，修改仅在当前窗口有效');return false}
 }
-export const popup=ref<''|'tools'|'plan'|'logs'|'settings'|'presets'|'save'|'details'|'overwrite'|'folders'|'flow-save'|'flow-node'|'flow-library'|'flow-output'|'flow-remap'|'flow-history'|'about'|'updates'|'changelog'|'import-help'|'files'|'single-switch'|'single-save'>('')
+export const popup=ref<''|'tools'|'plan'|'logs'|'settings'|'presets'|'save'|'details'|'overwrite'|'folders'|'flow-save'|'flow-node'|'flow-library'|'flow-output'|'flow-remap'|'flow-history'|'about'|'updates'|'changelog'|'import-help'|'files'|'single-switch'|'single-save'|'crop-box'>('')

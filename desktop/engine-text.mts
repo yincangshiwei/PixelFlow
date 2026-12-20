@@ -52,6 +52,8 @@ export function workflowInput(source:string,t:Text){
 }
 export function stepSummary(value:string,t:Text){
   if(value==='沿用上次成功结果')return t(value)
+  const sizes=/^(\d+) 张图片 → (\d+) 张图片(?: · (覆盖同名))?$/.exec(value)
+  if(sizes)return t('{0} 张图片 → {1} 张图片',sizes.slice(1,3))+(sizes[3]?' · '+t(sizes[3]):'')
   const match=/^(\d+) (张图片|个文件)(?: → (\d+) 份 (PDF|PPTX|DOCX) · (\d+) 页)?(?: · (覆盖上游文件|覆盖原图，RAW 另存|覆盖同名))?$/.exec(value)
   if(!match)return value
   const [,count,unit,docs,format,pages,mode]=match

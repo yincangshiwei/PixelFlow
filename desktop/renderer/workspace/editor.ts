@@ -10,11 +10,13 @@ import {load,inform,message,rawMessage} from '../shared/browser'
 import {isHostIssue,type HostIssue} from '../../host-issue.mts'
 import {diagnostic,t} from '../i18n'
 import {mattingBlocked} from './mattingSession'
+import {cropOverrides,sizePreview} from './cropOverrides'
+import {startupFeature} from './navigation'
 
 import type {Requests,Policy} from '../../../contracts/requests.mts'
 import type {Responses} from '../../../contracts/responses.mts'
 
-export const feature=ref<Feature>('transparent_image')
+export const feature=ref<Feature>(startupFeature)
 export const drafts=reactive(defaults())
 export const policy=reactive(policyDefaults())
 export const ready=ref(false)
@@ -52,6 +54,7 @@ export function outputPolicy():Policy{
 }
 export function optionsFor(f:Feature){
   const values:Record<string,unknown>=clone(drafts[f])
+  if(f==='basic_process'&&singleMode.value)values.sizes=[]
   if(f==='transparent_image')values.keep_matting=!!values.enable_matting&&policy.matting
   if(f==='img2doc'||f==='image_overlay'){
     values[f==='img2doc'?'overlay_layers':'elements']=layersFor(f,drafts).map(l=>{
@@ -62,19 +65,43 @@ export function optionsFor(f:Feature){
   return values
 }
 export const options=computed(()=>optionsFor(feature.value))
-export function toRows(plan:Plan,sources:Item[]):Target[]{
+// 单张修正仅交给对应素材的预览和本批清单。预设、节点均只接收规则。
+export function previewOptions(item:Item){
+  if(feature.value!=='basic_process'||singleMode.value)return options.value
+  const {geometry,sizes}=drafts.basic_process
+  const spec=geometry.enable_resize?sizes[sizePreview.value-1]:undefined
+  const b=geometry.enable_crop?cropOverrides.get(item.id):undefined
+  const crop=b&&b.version===item.version?{crop_mode:'manual',crop_x:b.x,crop_y:b.y,crop_w:b.w,crop_h:b.h}:undefined
+  return spec||crop?{...options.value,geometry:{...geometry,...spec,...crop}}:options.value
+}
+const planOptions=computed(()=>{
+  if(feature.value!=='basic_process'||singleMode.value||!drafts.basic_process.geometry.enable_crop||!cropOverrides.size)
+    return options.value
+  const boxes=scope.value.flatMap(it=>{
+    const b=cropOverrides.get(it.id)
+    return b&&b.version===it.version?[[it.id,{...b}]]:[]
+  })
+  return {...options.value,crop_overrides:Object.fromEntries(boxes)}
+})
+export function toRows(plan:Plan,sources:Item[],f=feature.value):Target[]{
   const byId=new Map(sources.map(item=>[item.id,item]))
-  return plan.targets.map(t=>({
-    item:byId.get(t.entry_id)??itemFromPath(t.entry_id,t.source),order:t.order,path:t.path,
-    extra:t.extra??'',note:t.warnings.join(' · '),conflict:false,inputs:t.inputs,sources:t.sources,
-  }))
+  return plan.targets.map(t=>{
+    const item=byId.get(t.entry_id)??itemFromPath(t.entry_id,t.source)
+    const parent=f==='basic_process'&&t.inputs?.length===1?byId.get(t.inputs[0]):undefined
+    if(parent)Object.assign(item,{origin:parent.origin,rel:parent.rel,w:parent.w,h:parent.h})
+    return {item,order:t.order,path:t.path,extra:t.extra??'',note:t.warnings.join(' · '),
+      conflict:false,inputs:t.inputs,sources:t.sources}
+  })
 }
 export const targets=computed(()=>result.value?toRows(result.value,scope.value):[])
 export const planned=computed(()=>{
   const index=new Map<string,Target>()
+  const variants=feature.value==='basic_process'&&drafts.basic_process.geometry.enable_resize?
+    drafts.basic_process.sizes.length+1:1
   for(const target of targets.value){
     index.set(target.item.id,target)
-    for(const id of target.inputs??[])index.set(id,target)
+    if(variants===1||(target.order-1)%variants===sizePreview.value)
+      for(const id of target.inputs??[])index.set(id,target)
   }
   return index
 })
@@ -106,7 +133,7 @@ const outputNames=computed(()=>Object.fromEntries(scope.value.filter(it=>it.outp
 export const planArgs=computed<Requests['output.plan']>(()=>({
   feature_id:feature.value,schema_version:1,...scopeParams.value,
   ...(feature.value==='img2doc'?{}:{output_names:outputNames.value}),
-  policy:outputPolicy(),options:options.value,
+  policy:outputPolicy(),options:planOptions.value,
 }))
 // 大批清单可能仍在分页读取。等待时只保留最新的一次改动。
 let inFlight:Promise<Plan>|undefined

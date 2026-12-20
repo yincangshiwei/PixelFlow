@@ -9,7 +9,9 @@ const differs=<T extends object>(defaults:T,values:T)=>
 export function changedSingleParams(f:Feature,params:Drafts):boolean{
   if(f==='basic_process'){
     const p=params.basic_process
-    return p.enable_format||p.enable_compress||p.enable_dpi
+    const g=p.geometry
+    return p.enable_format||p.enable_compress||p.enable_dpi||!!(g?.enable_crop||g?.enable_resize||
+      g?.enable_rotate&&(g.rotate||g.flip_h||g.flip_v))
   }
   if(f==='metadata_edit'){
     const p=params.metadata_edit

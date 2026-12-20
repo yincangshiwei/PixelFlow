@@ -2,24 +2,50 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import {translate} from '../locale.mts'
-import {workspaceLinks,searchTools,toolDirectory,tools} from '../renderer/workspace/tools.ts'
+import {firstPage,workspaceLinks,searchTools,toolDirectory,tools,recentTools} from '../renderer/workspace/tools.ts'
+import {flatten,readFavorites} from '../renderer/domain/favorites.ts'
 
 const english=JSON.parse(readFileSync(new URL('../locales/en.json',import.meta.url),'utf8'))
 const en=source=>translate(english,source)
+
+test('启动页采用组内首个页面，支持快捷项和只读页面，跳过导入命令及无效项目',()=>{
+  const {pages}=toolDirectory(false,false)
+  const order=flatten(readFavorites([
+    {id:'folder-1',name:'空组',tools:[]},'extract',
+    {id:'folder-2',name:'检查',tools:['invalid','metadata_edit','dpi']},'upscale'
+  ],Object.keys(pages),[]))
+  assert.deepEqual(firstPage(order),{feature:'metadata_edit',shortcut:'',preview:''})
+  assert.deepEqual(firstPage(['trim','upscale']),{feature:'transparent_image',shortcut:'trim',preview:''})
+  assert.deepEqual(firstPage(['compressPlus']),{feature:'basic_process',shortcut:'compressPlus',preview:''})
+  assert.equal(firstPage(['dedupe','basic_process']).preview,'dedupe')
+  for(const ids of [[],['extract'],['invalid','workflow','toString']]){
+    assert.deepEqual(firstPage(ids),{feature:'basic_process',shortcut:'',preview:''})
+  }
+})
+
+test('单图按当前模式的可用顺序选择首项，跳过批量专用项和文档抽图',()=>{
+  const order=['img2doc','sequence','extract','phone','image_overlay','transparent_image']
+  assert.equal(firstPage(order).feature,'img2doc')
+  for(const editing of [false,true]){
+    const scope=toolDirectory(true,editing)
+    assert.equal(firstPage(order,scope).feature,'image_overlay')
+    assert.equal(firstPage(['sequence','dpi','upscale'],scope).shortcut,'dpi')
+    assert.equal(firstPage(['img2doc','extract'],scope).feature,'basic_process')
+  }
+})
 
 test('单图目录只提供可用工具，文档抽图只出现在素材总览，搜索不会找回批量入口',()=>{
   const batch=toolDirectory(false,false)
   const browse=toolDirectory(true,false)
   const edit=toolDirectory(true,true)
-  assert.deepEqual(batch.items,tools)
-  assert.deepEqual(edit.items.map(t=>t.id),['basic_process','format','compress','dpi','metadata_edit',
-    'transparent_image','image_overlay','matting','trim','upscale'])
+  assert.deepEqual(batch.items,tools.filter(t=>!t.target))
+  assert.deepEqual(edit.items.map(t=>t.id),['basic_process','metadata_edit','transparent_image','image_overlay','upscale'])
   assert.deepEqual(browse.items,[...edit.items,batch.pages.extract])
   for(const scope of [browse,edit]){
     for(const text of ['批量','batch','批量编号','sequence','排版导出','img2doc','工作流','workflow','编号','A01','待开发','batchAcceleration']){
       assert.deepEqual(searchTools(text,en,scope),[],text)
     }
-    for(const item of scope.items){
+    for(const item of Object.values(scope.pages)){
       assert.equal(searchTools(en(item.name),en,scope)[0]?.id,item.id)
       assert.equal(scope.pages[item.id],item)
     }
@@ -33,6 +59,28 @@ test('单图目录只提供可用工具，文档抽图只出现在素材总览�
   assert.deepEqual(searchTools('文档抽图',en,edit),[])
   assert.equal(searchTools('批量编号',en,batch)[0].id,'sequence')
   assert.match(batch.pages.basic_process.description,/编号/)
+})
+
+test('工具箱和分类仅统计独立工具，已有快捷项仍能从搜索、收藏和分组打开',()=>{
+  const batch=toolDirectory(false,false)
+  assert.equal(batch.items.length,38)
+  assert.equal(batch.items.filter(t=>!t.layout).length,8)
+  assert.deepEqual(batch.items.filter(t=>t.group==='基础处理').map(t=>t.id),['basic_process','phone','enhance'])
+  const aliases=tools.filter(t=>t.target)
+  assert.equal(aliases.length,10)
+  for(const alias of aliases){
+    assert.ok(batch.items.includes(batch.pages[alias.feature]))
+    assert.equal(batch.pages[alias.id],alias)
+    assert.equal(searchTools(alias.name,en,batch)[0],alias)
+    assert.ok(!batch.items.includes(alias))
+  }
+})
+
+test('最近使用按主工具保留最近一次的次序，先过滤当前模式不支持的旧快捷项',()=>{
+  const legacy=['bad','workflow','sequence','trim','matting','extract','format','dpi','transparent_image','basic_process']
+  assert.deepEqual(recentTools(legacy),['workflow','basic_process','transparent_image','extract'])
+  assert.deepEqual(recentTools(legacy,toolDirectory(true,false)),['transparent_image','extract','basic_process'])
+  assert.deepEqual(recentTools(legacy,toolDirectory(true,true)),['transparent_image','basic_process'])
 })
 
 test('工具搜索优先匹配当前译名、中文原名和快捷入口的参数组名称',()=>{

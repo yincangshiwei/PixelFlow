@@ -52,6 +52,7 @@ async function run(){
      await p.mouse.up()
      await checkMode(single)
    }
+   await openTool(p,'透明图处理')
    await click('原始素材')
    await dialogs(files);await click('添加文件')
    await q('.file-row .tile').first().click()
@@ -112,20 +113,28 @@ async function run(){
    await click('保存')
    await wait(()=>!document.querySelector('.single-actions fieldset').disabled)
    assert.deepEqual(fs.readFileSync(files[0]),original)
+   // 新一轮把元数据放在最前。甲图保留已保存的编辑历史，乙图尚无草稿。
+   await p.evaluate(()=>localStorage.setItem('pf.desktop.v1.favoriteLayout.v1',
+     JSON.stringify(['metadata_edit','basic_process','transparent_image'])))
  })
  const readOnlyOutput=path.join(home,'只读副本.png')
  const before=fs.readFileSync(files[1])
  fs.chmodSync(files[1],0o444)
- try{await launch(async({q,click,dialogs,wait})=>{
+ try{await launch(async({p,q,click,dialogs,wait})=>{
+   const activeTool=()=>q('.tool-strip [aria-current=page]').getAttribute('aria-label')
+   assert.equal(await activeTool(),'元数据编辑')
    await dialogs(files);await click('添加文件')
    await click('单图模式')
    await q('.file-row .tile').first().dblclick()
    await wait(()=>document.querySelector('.history select')?.value==='2')
+   assert.equal(await activeTool(),'基础处理')
    await dialogs(1)
    await click('保存并下一张')
    await wait(()=>document.querySelector('.current-name')?.textContent.includes('乙.png'))
    assert.equal(py("import sys;from PIL import Image;print(Image.open(sys.argv[1]).size)",files[0]).trim(),'(240, 180)')
    await wait(()=>document.querySelector('.single-actions').innerText.includes('原图受保护'))
+   assert.equal(await activeTool(),'元数据编辑')
+   await openTool(p,'基础处理')
    await q('[data-shortcut="dpi"] input[type=checkbox]').check()
    await dialogs(readOnlyOutput)
    await click('另存并下一张')

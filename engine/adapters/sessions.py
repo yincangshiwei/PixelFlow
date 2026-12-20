@@ -12,6 +12,7 @@ from .state import atomic_json, current_version, version
 
 def load_target(data: dict) -> OutputTarget:
     fields = data.copy()
+    fields["crop_box"] = tuple(fields.get("crop_box", ()))
     for k in ("source_stamp", "path_stamp", "extra_stamp", "warnings"):
         if fields[k] is not None:
             fields[k] = tuple(fields[k])

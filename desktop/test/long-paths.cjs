@@ -21,6 +21,7 @@ fs.writeFileSync(input,sample)
 
 async function run(){
  await launch(async({app,q,wait,click,label,dialogs})=>{
+   await click('透明图处理')
    await click('原始素材')
    await dialogs([input])
    await click('添加文件')

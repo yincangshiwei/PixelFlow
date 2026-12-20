@@ -112,6 +112,9 @@ async function test({p,q,dialogs,click}){
  }
  assert.equal(features.nodes.length,10)
  assert.deepEqual(features.ranges.target_size_kb,[1,100000])
+ assert.deepEqual(features.basic_process.rotate_degrees,[0,90,180,270])
+ assert.equal(features.basic_process.max_extra_sizes,7)
+ assert.equal(features.basic_process.multi_size_overwrite_original,false)
  assert.equal(features.example.version,2)
  const catalog=cli('call','list_templates').result
  assert.equal(catalog.templates.filter(t=>t.official).length,6)
@@ -184,6 +187,30 @@ assert [len(p.images) for p in PdfReader(sys.argv[1]).pages]==[4,1]`,...plan.out
  assert.ok(result.warnings.some(w=>w.message.includes('仍超过目标')))
  assert.ok(fs.statSync(result.committed[0]).size>1024)
  console.log('✓ 达不到 1 KB 时保留成品并报告逐图警告')
+ const variants=structuredClone(compressed)
+ const params=variants.nodes[1].params
+ params.target_size_kb=100
+ Object.assign(params.geometry,{enable_rotate:true,rotate:90,enable_crop:true,crop_w:4,crop_h:3,
+   enable_resize:true,resize_w:240})
+ params.sizes=[{...features.basic_process.extra_size,resize_w:120}]
+ params.precision.min_quality=65
+ await dialogs(1,1)
+ const sizes=await request('plan_workflow',{flow:variants,inputs:[noisy],output_dir})
+ assert.equal(sizes.outputs.length,2)
+ const variantJob=await request('run_workflow',{plan_id:sizes.plan_id})
+ let finished
+ for(let i=0;i<100;i++){
+  finished=await request('job_status',{run_id:variantJob.run_id})
+  if(finished.status!=='running')break
+  await new Promise(resolve=>setTimeout(resolve,100))
+ }
+ assert.equal(finished.status,'completed',JSON.stringify(finished))
+ assert.deepEqual([...finished.committed].sort(),[...sizes.outputs].sort())
+ py(`from PIL import Image
+import sys, os
+assert sorted(Image.open(p).size for p in sys.argv[1:]) == [(120,90),(240,180)]
+assert all(os.path.getsize(p) <= 102400 for p in sys.argv[1:])`,...finished.committed)
+ console.log('✓ Agent 工作流从能力样例设置转向、比例、精准压缩与双规格，预检和实际成片一致')
  if(process.env.PF_AGENT_TEST_EXE){
   const command=path.resolve(process.env.PF_AGENT_TEST_EXE),args=['--agent','--config',state.config]
   const frozen={...state,command,args,mcpConfig:JSON.stringify({mcpServers:{pixelflow:{command,args:[...args,'mcp']}}})}

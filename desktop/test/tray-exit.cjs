@@ -23,7 +23,7 @@ async function scenario(adjust){
   const errors=[]
   p.on('pageerror',error=>errors.push(error.message))
   const click=name=>p.getByRole('button',{name,exact:true}).click()
-  await p.getByLabel('宽',{exact:true}).waitFor()
+  await p.locator('.mode-switch:enabled').waitFor()
   await app.evaluate(({BrowserWindow,Tray},file)=>{
     if(!global.trayDesktop)throw Error('Test desktop required')
     global.balloons=[]

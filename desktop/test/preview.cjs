@@ -12,6 +12,7 @@ write(second,80,80)
 
 async function run(){
  await launch(async({p,q,dialogs,click,wait,label,size})=>{
+   await openTool(p,'透明图处理')
    const scale=await p.evaluate(()=>devicePixelRatio)
    if(process.env.PF_TEST_SCALE)assert.equal(scale,Number(process.env.PF_TEST_SCALE))
    console.log('窗口设备像素比',scale)

@@ -56,7 +56,7 @@ async function launch(systemLocale,test,base=home){
   p.on('pageerror',error=>errors.push(error.message))
   p.on('console',message=>{if(message.type()==='error')errors.push(message.text())})
   p.setDefaultTimeout(18000)
-  await p.locator('.canvas-size input').first().waitFor()
+  await p.locator('.tool-strip [aria-current="page"]').waitFor()
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1536,925))
   const wait=(fn,arg)=>p.waitForFunction(fn,arg,{timeout:30000})
   await wait(()=>!!document.querySelector('.feature-nav'))
@@ -65,6 +65,11 @@ async function launch(systemLocale,test,base=home){
    const run=document.querySelector('.actions .run')
    return !!run?.title&&!loading.includes(run.title)
   },['正在载入本机服务…',en('正在载入本机服务…')])
+  const firstTool=p.locator('.tool-strip .feature-link').first()
+  const lang=await p.locator('html').getAttribute('lang')
+  assert.equal(await firstTool.getAttribute('aria-current'),'page')
+  assert.equal(await firstTool.getAttribute('aria-label'),lang==='en'?en('基础处理'):'基础处理')
+  await p.locator('#parameters .op-basic').waitFor()
   const language=()=>p.locator('.language-settings select')
   async function settings(){
    await p.locator('.settings-trigger').click()
@@ -104,6 +109,8 @@ async function first(ctx){
  assert.equal(await p.locator('.about-trigger').getAttribute('title'),en('关于'))
  assert.deepEqual(await p.locator('.mode-switch button').allTextContents(),[en('批量'),en('单图')])
  assert.match(en('工作区设置'),/[A-Za-z]/)
+ await p.locator('.tool-strip').getByRole('button',{name:en('透明图处理'),exact:true}).click()
+ await width().waitFor()
  await width().fill('934')
  await width().press('Enter')
  assert.equal(await width().inputValue(),'934')
@@ -194,6 +201,8 @@ async function regressions({app,p,wait,settings,closeSettings,choose,reload,dial
  const button=key=>p.getByRole('button',{name:en(key),exact:true})
  const tool=async id=>{
   await q('.tool-launch').click()
+  assert.equal(await q('.tool-library').getAttribute('aria-label'),'Toolbox')
+  await q('.tool-search input').fill(id)
   await q('.tool-open[data-tool="'+id+'"]').click()
   await q('.tool-library').waitFor({state:'hidden'})
  }
@@ -235,7 +244,7 @@ async function regressions({app,p,wait,settings,closeSettings,choose,reload,dial
  await ready()
  console.log('✓ 同语言重载已有日志，输出授权在中英文及自定义提示下可用')
 
- for(const id of ['format','compress','dpi','sequence','matting','trim']){
+ for(const id of ['rotate','crop','resize','format','compress','compressPlus','dpi','sequence','matting','trim']){
   await tool(id)
   assert.equal(await p.evaluate(()=>document.activeElement.dataset.shortcut),id)
  }
@@ -264,7 +273,7 @@ async function regressions({app,p,wait,settings,closeSettings,choose,reload,dial
  await button('确认引用').click()
  await ready()
  assert.equal(await app.evaluate(()=>global.testWarnings.at(-1).detail),sheet)
- console.log('✓ 六个快捷入口、英文整名回车、比例枚举、元数据译文及 Excel 引用授权')
+ console.log('✓ 十个快捷入口、英文整名回车、比例枚举、元数据译文及 Excel 引用授权')
 
  await settings()
  await q('.settings-pages button').nth(3).click()

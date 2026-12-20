@@ -4,11 +4,16 @@
 from PIL import Image
 
 from core.base_processor import BaseProcessor
+from core.geometry import apply_geometry, default_geometry, active_geometry
+from core.precision import default_precision
 
 
 def default_basic_options() -> dict:
     """出厂默认参数（BasicService / 预设与此保持一致）。"""
     return {
+        "geometry": default_geometry(),
+        "sizes": [],
+        "precision": default_precision(),
         "enable_compress": False,
         "compress_mode": "quality",
         "quality": 85,
@@ -29,7 +34,7 @@ class BasicProcessor(BaseProcessor):
     """按目标格式适配图片的色彩模式和透明通道。"""
 
     name = "基础处理"
-    description = "格式转换 / 图片压缩 / 修改 DPI / 批量重命名，可任意组合"
+    description = "旋转翻转、裁剪、尺寸调整、格式转换、精准压缩、DPI 和编号"
     icon = "⚙"
     preset_id = "basic_process"
 
@@ -42,6 +47,10 @@ class BasicProcessor(BaseProcessor):
         DPI 仅作为密度元数据保存，不改变像素尺寸。
         """
         details = {"original_size": img.size, "original_mode": img.mode}
+        geometry = options.get("geometry")
+        if geometry and active_geometry(geometry):
+            img, changes = apply_geometry(img, geometry)
+            details.update(changes)
 
         output_fmt = options.get("output_format", "png") if options.get("enable_format") else None
         if output_fmt:

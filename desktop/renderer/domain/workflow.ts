@@ -44,6 +44,9 @@ export function usesBatchNames(flow:Flow,node:FlowNode){
   return node.kind==='basic_process'&&!!node.params.enable_rename&&!renameLock(flow,node)
 }
 export function nodeParameterError(flow:Flow,node:FlowNode){
+  if(node.kind==='basic_process'&&node.output.enabled&&keepsInputName(flow,node)
+      &&node.params.geometry?.enable_resize&&node.params.sizes?.length)
+    return '多规格输出不能覆盖原图，请选择另存位置'
   if(node.kind==='basic_process'&&renameLock(flow,node)){
     return parameterError({...node,params:{...node.params,enable_rename:false}})
   }
@@ -135,6 +138,11 @@ function readFlow(raw:unknown):Flow{
     const node:Record<string,any>=old?{...entry,output:defaultOutput(kind as Kind,true)}:{...entry}
     if(kind==='transparent_image'&&params&&typeof params==='object'&&!Array.isArray(params))
       node.params={jpg_background:'',...maskDefaults,...params}
+    if(kind==='basic_process'&&params&&typeof params==='object'&&!Array.isArray(params)){
+      // 升级旧节点时只补本次增加的三组字段，不能掩盖原参数缺失。
+      const {geometry,sizes,precision}=defaults().basic_process
+      node.params={geometry,sizes,precision,...params}
+    }
     if(kind==='upscale'&&params?.engines?.dlss5&&typeof params.engines.dlss5==='object'&&!Array.isArray(params.engines.dlss5)){
       // 旧 DLSS 工作流没有 ImageSR 配置。选择 ImageSR 的新流程必须给出完整参数。
       const fallback=params.engine==='dlss5'?{imagesr:{...imageSrDefaults}}:{}

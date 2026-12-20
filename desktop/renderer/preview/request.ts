@@ -1,7 +1,7 @@
 import {computed,ref,shallowRef,shallowReactive,onMounted,onBeforeUnmount,watch,type Ref} from 'vue'
 import {clone,type Item} from '../domain/catalog'
 import {editingSingle,editIds} from '../workspace/mode'
-import {feature,mode,options,scope,scopeParams,ready,epoch,refreshSource} from '../workspace/editor'
+import {feature,mode,options,scope,scopeParams,ready,epoch,refreshSource,previewOptions} from '../workspace/editor'
 import {resultIndex,results} from '../workspace/gallery'
 import {message,inform} from '../shared/browser'
 import {trackPreview,previewPaused} from './pending'
@@ -65,7 +65,7 @@ export function usePreview(props:{item:Item,original?:boolean,base?:boolean},ele
    }
    const source_version=item.version||'missing'
    const edit_id=editingSingle.value&&!original?editIds.get(item.id):undefined
-   const values=sourceOnly?{}:options.value
+   const values:Record<string,unknown>=sourceOnly?{}:previewOptions(item)
    const imageSr=!sourceOnly&&f==='upscale'&&values.engine==='imagesr'
    const members=f==='img2doc'&&!sourceOnly?scopeParams.value:{}
    const order=sourceOnly?1:indices.value.get(item.id)??1

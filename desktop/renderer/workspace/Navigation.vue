@@ -9,17 +9,16 @@ import {selectSingleTool,pendingEdit,applySingle,cancelEffect,editProblem} from 
 import {catalog} from '../domain/catalog'
 import Modal from '../shared/Modal.vue'
 import {t} from '../i18n'
-import {feature,inspectorHidden,stage} from './editor'
+import {feature,inspectorHidden,ready,stage} from './editor'
 import {choose,importing} from './imports'
 import ActionMenu from '../shared/ActionMenu.vue'
 import {keyOf,type FavoriteGroup} from '../domain/favorites'
-import {favorites,navigationOrder,overflowPages,visiblePages as pages,pinGroups,previewKey,recordVisit,usePinDrag} from './navigation'
+import {activeShortcut as shortcut,favorites,navigationOrder,overflowPages,visiblePages as pages,pinGroups,previewKey,recordVisit,usePinDrag} from './navigation'
 import ToolLibrary from './ToolLibrary.vue'
 
 const nav=ref<HTMLElement>()
 const strip=ref<HTMLElement>()
 const hidden=ref<string[]>([])
-const shortcut=ref('')
 const current=computed(()=>{
  if(singleMode.value&&!editingSingle.value)return ''
  if(workflowOpen.value)return 'workflow'
@@ -52,7 +51,6 @@ function openGroup(e:MouseEvent|KeyboardEvent,group:FavoriteGroup){
 }
 const {dragging,start,over,drop,clear,mark}=usePinDrag(true)
 watch([singleMode,editingSingle],()=>{
- shortcut.value=''
  menu.value?.close(false)
  clear()
 },{flush:'sync'})
@@ -67,6 +65,19 @@ watch([locked,popup],()=>{
 })
 
 const requestedTool=ref('')
+function focusShortcut(id:string){
+  const group=document.querySelector<HTMLElement>('#parameters [data-shortcut="'+id+'"]')
+  if(!group)return false
+  if(document.activeElement===group)return true
+  group.scrollIntoView({block:'nearest'})
+  group.tabIndex=-1
+  group.focus({preventScroll:true})
+  return true
+}
+// 预设加载会重新创建参数面板。等面板就绪再定位，不模拟点击或写最近使用。
+watch([ready,shortcut],([loaded,id])=>{
+  if(loaded&&id&&current.value===id&&!popup.value)focusShortcut(id)
+},{flush:'post'})
 async function finishSwitch(apply:boolean){
   if(singleBusy.value||popup.value!=='single-switch')return
   const id=requestedTool.value
@@ -108,15 +119,7 @@ async function select(id:string){
     return
   }
   // 定位到对应控件，快捷入口不改写已有草稿。
-  if(tool.target){
-    const group=document.querySelector<HTMLElement>('#parameters [data-shortcut="'+tool.id+'"]')
-    if(group){
-      group.scrollIntoView({block:'nearest'})
-      group.tabIndex=-1
-      group.focus({preventScroll:true})
-      return
-    }
-  }
+  if(tool.target&&focusShortcut(tool.id))return
   nav.value?.querySelector<HTMLButtonElement>('[aria-current]')?.focus({preventScroll:true})
 }
 
@@ -162,7 +165,7 @@ onBeforeUnmount(()=>{
  <nav ref="nav" class="feature-nav" :aria-label="$t('图像处理')">
   <button class="tool-launch" :disabled="locked" aria-haspopup="dialog" :aria-expanded="popup==='tools'"
    :title="$t('查找工具与管理常用功能 (Ctrl / ⌘ + K)')" @click="browse()" @keydown.down.prevent="browse()">
-   <LayoutGrid/>{{ $t("全部工具") }}<ChevronDown :size="13"/>
+   <LayoutGrid/>{{ $t("工具箱") }}<ChevronDown :size="13"/>
   </button>
   <div class="tool-strip" ref="strip" :class="{reordering:dragging}">
    <button v-for="entry in order" :key="keyOf(entry)" type="button" class="feature-link"

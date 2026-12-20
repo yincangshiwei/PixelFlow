@@ -10,7 +10,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 默认在 **批量模式** 统一处理图片。也可以切到[单图模式](docs/单图编辑.md)，单击[独立看图和钉图](docs/独立看图.md)，双击逐张编辑。两种模式都支持[按目录浏览和管理文件](docs/文件管理.md)。关闭主窗口默认保留在[系统托盘](docs/settings.md#关闭窗口与后台运行)。
 
-从 **全部工具** 或 `Ctrl+K` 搜索功能，点击星标固定到顶栏。在[我的常用](docs/settings.md#常用工具与工作流模板)中拖动排序或自行分组，顶栏同步显示下拉菜单。标有「待开发」的入口只展示布局和示例。查看[功能开发清单](docs/功能开发清单.md#功能完成情况总览)，可按类别查找已实现的操作和后续计划。
+从 **工具箱** 或 `Ctrl+K` 搜索功能，点击星标固定到顶栏。在[我的常用](docs/settings.md#常用工具与工作流模板)中拖动排序或自行分组，顶栏同步显示下拉菜单。标有「待开发」的入口只展示布局和示例。查看[功能开发清单](docs/功能开发清单.md#功能完成情况总览)，可按类别查找已实现的操作和后续计划。
 
 **工作流** 首次打开是空白画布。可以直接添加节点，也可以从[模板库](docs/workflow.md#模板库)选择六个官方模板之一，或加载自己保存的模板。官方模板读取当前素材，使用本机桌面作为默认输出位置。核对清单并点击 **运行流程** 后才开始处理。
 
@@ -19,7 +19,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 | 想完成的任务 | 操作说明与截图 |
 | --- | --- |
 | 去背景、裁透明边、统一尺寸和留白 | [透明图处理](docs/features/transparent.md) · [抠图模型配置](docs/settings.md#抠图模型配置) |
-| 转格式、压缩、改 DPI、批量编号 | [基础处理](docs/features/basic.md) |
+| 旋转翻转、裁剪、一次生成多种尺寸、精准压缩、转格式、改 DPI、批量编号 | [基础处理](docs/features/basic.md) |
 | 按倍率放大图片，保留透明通道 | [高清放大](docs/features/upscale.md) |
 | 把多张图按页排成 PDF、PPTX 或 DOCX | [排版导出](docs/features/layout.md) |
 | 添加水印、标识或按文件名匹配表格文字 | [图片叠加](docs/features/overlay.md) |
@@ -28,7 +28,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 ## 使用 Windows x64 版
 
-当前维护的 Electron 桌面版为 **2.0.0-rc.1**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
+当前维护的 Electron 桌面版为 **2.0.0-rc.2**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
 
 运行下载的程序前，可用可信仓库中的[离线核验工具](tools/release/README.md#离线核验)检查 Windows 安装包或 ZIP。作者签名版启动时也会核对发行文件。进入 **关于 → 版本信息** 可查看发行标识及完整许可协议。自行构建标准版无需作者私钥。
 
@@ -122,7 +122,7 @@ Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上�
 
 ## 版本更新配置
 
-1. 应用版本号只需修改 [config.py](config.py) 的 `APP_VERSION`，例如 `APP_VERSION = "2.0.0-rc.2"`。界面、工作流引擎与发行包共用该版本号。
+1. 应用版本号只需修改 [config.py](config.py) 的 `APP_VERSION`，例如 `APP_VERSION = "2.0.0-rc.3"`。界面、工作流引擎与发行包共用该版本号。
 2. 在 [resources/CHANGELOG.md](resources/CHANGELOG.md) 手动填写更新内容。沿用二级标题写日期、三级标题写版本的结构。
 3. 正常[打包](#打包与分发)即可。仅构建桌面端时运行 `npm.cmd --prefix desktop run build`。两种方式都会自动同步 [package.json](desktop/package.json) 和 [package-lock.json](desktop/package-lock.json) 的项目版本，无需运行 `npm version`。提交版本变更时一并提交同步后的两个文件。
 4. 构建后在 **关于 → 版本信息** 和 **版本日志** 核对版本、署名及更新内容。完成[回归测试](contracts/README.md#复测)与[安装包验收](tools/release/README.md#验收)后再分发。

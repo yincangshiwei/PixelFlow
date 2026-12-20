@@ -6,6 +6,36 @@ import {createNode,parseFlow,renameLock,usesBatchNames,validateFlow,collectFlowE
 
 const english=JSON.parse(readFileSync(new URL('../locales/en.json',import.meta.url),'utf8'))
 const en=(source,params)=>translate(english,source,params)
+
+test('旧基础处理节点保持原尺寸，新节点按规格校验并阻止多份覆盖',()=>{
+ const basic=createNode('basic_process',0,0)
+ const flow={version:2,name:'sizes',nodes:[basic],edges:[]}
+ const read=()=>parseFlow(structuredClone(flow))
+ const {geometry,precision,sizes}=basic.params
+ delete basic.params.geometry
+ delete basic.params.precision
+ delete basic.params.sizes
+ assert.deepEqual(read().nodes[0].params,{...basic.params,geometry,precision,sizes})
+ Object.assign(basic.params,{geometry,precision,sizes})
+ geometry.enable_resize=true
+ sizes.push({resize_mode:'long',resize_w:800,resize_h:800})
+ assert.deepEqual(read().nodes[0].params,basic.params)
+ const high=structuredClone(flow)
+ high.nodes[0].params.sizes=Array.from({length:7},()=>({...sizes[0]}))
+ assert.equal(parseFlow(high).nodes[0].params.sizes.length,7)
+ high.nodes[0].params.sizes.push({...sizes[0]})
+ assert.throws(()=>parseFlow(high,en),/Add up to 7 extra sizes/)
+ for(const [target,key,value] of [[geometry,'rotate',45],[precision,'min_quality',96],[sizes[0],'resize_mode','bad'],[sizes[0],'resize_h',0]]){
+   const original=target[key];target[key]=value
+   assert.throws(read)
+   target[key]=original
+ }
+ basic.output.options.mode='overwrite'
+ const src=createNode('source',0,0)
+ flow.nodes.unshift(src)
+ flow.edges=[{from:src.id,port:'result',to:basic.id,input:'images'}]
+ assert.ok(collectFlowErrors(flow).some(issue=>formatFlowError(issue).includes('多规格输出不能覆盖原图')))
+})
 function localized(messages){
  const pack=validatePack({schemaVersion:1,locale:'fr',name:'Français',messages},'fr.json')
  return (source,params)=>translate(pack,source,params)

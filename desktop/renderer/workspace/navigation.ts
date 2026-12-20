@@ -2,14 +2,12 @@ import {computed,ref} from 'vue'
 import {features} from '../domain/catalog'
 import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,restoreHiddenFavorites,visibleFavorites,without,type Favorite} from '../domain/favorites'
 import {load,persist} from '../shared/browser'
-import {pages,toolDirectory} from './tools'
+import {defaultFeature,firstPage,pages,recentTools,toolDirectory} from './tools'
 import {editingSingle,singleMode} from './mode'
 import {t} from '../i18n'
 
 export const pageIcon=(id:string)=>pages[id].icon
-const defaultOrder:readonly string[]=[...features]
-export const previewKey=ref('')
-export const plannedPage=computed(()=>previewKey.value?pages[previewKey.value]:undefined)
+const defaultOrder:readonly string[]=[defaultFeature,...features.filter(id=>id!==defaultFeature)]
 const layoutKey='favoriteLayout.v1'
 function known(value:unknown):string[]{
   if(!Array.isArray(value))return []
@@ -30,14 +28,20 @@ const storedGroups=computed(()=>folderList(storedFavorites.value))
 export const favorites=computed(()=>singleMode.value?visibleFavorites(storedFavorites.value,visible):storedFavorites.value)
 export const pinGroups=computed(()=>folderList(favorites.value))
 export const navigationOrder=computed(()=>flatten(favorites.value))
+// 仅在创建工作区时取一次。编辑中拖动、固定或恢复默认不应切走当前页面。
+const startup=firstPage(navigationOrder.value,currentTools.value)
+export const startupFeature=startup.feature
+export const activeShortcut=ref(startup.shortcut)
+export const previewKey=ref(startup.preview)
+export const plannedPage=computed(()=>previewKey.value?pages[previewKey.value]:undefined)
 const defaults=computed(()=>defaultOrder.filter(visible))
 export const atDefault=computed(()=>favorites.value.length===defaults.value.length&&favorites.value.every((e,i)=>e===defaults.value[i]))
 const visits=ref(known(load('recentTools',[])).slice(0,12))
-export const recent=computed(()=>visits.value.filter(visible))
+export const recent=computed(()=>recentTools(visits.value,currentTools.value))
 export const storageWarning=ref(false)
 export function recordVisit(id:string){
   if(!visible(id))return
-  visits.value=[id,...visits.value.filter(k=>k!==id)].slice(0,12)
+  visits.value=recentTools([id,...visits.value]).slice(0,12)
   persist('recentTools',visits.value)
 }
 function save(updated:Favorite[]){
@@ -59,7 +63,7 @@ export function groupError(name:string,except=''){
  if(!text)return '请输入分组名称'
  if(text.length>30)return '分组名称最多 30 个字符'
  if(storedGroups.value.some(g=>g.id!==except&&g.name===text))return '已有同名分组'
- if(['全部工具','工作流','管理常用','直接显示在顶栏','新建分组'].includes(text))return '请换一个分组名称'
+ if(['工具箱','工作流','管理常用','直接显示在顶栏','新建分组'].includes(text))return '请换一个分组名称'
  return ''
 }
 export function saveGroup(name:string,editing='',tool=''){

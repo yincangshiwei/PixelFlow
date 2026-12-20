@@ -5,14 +5,16 @@ const path=require('node:path')
 const assert=require('node:assert/strict')
 const {execFileSync}=require('node:child_process')
 
-// 窄窗口或用户取消固定后，从工具库进入。分类按钮与部分工具同名。
+// 窄窗口或用户取消固定后，从工具箱进入。分类按钮与部分工具同名。
 async function openTool(p,name){
  const nav=p.getByRole('navigation',{name:'图像处理'})
  const pinned=nav.getByRole('button',{name,exact:true})
  if(await pinned.isVisible())return pinned.click()
- await nav.getByRole('button',{name:'全部工具',exact:true}).click()
- const library=p.getByRole('dialog',{name:'全部工具'})
- await library.locator('.tool-sections').getByRole('button',{name,exact:true}).click()
+ await nav.getByRole('button',{name:'工具箱',exact:true}).click()
+ const library=p.getByRole('dialog',{name:'工具箱'})
+ const target=library.locator('.tool-sections').getByRole('button',{name,exact:true})
+ if(!await target.count())await library.getByRole('searchbox').fill(name)
+ await target.click()
  await library.waitFor({state:'hidden'})
 }
 
@@ -42,9 +44,10 @@ function suite(name){
    const label=name=>p.getByLabel(name,{exact:true})
    const size=(w,h)=>app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[w,h])
    const wait=(fn,arg)=>p.waitForFunction(fn,arg,{polling:120,timeout:24000})
-   await label('宽').waitFor()
+   // 首页随常用排序变化，也可能是只读预览。初始化完成后才允许切换工作模式。
+   await q('.feature-nav').waitFor()
    await size(1536,925)
-   await wait(()=>document.querySelector('.feature-nav')&&document.body.innerText.indexOf('正在载入本机服务')===-1)
+   await q('.mode-switch:enabled').waitFor({timeout:24000})
    await test({app,p,errors,q,button,click,dialogs,label,size,wait})
    assert.deepEqual(errors,[])
   }catch(e){

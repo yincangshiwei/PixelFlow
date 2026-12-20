@@ -3,34 +3,65 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const path=require('node:path')
 const {suite,openTool}=require('./support.cjs')
-const {home,py,window:launch,done}=suite('tools')
+const {home,py,window:openWindow,done}=suite('tools')
+// 隐藏窗口连续切换全部预览页时，保持本套件的渲染刷新频率。
+function launch(test){
+ return openWindow(async t=>{
+  await t.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false))
+  await test(t)
+ })
+}
 const files=['导航测试甲.png','导航测试乙.png'].map(name=>path.join(home,name))
 py("import sys;from PIL import Image;[Image.new('RGB',(90,70),(i,90,10)).save(f) for i,f in enumerate(sys.argv[1:])]",...files)
 const originals=files.map(file=>fs.readFileSync(file))
-const pins=['透明图处理','基础处理','高清放大','排版导出','图片叠加','元数据编辑']
+const pins=['基础处理','透明图处理','高清放大','排版导出','图片叠加','元数据编辑']
+const singlePages=['basic_process','metadata_edit','transparent_image','image_overlay','upscale']
+const shortcuts={rotate:'旋转翻转',crop:'图片裁剪',resize:'尺寸调整',format:'格式转换',
+ compress:'图片压缩',compressPlus:'精准压缩',dpi:'修改 DPI',sequence:'批量编号',matting:'AI 抠图',trim:'裁剪透明边缘'}
 const groupName='交付工具'
-const groupedOrder=['图片查重','图片叠加','元数据编辑',...pins.slice(0,4)]
+const groupedOrder=['图片叠加','元数据编辑','图片查重',...pins.slice(0,4)]
 const captions=async locator=>(await locator.allTextContents()).map(s=>s.trim())
 const fit=async locator=>assert.ok(await locator.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(locator))
 function controls(p){
  const nav=p.getByRole('navigation',{name:'图像处理'})
- const tools=p.getByRole('dialog',{name:'全部工具'})
+ const tools=p.getByRole('dialog',{name:'工具箱'})
  const search=tools.getByRole('searchbox')
  const open=async()=>{await nav.locator('.tool-launch').click();await search.waitFor()}
  const choose=async id=>{await tools.locator('[data-tool="'+id+'"]').click();await tools.waitFor({state:'hidden'})}
  const tab=name=>tools.getByRole('button',{name,exact:true}).click()
+ const total=async name=>Number(await tools.locator('.tool-categories').getByRole('button',{name,exact:true}).locator('small').innerText())
+ const shown=()=>tools.locator('[data-tool]').evaluateAll(rows=>rows.map(e=>e.dataset.tool))
  const favorites=tools.locator('ol[aria-label="常用工具排序"]')
  const sorted=()=>favorites.locator('button[data-tool]').evaluateAll(els=>els.map(el=>el.getAttribute('aria-label')))
  const row=id=>favorites.locator('li[data-pin="'+id+'"]')
  const group=name=>favorites.locator('.favorite-group-head[data-pin-group="'+name+'"]')
  const menu=name=>p.getByRole('menuitem',{name,exact:true})
- return {nav,tools,search,open,choose,tab,favorites,sorted,row,group,menu}
+ return {nav,tools,search,open,choose,tab,total,shown,favorites,sorted,row,group,menu}
+}
+
+async function activePage(p,name,feature){
+ const nav=controls(p).nav
+ assert.equal(await nav.locator('[aria-current=page]').getAttribute('aria-label'),name)
+ await p.locator('#parameters.'+feature).waitFor()
 }
 
 async function initial({p,wait}){
- const {nav}=controls(p)
+ const {nav,open,tools,search,shown,total,tab}=controls(p)
  await wait(()=>innerWidth===1536&&!document.querySelector('.tool-strip .measuring'))
- assert.deepEqual(await captions(nav.getByRole('button')),['全部工具',...pins,'工作流'])
+ assert.deepEqual(await captions(nav.getByRole('button')),['工具箱',...pins,'工作流'])
+ await activePage(p,'基础处理','basic_process')
+ await open()
+ const cards=await shown()
+ assert.equal(await total('工具箱'),cards.length)
+ assert.deepEqual(cards.filter(id=>Object.hasOwn(shortcuts,id)),[])
+ assert.deepEqual(await tools.locator('.tool-open:not([data-task])').evaluateAll(rows=>rows.map(e=>e.dataset.tool)),
+  [...singlePages,'img2doc','extract','workflow'])
+ // 快捷操作仅从默认目录收起，仍可按名称精确检索，也可主动固定。
+ for(const [id,name] of Object.entries(shortcuts)){
+  await search.fill(name)
+  assert.equal((await shown())[0],id,name)
+ }
+ await tab('关闭工具箱')
  // 旧固定项优先于更早的功能顺序。两种旧格式都可能含工作流、未知工具和重复项。
  await p.evaluate(()=>{
   localStorage.setItem('pf.desktop.v1.navigationOrder',JSON.stringify(['unknown','workflow','upscale','upscale','basic_process']))
@@ -38,18 +69,44 @@ async function initial({p,wait}){
  })
 }
 
-async function legacyPins({p}){
+async function legacyPins({p,q}){
  const {nav,open,tab,sorted}=controls(p)
+ assert.equal(await nav.locator('[aria-current=page]').innerText(),'图片查重')
+ assert.equal(await q('main.planned .flag').innerText(),'待开发')
+ assert.equal(await q('.actions,#parameters,.planned input,.planned [contenteditable]').count(),0)
  await open()
  await tab('我的常用')
  assert.deepEqual(await sorted(),['图片查重','透明图处理'])
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  const top=name=>nav.getByRole('button',{name,exact:true})
  await top('透明图处理').dragTo(top('图片查重'))
+ assert.equal(await nav.locator('[aria-current=page]').innerText(),'图片查重')
  await open()
  await tab('我的常用')
  assert.deepEqual(await sorted(),['透明图处理','图片查重'])
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
+}
+
+async function reordered({p}){
+ await activePage(p,'透明图处理','transparent_image')
+ await p.evaluate(()=>localStorage.setItem('pf.desktop.v1.favoriteLayout.v1',JSON.stringify(['extract','metadata_edit'])))
+}
+
+async function commandFirst({p,app}){
+ await activePage(p,'元数据编辑','metadata_edit')
+ assert.equal(await app.evaluate(()=>global.testOpenDialogs.length),0)
+ assert.deepEqual(await storedLayout(p),['extract','metadata_edit'])
+ await p.evaluate(()=>localStorage.setItem('pf.desktop.v1.favoriteLayout.v1','[]'))
+}
+
+async function emptyPins({p}){
+ await activePage(p,'基础处理','basic_process')
+ const {open,tab,sorted}=controls(p)
+ await open()
+ await tab('我的常用')
+ assert.deepEqual(await sorted(),[])
+ await tab('关闭工具箱')
+ console.log('✓ 默认基础处理、旧固定首项只读、重排后启动、跳过抽图和空常用列表回退')
  // 下一次启动单独检查更早的功能顺序，它需要补齐遗漏的默认工具。
  await p.evaluate(()=>{
   localStorage.removeItem('pf.desktop.v1.pinnedTools')
@@ -59,13 +116,15 @@ async function legacyPins({p}){
 
 async function navigation(t){
  const {p,q,click,button,dialogs,label,size,wait}=t
- const {nav,tools,search,open,choose,tab,sorted,row}=controls(p)
+ const {nav,tools,search,open,choose,tab,shown,sorted,row}=controls(p)
+ await activePage(p,'高清放大','upscale')
  await open()
  await tab('我的常用')
  assert.deepEqual(await sorted(),['高清放大','基础处理','透明图处理',...pins.slice(3)])
  await tab('恢复默认顺序')
  assert.deepEqual(await sorted(),pins)
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
+ await activePage(p,'高清放大','upscale')
  await size(1024,675)
  await wait(()=>innerWidth===1024&&document.querySelector('.tool-strip .measuring')!==null)
  const visible=await captions(nav.getByRole('button'))
@@ -103,18 +162,35 @@ async function navigation(t){
  await tab('上移图片查重')
  assert.equal((await sorted()).at(-2),'图片查重')
  await tab('下移图片查重')
- await row('dedupe').dragTo(row('transparent_image'))
+ await row('dedupe').dragTo(row('basic_process'))
  assert.deepEqual(await sorted(),['图片查重',...pins])
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await open()
+ await search.fill('A03')
+ assert.deepEqual(await shown(),['crop','resize'])
+ await tab('固定图片裁剪')
+ await tab('我的常用')
+ assert.deepEqual(await sorted(),['图片查重',...pins,'图片裁剪'])
+ await choose('crop')
+ assert.equal(await p.evaluate(()=>document.activeElement.dataset.shortcut),'crop')
+ assert.equal(await nav.locator('[aria-current]').innerText(),'图片裁剪')
+ assert.equal(await p.getByRole('switch',{name:'图片裁剪',exact:true}).isChecked(),false)
+ await open()
+ assert.equal(await tools.locator('[data-tool="crop"]').count(),0)
+ await tab('我的常用')
+ await tab('取消固定图片裁剪')
+ assert.deepEqual(await sorted(),['图片查重',...pins])
+ await search.fill('图片压缩')
  await choose('compress')
  assert.equal(await p.evaluate(()=>document.activeElement.querySelector('b')?.textContent),'图片压缩')
  assert.equal(await label('图片压缩').isChecked(),false)
  await open()
+ await search.fill('批量编号')
  await choose('sequence')
  assert.equal(await p.evaluate(()=>document.activeElement.querySelector('b')?.textContent),'批量重命名')
  assert.equal(await label('批量重命名').isChecked(),false)
  await open()
+ await search.fill('裁剪透明边缘')
  await choose('trim')
  assert.equal(await p.evaluate(()=>document.activeElement.querySelector('b')?.textContent),'裁剪透明边缘')
  await open()
@@ -128,6 +204,13 @@ async function navigation(t){
  await fit(q('.op-transparent .matting-option').filter({hasText:'智能抠图增强'}))
  await fit(q('.op-transparent .matting-option').filter({hasText:'保留主体内部区域'}))
  assert.equal(await label('AI 抠图').isChecked(),false)
+ await open()
+ await tab('最近使用')
+ const recent=await shown()
+ assert.deepEqual(recent.slice(0,2),['transparent_image','basic_process'])
+ assert.equal(new Set(recent).size,recent.length)
+ assert.deepEqual(recent.filter(id=>Object.hasOwn(shortcuts,id)),[])
+ await tab('关闭工具箱')
  const preserved=async()=>{
   assert.equal(await label('宽').inputValue(),'1234')
   assert.equal(await label('搜索文件名或目录').inputValue(),'导航测试甲')
@@ -135,7 +218,7 @@ async function navigation(t){
   assert.ok(await q('.file-row .mark input').isChecked())
  }
  await preserved()
- console.log('✓ 旧排序迁移、窄屏工具库、搜索与快捷定位、常用排序、素材筛选及参数保留')
+ console.log('✓ 旧排序迁移、窄屏工具箱、搜索与快捷固定、最近使用去重、常用排序、素材筛选及参数保留')
  await q('.toolbar button[title="切换深色"]').click()
  const planned=await previews({p,q,button})
  await nodes({q,click},planned)
@@ -177,7 +260,7 @@ async function previews({p,q,button}){
   await fit(preview)
   await fit(q('.topbar'))
   assert.ok(await preview.locator('.foot').evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight+1),id)
-  if(id==='crop'){
+  if(id==='phone'){
    await button('预览样图 2').click()
    assert.equal(await button('预览样图 2').getAttribute('aria-pressed'),'true')
    await button('收起操作栏').click()
@@ -238,14 +321,14 @@ async function createGroup({p,label,size,wait}){
  await label('分组名称').fill('暂存组')
  await tab('确认创建')
  await group('暂存组').waitFor()
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  assert.equal(await nav.getByRole('button',{name:'暂存组',exact:true}).count(),0)
  await open()
  await tab('我的常用')
  await tab('移动分组图片叠加')
  await menu('暂存组').click()
  await row('metadata_edit').dragTo(group('暂存组'))
- await group('暂存组').dragTo(row('transparent_image'))
+ await group('暂存组').dragTo(row('dedupe'))
  assert.deepEqual(await sorted(),groupedOrder)
  await tab('移动分组图片叠加')
  await menu('直接显示在顶栏').click()
@@ -258,11 +341,11 @@ async function createGroup({p,label,size,wait}){
  await label('分组名称').fill(groupName)
  await tab('保存修改')
  await group(groupName).waitFor()
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await nav.getByRole('button',{name:groupName,exact:true}).waitFor()
  assert.equal(await nav.getByRole('button',{name:'元数据编辑',exact:true}).count(),0)
  const flat=await p.evaluate(()=>JSON.parse(localStorage.getItem('pf.desktop.v1.pinnedTools')))
- assert.deepEqual(flat,['dedupe','image_overlay','metadata_edit','transparent_image','basic_process','upscale','img2doc'])
+ assert.deepEqual(flat,['image_overlay','metadata_edit','dedupe','basic_process','transparent_image','upscale','img2doc'])
  console.log('✓ 空组隐藏、菜单和拖动入组、整组排序、重命名同步至顶栏及旧版固定项')
 }
 
@@ -271,11 +354,13 @@ async function reopen({p,q,wait,dialogs,label}){
  await wait(()=>innerWidth===1536)
  const topGroup=nav.getByRole('button',{name:groupName,exact:true})
  await topGroup.waitFor()
- assert.equal((await captions(nav.getByRole('button')))[1],'图片查重')
+ assert.equal(await nav.getByRole('button').nth(1).getAttribute('aria-label'),groupName)
+ await activePage(p,groupName,'image_overlay')
+ assert.equal(await topGroup.locator('.selected-child').innerText(),'图片叠加')
  await open()
  await tab('最近使用')
  assert.equal(await tools.locator('[data-tool]').first().getAttribute('data-tool'),'transparent_image')
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await topGroup.click()
  await menu('图片叠加').waitFor()
  await menu('元数据编辑').click()
@@ -301,19 +386,19 @@ async function reopen({p,q,wait,dialogs,label}){
  await tab('解散分组'+groupName)
  assert.equal(await group(groupName).count(),0)
  assert.deepEqual(await sorted(),groupedOrder)
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  assert.equal(await topGroup.count(),0)
  for(const name of ['图片叠加','元数据编辑'])await nav.getByRole('button',{name,exact:true}).waitFor()
  await open()
  await tab('我的常用')
  await tab('取消固定图片查重')
- assert.deepEqual(await sorted(),groupedOrder.slice(1))
+ assert.deepEqual(await sorted(),groupedOrder.filter(name=>name!=='图片查重'))
  console.log('✓ 重启保留常用分组、顶栏下拉切换、返回管理、取消重置和解散分组保留成员')
  // 文档抽图要经过桌面端的文件选择和引擎，使用内嵌图避免任何外链。
  const html=path.join(home,'内嵌.html')
  fs.writeFileSync(html,'<img src="data:image/png;base64,'+originals[0].toString('base64')+'">')
  await dialogs([html])
- await tab('全部工具')
+ await tab('工具箱')
  await choose('extract')
  await q('.file-row').waitFor()
  await wait(()=>document.querySelector('.file-row img.asset')?.naturalWidth)
@@ -321,47 +406,52 @@ async function reopen({p,q,wait,dialogs,label}){
  console.log('✓ 重启后保留固定项、顺序和最近使用，可取消固定，文档抽图调用真实引擎')
  await p.evaluate(layout=>{
   localStorage.setItem('pf.desktop.v1.favoriteLayout.v1',JSON.stringify(layout))
-  localStorage.setItem('pf.desktop.v1.recentTools',JSON.stringify(['workflow','crop','extract','sequence','basic_process','dpi']))
+  localStorage.setItem('pf.desktop.v1.recentTools',JSON.stringify(['workflow','phone','extract','sequence','basic_process','dpi']))
  },mixedLayout)
 }
 
-const mixedLayout=['sequence',{id:'folder-1',name:'批量组',tools:['crop','dedupe']},
+const mixedLayout=['sequence',{id:'folder-1',name:'批量组',tools:['phone','dedupe']},
  {id:'folder-2',name:'常用调整',tools:['dpi','stitch','compress']},'basic_process','extract','transparent_image']
 const storedLayout=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('pf.desktop.v1.favoriteLayout.v1')))
 async function singleTools({p,q,click,dialogs,wait,size}){
- const {nav,tools,search,open,tab,sorted,menu,group}=controls(p)
+ const {nav,tools,search,open,tab,sorted,menu,group,total,shown}=controls(p)
  const top=name=>nav.getByRole('button',{name,exact:true})
- const total=async name=>Number(await tools.locator('.tool-categories').getByRole('button',{name,exact:true}).locator('small').innerText())
- const shown=()=>tools.locator('[data-tool]').evaluateAll(rows=>rows.map(e=>e.dataset.tool))
  const onePage=async()=>assert.ok(await tools.locator('.tool-sections').evaluate(el=>el.scrollHeight<=el.clientHeight+1))
- const keys=['basic_process','format','compress','dpi','metadata_edit','transparent_image','image_overlay','matting','trim','upscale']
+ await activePage(p,'批量编号','basic_process')
+ await wait(()=>document.activeElement?.dataset.shortcut==='sequence')
+ assert.equal(await q('[data-shortcut=sequence] input[role=switch]').isChecked(),false)
+ console.log('✓ 启动选中分组首个工具或快捷操作，定位原参数面板且未启用操作')
  await openTool(p,'排版导出')
  await click('单图模式')
  await top('文档抽图').waitFor()
- assert.deepEqual(await captions(nav.getByRole('button')),['全部工具','常用调整','基础处理','文档抽图','透明图处理'])
+ assert.deepEqual(await captions(nav.getByRole('button')),['工具箱','常用调整','基础处理','文档抽图','透明图处理'])
  assert.equal(await nav.locator('[aria-current]').count(),0)
  await top('常用调整').click()
  assert.equal(await menu('图片拼接').count(),0)
  assert.deepEqual(await captions(p.getByRole('menuitem')),['修改 DPI','图片压缩','管理常用'])
  await p.keyboard.press('Escape')
  await open()
- assert.deepEqual(await shown(),[...keys,'extract'])
- assert.equal(await total('全部工具'),11)
+ assert.deepEqual(await shown(),[...singlePages,'extract'])
+ assert.equal(await total('工具箱'),6)
  assert.equal(await total('文档工具'),1)
  assert.equal(await total('我的常用'),5)
- assert.equal(await total('最近使用'),3)
+ assert.equal(await total('最近使用'),2)
  assert.doesNotMatch(await tools.innerText(),/编号|批量|工作流|待开发/)
  await onePage()
  await tools.locator('.tool-categories').getByRole('button',{name:'文档工具'}).click()
  assert.deepEqual(await shown(),['extract'])
  await tab('最近使用')
- assert.deepEqual(await shown(),['extract','basic_process','dpi'])
- await tab('关闭全部工具')
+ assert.deepEqual(await shown(),['extract','basic_process'])
+ await tab('关闭工具箱')
  assert.deepEqual(await storedLayout(p),mixedLayout)
  await dialogs([path.join(home,'内嵌.html')])
  await top('文档抽图').click()
  await q('.file-row .tile').dblclick()
  await q('.single-tools').waitFor()
+ await activePage(p,'常用调整','basic_process')
+ assert.equal(await top('常用调整').locator('.selected-child').innerText(),'修改 DPI')
+ await wait(()=>document.activeElement?.dataset.shortcut==='dpi')
+ assert.equal(await q('[data-shortcut=dpi] input[role=switch]').isChecked(),false)
  assert.equal(await top('文档抽图').count(),0)
  assert.equal(await q('[data-shortcut=sequence]').count(),0)
  console.log('✓ 从未固定的排版导出进入单图，顶栏、下拉分组、总览和最近使用按可用工具计数，文档抽图可以导入')
@@ -369,19 +459,21 @@ async function singleTools({p,q,click,dialogs,wait,size}){
  await wait(()=>innerWidth===1024)
  await p.keyboard.press('Control+k')
  await search.waitFor()
- assert.deepEqual(await shown(),keys)
- assert.equal(await total('全部工具'),10)
+ assert.deepEqual(await shown(),singlePages)
+ assert.equal(await total('工具箱'),5)
  assert.equal(await total('我的常用'),4)
- assert.equal(await total('最近使用'),2)
+ assert.equal(await total('最近使用'),1)
  assert.doesNotMatch(await tools.innerText(),/文档工具|文档抽图|编号|批量|工作流|待开发/)
  assert.doesNotMatch(await search.getAttribute('placeholder'),/A01|编号/)
  await fit(tools)
  await onePage()
  if(process.env.PF_SINGLE_SCREENSHOTS)await p.screenshot({path:path.resolve('../build/acceptance/single-directory.png')})
  await tools.locator('.tool-categories').getByRole('button',{name:'基础处理'}).click()
- assert.deepEqual(await shown(),['basic_process','format','compress','dpi'])
+ assert.deepEqual(await shown(),['basic_process'])
+ await search.fill('A03')
+ assert.deepEqual(await shown(),['crop','resize'])
  await tab('最近使用')
- assert.deepEqual(await shown(),['basic_process','dpi'])
+ assert.deepEqual(await shown(),['basic_process'])
  for(const term of ['排版导出','批量','batch','工作流','A01','文档抽图']){
   await search.fill(term)
   await search.press('Enter')
@@ -412,10 +504,10 @@ async function afterSingle({p,q,click,wait,size}){
  assert.deepEqual(await storedLayout(p),expected)
  await open()
  await tab('我的常用')
- assert.deepEqual(await sorted(),['批量编号','图片裁剪','图片查重','图片压缩','图片拼接','修改 DPI','基础处理','文档抽图','透明图处理'])
+ assert.deepEqual(await sorted(),['批量编号','手机照片转换','图片查重','图片压缩','图片拼接','修改 DPI','基础处理','文档抽图','透明图处理'])
  await tab('最近使用')
  assert.ok(await tools.locator('[data-tool=img2doc]').count())
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await openTool(p,'批量编号')
  await click('单图模式')
  assert.doesNotMatch(await nav.innerText(),/批量编号|排版导出|批量组|工作流/)
@@ -424,14 +516,14 @@ async function afterSingle({p,q,click,wait,size}){
  await p.evaluate(()=>{window.confirm=()=>true})
  await tab('恢复默认顺序')
  assert.deepEqual(await sorted(),pins.filter(name=>name!=='排版导出'))
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await click('批量模式')
  await open()
  await tab('我的常用')
  const restored=await sorted()
- for(const name of ['批量编号','图片裁剪','图片查重','图片拼接'])assert.ok(restored.includes(name),name)
+ for(const name of ['批量编号','手机照片转换','图片查重','图片拼接'])assert.ok(restored.includes(name),name)
  console.log('✓ 重启保留混合分组、最近使用及批量工具原位置，单图恢复默认不移除隐藏工具')
- await tab('关闭全部工具')
+ await tab('关闭工具箱')
  await click('单图模式')
  await q('.settings-trigger').click()
  await q('.language-settings select').selectOption('en')
@@ -440,7 +532,7 @@ async function afterSingle({p,q,click,wait,size}){
  await size(1024,675)
  await wait(()=>innerWidth===1024&&!document.querySelector('dialog[open]'))
  await p.keyboard.press('Control+k')
- const library=p.getByRole('dialog',{name:'All tools'})
+ const library=p.getByRole('dialog',{name:'Toolbox'})
  const search=library.getByRole('searchbox')
  await search.waitFor()
  await fit(library)
@@ -451,8 +543,8 @@ async function afterSingle({p,q,click,wait,size}){
   const label=title.getBoundingClientRect(),star=pin.getBoundingClientRect()
   return label.right>star.left&&label.top<star.bottom?[title.textContent]:[]
  })),[])
- assert.equal(await library.locator('[data-tool]').count(),11)
- assert.match(await library.innerText(),/Convert formats, compress images and change DPI/)
+ assert.deepEqual(await library.locator('[data-tool]').evaluateAll(rows=>rows.map(e=>e.dataset.tool)),[...singlePages,'extract'])
+ assert.match(await library.innerText(),/Rotate, crop, resize, convert, compress and set DPI/)
  assert.doesNotMatch(await library.innerText(),/Workflow|Batch numbering|Layout and export/)
  if(process.env.PF_SINGLE_SCREENSHOTS)await p.screenshot({path:path.resolve('../build/acceptance/single-directory-en.png')})
  await search.fill('Batch')
@@ -464,6 +556,10 @@ async function afterSingle({p,q,click,wait,size}){
  console.log('✓ 英文界面只搜索当前可用工具，单图说明与批量分开')
 }
 
-launch(initial).then(()=>launch(legacyPins)).then(()=>launch(navigation)).then(()=>launch(reopen))
- .then(()=>launch(singleTools)).then(()=>launch(afterSingle)).then(done)
- .catch(error=>{console.error(error);process.exitCode=1})
+async function run(){
+ for(const test of [initial,legacyPins,reordered,commandFirst,emptyPins,navigation,reopen,singleTools,afterSingle]){
+  await launch(test)
+ }
+ done()
+}
+run().catch(error=>{console.error(error);process.exitCode=1})

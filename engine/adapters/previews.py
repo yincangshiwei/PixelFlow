@@ -332,7 +332,7 @@ class Previews:
                     # 宫格不试压。调节质量或字节目标时沿用相同的格式预览。
                     compress = False
                     cache_options = {k: v for k, v in options.items()
-                                     if k not in {"compress_mode", "quality", "target_size_kb"}}
+                                     if k not in {"compress_mode", "quality", "target_size_kb", "precision"}}
                 # revision 和 slot 只用于丢弃过期请求，不改变渲染内容。
                 draft_key = _fingerprint((key, feature_id, cache_options, assets, compress, order, page))
                 output_key = _fingerprint((draft_key, viewport))
@@ -352,7 +352,7 @@ class Previews:
                         self, feature_id, original, key, options, order, task.stopped.is_set, motion,
                     )
                     if compress:
-                        image = preview_encoding(image, fmt, options, details, task.stopped.is_set)
+                        image = preview_encoding(image, fmt, options, details, task.stopped.is_set, source=path)
                     task.check()
                     return image, details, fmt, original.size
 

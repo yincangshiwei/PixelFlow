@@ -34,9 +34,20 @@ async function smoke(restart){
    const dialogs=(...args)=>app.evaluate((_,args)=>global.testDialogs.push(...args),args)
    const label=name=>p.getByLabel(name,{exact:true})
    const rendered=()=>p.waitForFunction(()=>Array.from(document.querySelectorAll('.paper img.asset')).some(e=>e.naturalWidth))
-   await label('宽').waitFor()
+   await q('.tool-strip [aria-current="page"]').waitFor()
+   await p.waitForFunction(()=>{
+     const title=document.querySelector('.actions .run')?.title
+     return title&&!title.includes('正在载入本机服务')
+   })
+   const first=q('.tool-strip .feature-link').first()
+   assert.equal(await first.getAttribute('aria-current'),'page')
+   assert.equal(await first.getAttribute('aria-label'),'基础处理')
+   await q('#parameters .op-basic').waitFor()
    assert.deepEqual(await p.evaluate(()=>[typeof process,typeof window.pixelHost?.filePath,typeof window.pixelHost.engine['import.add']]),['undefined','function','undefined'])
    assert.equal(await q('.file-row').count(),0)
+   // 画布尺寸和历史结果都属于透明图处理，首次和重启均显式回到该工具。
+   await q('.tool-strip').getByRole('button',{name:'透明图处理',exact:true}).click()
+   await label('宽').waitFor()
    if(restart){
      await click('处理结果')
      await rendered()

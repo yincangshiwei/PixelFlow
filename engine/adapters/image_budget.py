@@ -32,7 +32,20 @@ def image_cost(target, budget, feature="", options=None):
             return min(budget, max(96*MIB, max(pixels)*32 + sum(pixels)*8))
         pixels = _pixels(target.source, target.source_stamp, budget)
         cost = pixels * 32
-        if feature == "transparent_image":
+        if feature == "basic_process" and (geo := options.get("geometry", {})).get("enable_resize"):
+            # 多规格、裁剪和上下游会改变长宽比。放大时按所有目标中最大的边界计入预算。
+            for size in (geo, *options.get("sizes", ())):
+                mode = size["resize_mode"]
+                if geo["no_upscale"]:
+                    ceiling = pixels
+                elif mode == "fit":
+                    ceiling = size["resize_w"] * size["resize_h"]
+                elif mode == "long":
+                    ceiling = size["resize_w"] ** 2
+                else:
+                    ceiling = Image.MAX_IMAGE_PIXELS or 89478485
+                cost = max(cost, pixels*32 + ceiling*24)
+        elif feature == "transparent_image":
             if options.get("enable_matting"):
                 cost += pixels*16 + 24*MIB
             if options.get("enable_layout"):

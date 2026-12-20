@@ -13,6 +13,7 @@ const existing=()=>fs.existsSync(dest)?fs.readdirSync(dest).filter(f=>f.endsWith
 const stable=new Map()
 async function run(){
  await launch(async({p,q,click,label,wait,dialogs,button})=>{
+  await click('透明图处理')
   const width=label('宽')
   await width.focus()
   await width.press('ArrowUp')
@@ -80,6 +81,7 @@ async function run(){
   console.log('✓ 已安全取消，已成功',stable.size)
  })
  await launch(async({p,q,click,label,wait,dialogs})=>{
+  await click('透明图处理')
   await wait(()=>document.querySelector('select[aria-label="功能预设"]').value==='产品定稿')
   assert.equal(await label('宽').inputValue(),'1260')
   assert.equal(await label('高').inputValue(),'1500')

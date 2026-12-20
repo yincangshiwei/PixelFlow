@@ -1,7 +1,7 @@
 import {computed,ref,watch} from 'vue'
 import {type Item,statusText,full} from '../domain/catalog'
 import {running,lastBatch} from '../jobs/run'
-import {active,items,matches,statuses,checked,remove,query,filter,sourceIds} from './materials'
+import {active,items,itemById,matches,statuses,checked,remove,query,filter,sourceIds} from './materials'
 import {mode,stage,compare,planned} from './editor'
 import {log} from '../jobs/logs'
 import {load,persist,popup} from '../shared/browser'
@@ -13,12 +13,36 @@ export const results=computed(()=>stage.value==='results')
 export const resultRows=computed(()=>lastBatch.value?.rows??[])
 export const resultIndex=computed(()=>new Map(resultRows.value.map(row=>[row.item.id,row])))
 export const collection=computed(()=>results.value?resultRows.value.map(row=>row.item):items.value)
+// 只将基础处理的多份成片映射回原图。文档即使只含一张图，也不能据此操作原图。
+function sourceOf(id:string){
+ if(lastBatch.value?.feature!=='basic_process')return id
+ const inputs=resultIndex.value.get(id)?.inputs
+ return inputs?.length===1?inputs[0]:id
+}
+const selectionId=(id:string)=>results.value?sourceOf(id):id
+export const canSelect=(id:string)=>sourceIds.value.has(selectionId(id))
+export const isSelected=(id:string)=>checked.value.has(selectionId(id))
 // “已勾选”视图里暂留刚取消的行，防止双击的第二下落到下一张图。
 const heldRow=ref('')
 export const visible=computed(()=>!directory.value&&filter.value==='all'&&!query.value.trim()?collection.value:
- collection.value.filter(it=>within(it)&&(it.id===heldRow.value||matches(it,results.value?output(it):''))))
+ collection.value.filter(it=>{
+   if(!within(it))return false
+   const id=selectionId(it.id)
+   return id===heldRow.value||matches(it,results.value?output(it):'',id)
+ }))
 // 历史结果或合并后的文档可能没有对应的当前源图，仍可双击查看。
-export const selectable=computed(()=>results.value?visible.value.filter(it=>sourceIds.value.has(it.id)):visible.value)
+export const selectable=computed(()=>{
+ if(!results.value)return visible.value
+ // 按首次出现的次序去重，反选和 Shift 连选都只处理每张原图一次。
+ const sources=new Map<string,Item>()
+ for(const row of visible.value){
+   const id=sourceOf(row.id)
+   if(sources.has(id))continue
+   const item=itemById(id)
+   if(item)sources.set(id,item)
+ }
+ return [...sources.values()]
+})
 export const all=computed(()=>!!selectable.value.length&&(checked.value.size===items.value.length||
  selectable.value.every(x=>checked.value.has(x.id))))
 export const some=computed(()=>!!checked.value.size&&!all.value&&selectable.value.some(x=>checked.value.has(x.id)))
@@ -77,7 +101,8 @@ export function selectVisible(value:boolean|'invert',directory?:string){
  anchor=''
  setRows(selectable.value.filter(it=>directory===undefined||it.dir===directory),value)
 }
-export function toggle(id:string,shift=false,photo=false){
+export function toggle(rowId:string,shift=false,photo=false){
+ const id=selectionId(rowId)
  if(singleMode.value||running.value||!sourceIds.value.has(id))return
  const previous=checked.value,priorAnchor=anchor
  const rows=selectable.value
@@ -110,7 +135,13 @@ export async function dropEntries(ids:string[],ask=false){
  log('info',()=>t('已移出 {0} 张素材',[count]));popup.value=''
 }
 watch(mode,m=>{if(m!=='single'){previousMode.value=m;compare.value=false}})
-watch(stage,s=>{if(s==='source')compare.value=false})
+watch(stage,(s,previous)=>{
+ if(s==='source')compare.value=false
+ if(previous==='results')active.value=sourceOf(active.value)
+},{flush:'sync'})
 watch(visible,list=>{
- if(list.length&&!list.some(x=>x.id===active.value))active.value=list[0].id
+ if(list.length&&!list.some(x=>x.id===active.value)){
+   const source=selectionId(active.value)
+   active.value=(results.value&&list.find(row=>sourceOf(row.id)===source)||list[0]).id
+ }
 })

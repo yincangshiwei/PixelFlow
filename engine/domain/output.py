@@ -82,6 +82,9 @@ class OutputTarget:
     path_stamp: FileStamp | None
     extra_stamp: FileStamp | None
     members: tuple[DocumentInput, ...] = ()
+    size_index: int = 0
+    source_id: str = ""
+    crop_box: tuple[int, ...] = ()
 
 
 def _check_component(name: str) -> None:

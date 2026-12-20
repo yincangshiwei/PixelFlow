@@ -2,8 +2,8 @@
 import {diagnostic} from '../i18n'
 import {computed,ref,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {ChevronLeft,ChevronRight,Hand,Scan,ImageOff,Ellipsis,ArrowLeft} from '@lucide/vue'
-import {active,checked,errors,sourceIds} from '../workspace/materials'
-import {visible,results,nameOf,dirOf,label,pathOf,showImage,toggle,previousMode} from '../workspace/gallery'
+import {active,errors} from '../workspace/materials'
+import {visible,results,nameOf,dirOf,label,pathOf,showImage,toggle,previousMode,canSelect,isSelected} from '../workspace/gallery'
 import {dim,full,type Item} from '../domain/catalog'
 import {mode,feature,stage,compare,drafts} from '../workspace/editor'
 import {system} from '../workspace/runtimeSettings'
@@ -130,7 +130,7 @@ function move(e:PointerEvent){
   <button class="quiet icon" @click="go(-1)" :aria-label="$t('上一张')" :disabled="singleBusy||visible.length<2"><ChevronLeft/></button>
   <span style="white-space:nowrap">{{index+1}} / {{visible.length}}</span>
   <button class="quiet icon" @click="go(1)" :aria-label="$t('下一张')" :disabled="singleBusy||visible.length<2"><ChevronRight/></button>
-  <input v-if="!editingSingle" type="checkbox" :aria-label="$t('勾选 ')+full(current)" :checked="checked.has(current.id)" @change="toggle(current.id)" :disabled="running||!sourceIds.has(current.id)">
+  <input v-if="!editingSingle" type="checkbox" :aria-label="$t('勾选 ')+full(current)" :checked="isSelected(current.id)" @change="toggle(current.id)" :disabled="running||!canSelect(current.id)">
   <div class="single-caption chosen" @contextmenu="!editingSingle&&menu?.open($event,current)" :title="pathOf(current)">
    <div class="current-name">{{nameOf(current)}}</div><span class="directory">{{dirOf(current)}}</span>
   </div>

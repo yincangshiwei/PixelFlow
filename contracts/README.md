@@ -4,6 +4,12 @@
 
 [主进程](../desktop/main/index.mts)通过 [Node 客户端](../desktop/main/engine-client.mts) 调用 [Python 服务](../engine/interfaces/stdio.py)，核对调用窗口、路径授权、覆盖确认及计划身份。[preload](../desktop/preload/index.mts) 向界面提供限定操作。解释器、数据目录和原始协议均由主进程掌握。
 
+## 基础处理计划
+
+`basic_process` 保持参数版本 1。新字段 `geometry`、`sizes` 和 `precision` 缺省时兼容旧参数。启用缩放后，主规格加最多 7 个附加规格会展开为独立目标。多规格的目标 `entry_id` 用于进度、成片和重试，`inputs[0]` 是原素材 ID。多规格不能覆盖原图或覆盖上游的单份成品。
+
+临时修正随 `output.plan` 的 `crop_overrides` 提交，键为所选素材 ID，值包含 `version`（导入返回的 `source_version`）及方向调整后画面中的像素坐标 `x`、`y`、`w`、`h`。同一原图的各规格共用裁框。修正随计划冻结，恢复时保留，不写入预设或工作流。
+
 ## 复测
 
 按[开发环境](../README.md#开发环境)准备 Python 3.12 和 Node.js。在仓库根目录激活虚拟环境后执行以下命令。Python 测试与打包共用[根目录依赖](../requirements.txt)。[旧预设验证](../tests/test_engine_preset_compat.py)读取固定样本。管道测试使用临时目录和测试像素，不需要模型或桌面窗口。
@@ -26,6 +32,9 @@ try {
     node test/features.cjs
     node test/settings.cjs
     node test/preview.cjs
+    node test/geometry.cjs
+    node test/geometry-retry.cjs
+    node test/precision.cjs
     node test/single.cjs
     node test/single-names.cjs
     node test/single-motion.cjs

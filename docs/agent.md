@@ -71,4 +71,15 @@ HTTP 客户端每次在本机读取连接文件中的 `port` 和 `token`，直�
 | `job_status` | 传 `run_id`，查看状态、节点、实际提交的 `committed`、异常 `issues`、警告数及前 100 条警告。即使完成也要检查压缩目标等警告。本次启用期间最多保留最近 50 次 Agent 运行的查询入口 |
 | `cancel_workflow` | 传当前任务的 `run_id`。请求停止后继续查询直到完成、失败或取消 |
 
+在工作流中使用 `basic_process` 节点即可完成[旋转、裁剪、缩放和精准压缩](features/basic.md)。在节点参数的 `geometry` 中启用所需步骤，`sizes` 最多再添加 7 份尺寸。例如要按长边交付 1200 和 600 像素两份图片，先复制 `capabilities.nodes` 中的完整节点，再逐项更新以下字段，保留 `geometry` 的其余默认值。
+
+```json
+{
+  "geometry": {"enable_resize": true, "resize_mode": "long", "resize_w": 1200},
+  "sizes": [{"resize_mode": "long", "resize_w": 600, "resize_h": 600}]
+}
+```
+
+默认不放大小图。多规格输出请选择另存。按目标体积压缩时，`precision.min_quality` 控制质量下限，`precision.allow_shrink` 默认关闭。结果可能已写出但超过目标，需检查 `job_status` 的警告。桌面临时逐图修正仅作用于当前批次。
+
 工作流 JSON 示例和模板重映射见[工作流教程](workflow.md)。企业向第三方开放功能、商业集成及对外收费服务须事先取得相应用途的书面授权，详见[许可协议](../LICENSE)。

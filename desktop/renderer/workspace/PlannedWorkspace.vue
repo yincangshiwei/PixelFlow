@@ -108,7 +108,7 @@ const route=computed(()=>flowSteps[id.value]??['输入','输出'])
  </aside>
  <div class="foot row spread">
   <div class="row"><Info/>{{ $t("仅展示内置示例，不执行处理。") }}<small>{{ $t("当前工作区保留 {0} 张素材", [items.length]) }}</small></div>
-  <button @click="$emit('browse')"><LayoutGrid/>{{ $t("全部工具") }}</button>
+  <button @click="$emit('browse')"><LayoutGrid/>{{ $t("工具箱") }}</button>
  </div>
 </main>
 </template>

@@ -13,7 +13,7 @@ export const groups=['基础处理','文件管理','图片制作','智能工具'
 type Category=typeof groups[number]
 export type Tool={
   id:string, name:string, description:string, group:Category|'顶栏', icon:Component, keywords?:string,
-  task?:string, feature?:Feature, target?:string, layout?:'files'|'inspect'|'compose'|'image'|'flow', examples?:string[]
+  task?:string, fileTool?:boolean, feature?:Feature, target?:string, layout?:'files'|'inspect'|'compose'|'image'|'flow', examples?:string[]
 }
 
 // 搜索直接打开顶栏菜单，不新增工具、固定项或工作流节点。
@@ -50,6 +50,11 @@ const available:Tool[]=[
   shortcut('dpi','修改 DPI',Printer,'设置打印分辨率','打印 像素密度'),
   {...shortcut('sequence','批量重命名',Hash,'基础处理中的前缀与编号','序号 补零 改名'),name:'批量编号'},
   page('metadata_edit','文件管理',Tags,'读取、填写或清空图片信息','EXIF 作者 版权 标题'),
+  {id:'check',fileTool:true,name:'图片质检',group:'文件管理',icon:ClipboardCheck,description:'按尺寸、比例、格式、体积、透明度及可读性检查',keywords:'B04 检查 异常 坏图 规格'},
+  {id:'info',fileTool:true,name:'图片信息导出',group:'文件管理',icon:FileSpreadsheet,description:'整理文件属性并导出 Excel',keywords:'B07 表格 xlsx'},
+  {id:'archive',fileTool:true,name:'分类归档',group:'文件管理',icon:Folders,description:'按日期、大小或格式整理图片',keywords:'A07 自动分类 文件夹 整理 尺寸 横竖方向 文件名'},
+  {id:'rename',fileTool:true,name:'高级批量重命名',group:'文件管理',icon:TextCursorInput,description:'按规则或 Excel 生成新文件名',keywords:'A01 改名 文件名 正则 撤销 文件名前缀 按前缀分组编号 分隔符 提取位置 重命名'},
+  {id:'dedupe',fileTool:true,name:'图片查重',group:'文件管理',icon:CopyCheck,description:'查找重复图片和相似照片',keywords:'A02 去重 重图 连拍 相似图筛选'},
   page('transparent_image','图片制作',ScanLine,'AI 抠图、裁剪透明边缘与画布布局','去背景 裁边 透明 PNG 主体 九宫格 方向键'),
   page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel 图层 拖动 方向键 微调'),
   shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔','transparent_image'),
@@ -71,11 +76,6 @@ export const plannedTools:Tool[]=[
     ['E02','enhance','图片调色',Sun,'image','调整明暗、色彩与锐度',['亮度与对比度','饱和度与灰度','锐化与反色'],'滤镜 黑白']
   ]),
   ...planned('文件管理',[
-    ['A01','rename','高级批量重命名',TextCursorInput,'files','按规则或 Excel 生成新文件名',['查找替换','分组编号','Excel 映射'],'改名 文件名 正则 撤销 货号 SKU 重命名'],
-    ['A02','dedupe','图片查重',CopyCheck,'inspect','查找重复图片和相似照片',['相同文件','相似度阈值','择优保留'],'去重 重图 连拍'],
-    ['A07','archive','分类归档',Folders,'files','按日期、大小或格式整理图片',['拍摄日期','分辨率与横竖版','目标目录'],'自动分类 文件夹 整理'],
-    ['B04','check','图片质检',ClipboardCheck,'inspect','排查损坏、空白和规格异常',['损坏与空白','尺寸与体积','透明通道'],'检查 模糊度'],
-    ['B07','info','图片信息导出',FileSpreadsheet,'files','整理文件属性并导出 Excel',['文件名与路径','宽高与大小','拍摄信息'],'表格 xlsx'],
     ['E01','privacy','隐私清理',MapPinOff,'files','选择性移除拍摄信息',['GPS 位置','拍摄时间','设备型号'],'元数据 EXIF 定位']
   ]),
   ...planned('图片制作',[
@@ -135,7 +135,7 @@ export function firstPage(order:readonly string[],scope=batch){
     if(!Object.hasOwn(scope.pages,id))continue
     const tool=scope.pages[id]
     if(tool.feature)return {feature:tool.feature,shortcut:tool.target?id:'',preview:''}
-    if(tool.layout)return {feature:defaultFeature,shortcut:'',preview:id}
+    if(tool.layout||tool.fileTool)return {feature:defaultFeature,shortcut:'',preview:id}
   }
   return {feature:defaultFeature,shortcut:'',preview:''}
 }

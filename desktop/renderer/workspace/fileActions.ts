@@ -5,6 +5,7 @@ import {full,type Item} from '../domain/catalog'
 import {inform,message,popup} from '../shared/browser'
 import {t} from '../i18n'
 import {running} from '../jobs/run'
+import {fileBusy as toolBusy,filePage} from './navigation'
 import {importing} from './imports'
 import {editingSingle,hasDraft,singleBusy,singleMode} from './mode'
 import {applyFileChanges,items,itemFromPath,sourceIds} from './materials'
@@ -16,7 +17,7 @@ export const fileTitles={
 export type Operation=keyof typeof fileTitles
 export type Request={action:Operation,source:Item[],parent?:string}
 export const operation=shallowRef<Request>()
-export const fileBusy=computed(()=>running.value||singleBusy.value||editingSingle.value||importing.value)
+export const fileBusy=computed(()=>toolBusy.value||running.value||singleBusy.value||editingSingle.value||importing.value)
 const previous=shallowRef<FileRequest[]>([])
 export const undoRows=computed(()=>singleMode.value&&previous.value.length>1?[]:
   previous.value.filter(row=>sourceIds.value.has(row.entry_id)))
@@ -61,7 +62,7 @@ export function fileMenu(source:Item[],batch=false){
   const locked=disabled||temporary
   return [
     {label:batch?'批量重命名原文件':fileTitles.rename,icon:FilePenLine,divider:true,disabled:locked,hint:batch?'':'F2',run:()=>manage('rename',source)},
-    {label:fileTitles.output,icon:TextCursorInput,disabled,run:()=>manage('output',source)},
+    ...(filePage.value?[]:[{label:fileTitles.output,icon:TextCursorInput,disabled,run:()=>manage('output',source)}]),
     {label:fileTitles.copy,icon:Files,disabled,run:()=>manage('copy',source)},
     {label:fileTitles.move,icon:FolderInput,disabled:locked,run:()=>manage('move',source)},
     ...(undoRows.value.length?[{label:fileTitles.undo,icon:Undo2,disabled:fileBusy.value,run:()=>manage('undo',source)}]:[]),

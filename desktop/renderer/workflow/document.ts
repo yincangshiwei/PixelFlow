@@ -63,8 +63,12 @@ export function loadFlow(flow:Flow,description=''){
  officialDescription.value=description
  return true
 }
+// 数值框暂时为空时，模型仍保留上一次合法值。提交或保存前先核对编辑中的文本。
+export function validFields(){
+ return document.querySelector<HTMLInputElement>('.flow-settings .rename-rules input:invalid')?.reportValidity()??true
+}
 export function openSave(){
- if(graph.value.nodes.length&&!workflowRunning.value)popup.value='flow-save'
+ if(graph.value.nodes.length&&!workflowRunning.value&&validFields())popup.value='flow-save'
 }
 export function markSaved(name:string){
  activeTemplate.value=name
@@ -81,6 +85,7 @@ export function renameTemplate(previous:string,next:string){
  if(!changed)snapshot.value=JSON.stringify(graph.value)
 }
 export function exportFlow(){
+ if(!validFields())return
  try{
   const data=JSON.stringify(parseFlow(graph.value,t),null,2)
   download(graph.value.name.replace(/[\\/:*?"<>|]/g,'_')+'.pixelflow.json',data)

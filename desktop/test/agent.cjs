@@ -110,7 +110,8 @@ async function test({p,q,dialogs,click}){
  for(const [skill_version,status] of [['1.0.0','outdated'],[state.skillVersion,'current'],['1.10.0','newer'],['?','unknown']]){
   assert.equal((await request('capabilities',{skill_version})).skill_status,status)
  }
- assert.equal(features.nodes.length,10)
+ assert.equal(features.nodes.length,11)
+ assert.equal(features.nodes.find(n=>n.kind==='rename').params.template,'{name}_{n}')
  assert.deepEqual(features.ranges.target_size_kb,[1,100000])
  assert.deepEqual(features.basic_process.rotate_degrees,[0,90,180,270])
  assert.equal(features.basic_process.max_extra_sizes,7)
@@ -211,6 +212,29 @@ import sys, os
 assert sorted(Image.open(p).size for p in sys.argv[1:]) == [(120,90),(240,180)]
 assert all(os.path.getsize(p) <= 102400 for p in sys.argv[1:])`,...finished.committed)
  console.log('✓ Agent 工作流从能力样例设置转向、比例、精准压缩与双规格，预检和实际成片一致')
+ const rename=structuredClone(features.nodes.find(n=>n.kind==='rename'))
+ rename.params.template='{prefix}_{n}'
+ rename.params.group='prefix'
+ assert.ok(features.rename.template_fields.includes('{prefix}'))
+ assert.equal(features.rename.prefix_part_base,1)
+ assert.equal(rename.params.prefix_separator,'')
+ assert.equal(rename.params.prefix_part,1)
+ assert.equal(features.rename.copy_only,true)
+ assert.ok(features.rename.template_fields.includes('{excel}'))
+ const renameFlow={version:2,name:'表格交付',nodes:[features.nodes.find(n=>n.kind==='source'),rename],
+   edges:[{from:'source',port:'result',to:'rename',input:'images'}]}
+ await dialogs(1,1)
+ const renamePlan=await request('plan_workflow',{flow:renameFlow,inputs:inputs.slice(0,2),output_dir})
+ const renamed=await request('run_workflow',{plan_id:renamePlan.plan_id})
+ for(let i=0;i<100;i++){
+  finished=await request('job_status',{run_id:renamed.run_id})
+  if(finished.status!=='running')break
+  await new Promise(resolve=>setTimeout(resolve,100))
+ }
+ assert.equal(finished.status,'completed',JSON.stringify(finished))
+ assert.deepEqual(renamePlan.outputs.map(f=>path.basename(f)),['0_001.png','1_001.png'])
+ assert.deepEqual(renamePlan.outputs.map(f=>fs.readFileSync(f)),originals.slice(0,2))
+ console.log('✓ Agent 通过高级重命名节点另存，副本与源文件逐字节一致')
  if(process.env.PF_AGENT_TEST_EXE){
   const command=path.resolve(process.env.PF_AGENT_TEST_EXE),args=['--agent','--config',state.config]
   const frozen={...state,command,args,mcpConfig:JSON.stringify({mcpServers:{pixelflow:{command,args:[...args,'mcp']}}})}

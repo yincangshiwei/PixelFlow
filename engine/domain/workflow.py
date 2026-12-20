@@ -6,7 +6,8 @@ import re
 from collections import deque
 from copy import deepcopy
 
-SPECIAL = {"path":"目录路径", "folder":"读取图片目录", "source":"当前素材", "output":"输出保存"}
+SPECIAL = {"path":"目录路径", "folder":"读取图片目录", "source":"当前素材", "output":"输出保存",
+           "rename":"高级批量重命名"}
 LIMITS = (1,2,3,4,6,8)
 LEGACY_OPTIONS = {"mode":"custom","sub":False,"keep":False,"replace":False,"matting":False}
 DEFAULTS = {"mode":"desktop","sub":True,"keep":True,"replace":False,"matting":False,"routing":"auto"}
@@ -34,8 +35,13 @@ def _output(raw, kind):
             raise ValueError("输出设置选项无效")
     _fields(raw, keys, "输出")
     if (not _text(raw["name"],240) or not _text(raw["path"]) or type(raw["enabled"]) is not bool
-            or raw["enabled"] and kind in SPECIAL):
+            or raw["enabled"] and kind in SPECIAL and kind != "rename"):
         raise ValueError("独立输出配置无效")
+    if kind == "rename" and not raw["enabled"]:
+        raise ValueError("重命名节点需要独立输出")
+    if kind == "rename" and "options" in raw:
+        if options["mode"] == "overwrite" or options["replace"] or options.get("routing") == "replace":
+            raise ValueError("重命名节点仅支持另存副本")
 
 
 class Graph:
@@ -75,7 +81,7 @@ class Graph:
             params = node["params"]
             if not isinstance(params,dict):
                 raise ValueError(label+" · 参数应为对象")
-            if kind in SPECIAL:
+            if kind in SPECIAL and kind != "rename":
                 _fields(params, {"path":["path"],"source":["selected"],"folder":[],"output":["name"]}[kind],label)
                 if (kind=="source" and type(params["selected"]) is not bool
                         or kind=="path" and not _text(params["path"])

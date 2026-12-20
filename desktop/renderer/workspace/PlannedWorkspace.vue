@@ -12,9 +12,6 @@ defineEmits<{browse:[]}>()
 const id=computed(()=>props.tool.id)
 const number=(n:number)=>String(n+1).padStart(2,'0')
 const fileHeadings:Record<string,string[]>={
- rename:['原文件名','新文件名','检查结果'],
- archive:['原文件名','归档目录','归档规则'],
- info:['文件名','像素尺寸','文件格式'],
  privacy:['文件名','计划清除','计划保留'],
  classify:['文件名','建议分类','处理方式'],
  faces:['文件名','人物分组','匹配情况']
@@ -22,18 +19,13 @@ const fileHeadings:Record<string,string[]>={
 function fileFields(i:number){
  const it=samples[i]
  switch(id.value){
-  case 'archive':return ['照片 / '+(it.w===it.h?'方图':'横图'),'按宽高比']
-  case 'info':return [dim(it.w,it.h),'PNG']
   case 'privacy':return ['定位、拍摄设备','版权']
   case 'classify':return ['电子产品 / 相机','待确认']
   case 'faces':return ['人物 '+number(Math.floor(i/3)),i%3===0?'待确认':'同一组']
-  case 'rename':return ['相机系列_'+number(i)+'.png',i===3?'目标已存在':'可用']
   default:return [dim(it.w,it.h),'示例']
  }
 }
 const comparisons:Record<string,string[]>={
- dedupe:['相似组','建议保留','同图缩小版','压缩副本'],
- check:['规格检查','符合规格','尺寸偏小','体积超限'],
  culling:['连拍组','建议保留','轻微模糊','曝光偏低'],
  ocr:['文字区域','产品编号','批次编号','颜色编号'],
  redact:['隐私区域','电话','地址','姓名']
@@ -72,7 +64,7 @@ const route=computed(()=>flowSteps[id.value]??['输入','输出'])
   </div>
   <div v-else-if="tool.layout==='inspect'" class="groups">
    <section v-for="i in 2" :key="i">
-    <h2>{{$t(labels[0])}} {{number(i-1)}}<small v-if="id==='dedupe'">{{ $t("相似度 {0}%", [i===1?99:96]) }}</small></h2>
+    <h2>{{$t(labels[0])}} {{number(i-1)}}</h2>
     <div class="examples">
      <div v-for="(label,j) in labels.slice(1)" :key="label">
       <div class="photo">
@@ -99,11 +91,6 @@ const route=computed(()=>flowSteps[id.value]??['输入','输出'])
    <ol>
     <li v-for="(example,i) in tool.examples" :key="example"><small>{{number(i)}}</small>{{$t(example)}}</li>
    </ol>
-   <template v-if="id==='rename'">
-    <small>{{ $t("命名预览") }}</small>
-    <div class="rule">{{ $t("相机系列_") }}<b>01</b>.png</div>
-    <p>{{ $t("可在「基础处理 → 批量重命名」中使用前缀和序号。") }}</p>
-   </template>
   </div>
  </aside>
  <div class="foot row spread">
@@ -120,13 +107,12 @@ const route=computed(()=>flowSteps[id.value]??['输入','输出'])
 .flag{color:var(--warn);background:var(--warn-bg);font-size:12px;font-weight:500;border-radius:5px;padding:2px 7px}
 .foot{grid-column:1/-1;padding:10px var(--pad);border-top:1px solid var(--border);color:var(--secondary)}
 .foot small{padding-left:12px;border-left:1px solid var(--border);margin-left:6px}
-.foot svg,.foot button,.rule b{color:var(--accent)}
+.foot svg,.foot button{color:var(--accent)}
 aside{border-left:1px solid var(--border);overflow:auto}
 .notes{display:grid;padding:var(--pad);gap:12px}
 .notes ol{list-style:none;padding:0;margin:0 0 12px}
 .notes li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);padding:14px 0}
 .notes li small{display:grid;place-items:center;height:27px;width:27px;color:var(--accent);background:var(--active);border-radius:6px}
-.rule{font-size:18px;font-weight:600;background:var(--soft);padding:18px;border-radius:8px}
 .file-example,.groups{overflow:auto}
 th,td{padding:10px var(--pad);overflow-wrap:anywhere}
 th,td:first-child{color:var(--muted);font-size:12px;font-weight:500}

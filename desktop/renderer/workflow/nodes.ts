@@ -6,10 +6,10 @@ import {items,selected} from '../workspace/materials'
 import {usesBatchNames,type Flow,type Kind,type FlowNode} from '../domain/workflow'
 import {t} from '../i18n'
 
-export const nodeIcon=(kind:Kind)=>isFeature(kind)?pageIcon(kind):({source:Images,path:FolderOpen,folder:FolderInput,output:FolderOutput})[kind]
-export const titles:Record<Kind,string>={source:'当前素材',path:'目录路径',folder:'读取图片目录',output:'输出保存',
+export const nodeIcon=(kind:Kind)=>isFeature(kind)||kind==='rename'?pageIcon(kind):({source:Images,path:FolderOpen,folder:FolderInput,output:FolderOutput})[kind]
+export const titles:Record<Kind,string>={rename:'高级批量重命名',source:'当前素材',path:'目录路径',folder:'读取图片目录',output:'输出保存',
  ...Object.fromEntries(features.map(f=>[f,catalog[f].name]))} as Record<Kind,string>
-export const kinds:Kind[]=['source','path','folder',...features,'output']
+export const kinds:Kind[]=['source','path','folder',...features,'rename','output']
 export const nodeDragType='application/x-pixelflow-node'
 export const isFeature=(kind:Kind):kind is Feature=>Object.hasOwn(catalog,kind)
 export const typeName=(type:string)=>t(type==='images'?'图片':type==='path'?'路径':type)
@@ -20,6 +20,7 @@ export function describe(node:FlowNode,flow:Flow){
  switch(node.kind){
   case 'source':return p.selected?t('已勾选 · {0} 张',[selected.value.length]):t('全部素材 · {0} 张',[items.value.length])
   case 'path':return p.path||t('请设置绝对路径')
+  case 'rename':return p.template
   case 'folder':return t('读取指定目录的图片')
   case 'output':return p.name||t('请填写文件名')
   case 'transparent_image':return [p.enable_matting?t('抠图 {0}',[mattingSummary(p as Transparent,t)]):t(p.enable_trim?'裁边':'原图'),p.enable_layout?p.canvas_w+' × '+p.canvas_h:t('原尺寸')].join(' · ')

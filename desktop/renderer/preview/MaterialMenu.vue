@@ -5,6 +5,7 @@ import {fileMenu,fileBusy,manage,showFile} from '../workspace/fileActions'
 import {singleMode,editingSingle} from '../workspace/mode'
 import {full,type Item} from '../domain/catalog'
 import {copy} from '../shared/browser'
+import {filePage} from '../workspace/navigation'
 import {active} from '../workspace/materials'
 import {mode,stage,compare,refreshSource} from '../workspace/editor'
 import {pick,inspect,results,focused as current,previousMode,selectVisible,target,completed,toggle,dropEntries,canSelect,isSelected} from '../workspace/gallery'
@@ -28,10 +29,10 @@ const actions=computed(()=>{
  return [
   ...(singleMode.value?[]:[
   {label:single?'返回总览':'单张查看',icon:single?Grid2x2:Scan,run:()=>{if(single)mode.value=previousMode.value;else pick(it.id)}},
-  {label:comparing?'结束对比':'与原图对比',icon:Columns2,disabled:results.value&&!completed(it),run:()=>{
+  ...(filePage.value?[]:[{label:comparing?'结束对比':'与原图对比',icon:Columns2,disabled:results.value&&!completed(it),run:()=>{
    if(stage.value==='source')stage.value='draft'
    pick(it.id);compare.value=!comparing
-  }},
+  }}]),
   {label:isChecked?'取消勾选此项':'勾选此项',icon:isChecked?Square:CheckSquare,divider:true,disabled:locked||!canSelect(it.id),run:()=>toggle(it.id)},
   {label:'勾选同目录可见项',icon:FolderCheck,disabled:locked||!canSelect(it.id),run:()=>selectVisible(true,it.dir)},
   ]),
@@ -41,7 +42,7 @@ const actions=computed(()=>{
   {label:it.origin?'在文件夹中显示缓存文件':'在文件夹中显示原图',icon:FolderOpen,run:()=>showFile(full(it))},
   ...(results.value?[{label:'在文件夹中显示成片',icon:FolderOpen,disabled:!path||!completed(it),run:()=>showFile(path)}]:[]),
   {label:'复制源路径',icon:Copy,run:()=>copy(full(it))},
-  ...(singleMode.value?[]:[{label:results.value?'复制本批目标路径':'复制预计输出路径',icon:Copy,disabled:!path,run:()=>copy(path)}]),
+  ...(singleMode.value||filePage.value?[]:[{label:results.value?'复制本批目标路径':'复制预计输出路径',icon:Copy,disabled:!path,run:()=>copy(path)}]),
   ...(results.value||editingSingle.value?[]:fileMenu([it])),
   ...(results.value?[]:[{label:'移出此项',icon:Trash2,danger:true,divider:true,disabled:locked,run:()=>dropEntries([it.id])}])
  ]

@@ -23,6 +23,7 @@ from engine.adapters.transparent import load_source
 from engine.adapters.layers import text_warnings
 from engine.features.documents import sorted_groups
 from engine.features.basic import for_size, size_count, size_suffix
+from engine.features.organize import normalize_rename, rename_stems
 
 # 持久化清单的算法版本随不兼容的解码、处理或目录变更递增。
 ENGINE_VERSION = APP_VERSION+"/workflow-1"
@@ -121,6 +122,10 @@ class Plan:
     plan_id: str = field(default_factory=lambda:uuid4().hex)
     engine: str = ENGINE_VERSION
 
+    def match_path(self, token):
+        item = self.artifacts[token]
+        return item.get("match", item["label"])
+
     def describe(self):
         steps = [step.describe() for step in self.steps.values()]
         return {"plan_id":self.plan_id,"steps":steps,"overwrites":self.overwrites,
@@ -206,6 +211,12 @@ class Planner:
                     files.append(path)
                     self.protected[path_key(path)] = str(path)
             self.roots[key] = sorted(files)
+        elif kind == "rename":
+            step.options = normalize_rename(params)
+            if "{excel}" in step.options["template"]:
+                path = step.options["excel_file"]
+                step.resources[path] = current_version(path)
+                self.protected[path_key(Path(path))] = None
         elif kind not in SPECIAL:
             options = self.features.normalize(kind,params)
             if kind=="transparent_image":
@@ -239,7 +250,7 @@ class Planner:
             raise ValueError(f"素材已变化，请刷新原图后重新规划 {name}")
         token = "src:"+identity
         fmt = image_format("",file)[0]
-        self.plan.artifacts[token] = {"label":name,"ext":fmt,"rel":rel,"source":name}
+        self.plan.artifacts[token] = {"label":name,"ext":fmt,"rel":rel,"source":name,"suffix":file.suffix}
         self.bounds[token] = self.sizes[name]
         self.plan.sources[token] = {"path":name,"version":version,"size":list(self.bounds[token]),"sha256":checksum}
         return token
@@ -304,7 +315,7 @@ class Planner:
             step.results = tokens.copy()
             return
         if kind=="img2doc":
-            sources = [OutputSource(k,plan.artifacts[k]["label"]) for k in tokens]
+            sources = [OutputSource(k,plan.match_path(k)) for k in tokens]
             step.groups = [[item.entry_id for item in g] for g in sorted_groups(sources,p)]
             pages = sum(math.ceil(len(g)/p["count_per_page"]) for g in step.groups)
             step.detail += f" → {len(step.groups)} 份 {p['format']} · {pages} 页"
@@ -330,10 +341,13 @@ class Planner:
                 name = parent.name if p["group_by_folder"] else "图片排版"
                 info = {"label":str(parent/(name+"."+ext)),"ext":ext,"source":"",
                         "rel":info["rel"] if p["group_by_folder"] else "","merged":merged}
+            elif kind=="rename":
+                info["match"] = info.get("origin", plan.match_path(group[0]))
             elif kind!="output":
+                info.pop("suffix", None)
                 info["ext"] = self.features.format(kind,p) or info["ext"]
             if kind in ("img2doc","image_overlay"):
-                for warning in text_warnings(p,(plan.artifacts[k]["label"] for k in group)):
+                for warning in text_warnings(p,(plan.match_path(k) for k in group)):
                     if warning not in step.warnings:
                         step.warnings.append(warning)
             token = f"{step.id}:r:{index}"
@@ -382,9 +396,14 @@ class Planner:
         if rewrite and any(plan.artifacts[k].get("multiple") for k in step.results):
             raise ValueError("多规格输出不能覆盖原图，请选择另存位置")
         overwrite = bool(rewrite or replace or (not original and opts["replace"]))
+        stems = None
+        if step.kind == "rename":
+            if overwrite:
+                raise ValueError("重命名节点仅支持另存副本")
+            stems = rename_stems([plan.match_path(k) for k in step.results], step.options)
         linked = plan.steps.get(via)
         rename = step.kind=="basic_process" and step.options["enable_rename"] and not (rewrite or replace)
-        base = "" if rewrite or replace or rename else _name(
+        base = "" if rewrite or replace or rename or stems else _name(
             step.options["name"] if step.kind=="output" else node["output"]["name"])
         if replace and (len(step.results)!=len(linked.saved) or any(
                 plan.artifacts[a]["ext"]!=plan.artifacts[b]["ext"] or plan.artifacts[a]["ext"] in DOCS
@@ -416,10 +435,19 @@ class Planner:
             if replace:
                 prior = plan.artifacts[linked.saved[index]]
                 candidate = Path(prior["label"])
+                # RAW、AVIF 等源图的可写格式会回退为 PNG，不能据此向原扩展名写入 PNG。
+                suffix = candidate.suffix[1:].lower()
+                if {"jpeg":"jpg","tif":"tiff"}.get(suffix,suffix) != ext:
+                    raise ValueError("覆盖上游需要同格式且一一对应的图片")
                 rel = prior["rel"]
             elif rewrite:
                 suffix = label.suffix[1:].lower()
                 candidate = label if {"jpeg":"jpg","tif":"tiff"}.get(suffix,suffix)==ext else label.with_suffix("."+ext)
+            elif stems:
+                # 源文件只复制，保留 .JPEG、相机 RAW 等实际扩展名。上游转码后沿用新格式。
+                suffix = info.get("suffix", "."+ext)
+                candidate = folder/(stems[index]+suffix)
+                info["suffix"] = suffix
             elif rename:
                 stem = _name(build_stem(label.stem,step.options,index//count+1)) + size_suffix(step.options,index%count)
                 candidate = folder/(stem+"."+ext)
@@ -438,6 +466,14 @@ class Planner:
             saved = f"{step.id}:s:{index}"
             step.saved.append(saved)
             plan.artifacts[saved] = {"label":target["path"],"ext":ext,"rel":rel,"source":""}
+            if ext not in DOCS:
+                plan.artifacts[saved].update(origin=info.get("origin",info["label"]),
+                                             suffix=Path(target["path"]).suffix)
+            if "match" in info:
+                plan.artifacts[saved]["match"] = info["match"]
+            if step.kind == "rename":
+                # 两个端口均基于新副本。匹配字段单独传递，不能参与输出位置判断。
+                info.update(plan.artifacts[saved])
             self.bounds[saved] = self.bounds[token]
 
     def _reserve(self,step,path,root,overwrite,owner,prior):

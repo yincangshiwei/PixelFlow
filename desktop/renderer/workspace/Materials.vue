@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {filePage} from './navigation'
 import {diagnostic} from '../i18n'
 import {FolderTree} from '@lucide/vue'
 import {singleMode,editingSingle,folderView,directory} from './mode'
@@ -33,7 +34,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
 <template>
 <header v-show="!editingSingle" class="materials">
  <div class="view-bar row">
-  <div v-if="singleMode" class="row"><Images/><b>{{$t("素材预览")}}</b><span class="count">{{items.length}}</span></div>
+  <div v-if="singleMode||filePage" class="row"><Images/><b>{{$t("素材预览")}}</b><span class="count">{{items.length}}</span></div>
   <div v-else class="stage-tabs row" :aria-label="$t('查看内容')">
    <button :aria-pressed="stage==='source'" :aria-label="$t('原始素材')" @click="stage='source'"><Files/>{{ $t("原始素材") }} <small>{{items.length}}</small></button>
    <button :aria-pressed="stage==='draft'" @click="stage='draft'"><Eye/>{{ $t("效果预览") }}</button>
@@ -83,7 +84,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
  <div><small>{{ $t("来源") }}</small><p>{{full(current)}}</p></div>
  <div v-if="current.rel"><small>{{ $t("相对目录") }}</small><p>{{current.rel}}</p></div>
  <div v-if="results&&focusedRow"><small>{{ $t("本批目标") }}</small><p>{{focusedRow.path}}</p><p>{{focusedRow.extra}}</p></div>
- <div v-else><small>{{ $t("预计输出") }}</small><p>{{currentTarget?.path||$t("未在当前处理范围内")}}</p><p>{{currentTarget?.extra}}</p></div>
+ <div v-else-if="!filePage"><small>{{ $t("预计输出") }}</small><p>{{currentTarget?.path||$t("未在当前处理范围内")}}</p><p>{{currentTarget?.extra}}</p></div>
  <div class="row"><button @click="copy(full(current))"><Copy/>{{ $t("复制源路径") }}</button><button v-if="!results" class="danger" :disabled="running" @click="dropEntries([current.id])"><Trash2/>{{ $t("移出列表") }}</button></div>
 </Modal>
 </template>

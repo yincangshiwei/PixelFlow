@@ -67,7 +67,7 @@ def _exclusive_move(source, destination):
         raise
 
 
-def _copy(source, destination, expected):
+def copy_verified(source, destination, expected, check=None):
     """独占提交前回读临时文件，防止跨卷移动出错后删除仅存的原图。"""
     digest = hashlib.sha256()
     pending = None
@@ -77,6 +77,8 @@ def _copy(source, destination, expected):
         ) as tmp:
             pending = Path(tmp.name)
             while chunk := src.read(1024 * 1024):
+                if check:
+                    check()
                 digest.update(chunk)
                 tmp.write(chunk)
             tmp.flush()
@@ -84,11 +86,15 @@ def _copy(source, destination, expected):
         with pending.open("rb") as copy:
             actual = hashlib.sha256()
             while chunk := copy.read(1024 * 1024):
+                if check:
+                    check()
                 actual.update(chunk)
         if digest.digest() != actual.digest():
             raise OSError("复制结果核对失败，已保留原图")
         _verify(source, expected)
         _directory(destination.parent)
+        if check:
+            check()
         _exclusive_move(pending, destination)
         pending = None
         return current_version(destination)
@@ -98,7 +104,7 @@ def _copy(source, destination, expected):
 
 
 def manage(materials, *, entry_id, source_version, path, action,
-           destination=None, auto_number=False, pending_source=None):
+           destination=None, auto_number=False, pending_source=None, check=None):
     source, = materials.select([entry_id])
     original = Path(source.path)
     if source.path != path or source.source_version != source_version:
@@ -138,14 +144,16 @@ def manage(materials, *, entry_id, source_version, path, action,
         candidate = target.with_name(component(f"{target.stem}_{number}{target.suffix}"))
     _verify(original, source_version)
     if action == "copy":
-        return {"path": str(candidate), "source_version": _copy(original, candidate, source_version)}
+        return {"path": str(candidate), "source_version": copy_verified(original, candidate, source_version, check)}
+    if check:
+        check()
     try:
         _exclusive_move(original, candidate)
         version = source_version
     except OSError as exc:
         if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
             raise
-        version = _copy(original, candidate, source_version)
+        version = copy_verified(original, candidate, source_version, check)
         try:
             _verify(original, source_version)
             _verify(candidate, version)

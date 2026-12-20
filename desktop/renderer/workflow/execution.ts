@@ -7,7 +7,7 @@ import {items,checked,selected,entryScope,acceptWrittenSource} from '../workspac
 import {inform,load,message,rawMessage,persist,popup} from '../shared/browser'
 import {log,allLogs,type LogText} from '../jobs/logs'
 import {workflowOpen,workflowRunning,nodePanelHidden} from './session'
-import {graph,revealNode,selectedId,loadFlow} from './document'
+import {graph,revealNode,selectedId,loadFlow,validFields} from './document'
 import {diagnostic,t} from '../i18n'
 import {nodeTitle,stepSummary,workflowInput} from '../../engine-text.mts'
 import type {WorkflowEvent,WorkflowJob,WorkflowPlan,WorkflowSummary} from '../../../contracts/responses.mts'
@@ -232,7 +232,7 @@ export async function stop(){
 }
 export async function run(retry=false){
  const plan=prepared.value
- if(workflowRunning.value||!plan)return
+ if(workflowRunning.value||!plan||!validFields())return
  if(retry?!canRetry.value:!canStart.value)return
  const prior=currentRun.value
  workflowRunning.value=true

@@ -13,6 +13,9 @@ import {nodeIcon,titles,typeName,isFeature,describe} from './nodes'
 import {workflowRunning} from './session'
 import {preview} from './execution'
 import NodeLinks from './NodeLinks.vue'
+import RenameRules from '../fileTools/RenameRules.vue'
+import {fileParameters} from '../fileTools/session'
+import {defaults as organizeDefaults} from '../fileTools/organize'
 import NodeOutput from './NodeOutput.vue'
 import DirectoryPicker from './DirectoryPicker.vue'
 import NodeStatus from './NodeStatus.vue'
@@ -25,15 +28,16 @@ async function browse(n:FlowNode){
  const path=await window.pixelHost?.chooseOutput()
  if(path&&!workflowRunning.value){checkpoint();n.params.path=path}
 }
-const profiles=computed(()=>node.value&&isFeature(node.value.kind)?profilesFor(node.value.kind):[])
+const profiles=computed(()=>node.value&&(isFeature(node.value.kind)||node.value.kind==='rename')?profilesFor(node.value.kind):[])
 function loadParams(n:FlowNode,event:Event){
- if(!isFeature(n.kind))return
+ if(!isFeature(n.kind)&&n.kind!=='rename')return
  const control=event.target as HTMLSelectElement
  const value=control.value
  control.value=''
  if(!value)return
  const profile=profiles.value[Number(value)]
- const data=value==='draft'?optionsFor(n.kind):value==='default'?defaults()[n.kind]:profile.data
+ const data=value==='draft'?(n.kind==='rename'?fileParameters('rename'):optionsFor(n.kind)):
+   value==='default'?(n.kind==='rename'?organizeDefaults('rename'):defaults()[n.kind]):profile.data
  checkpoint()
  n.params=clone(data)
  delete n.params.keep_matting
@@ -82,7 +86,11 @@ function change(n:FlowNode,key:string,value:string|boolean){
      <option value="default">{{ $t("默认预设") }}</option><option value="draft">{{ $t("复制当前功能草稿") }}</option>
      <option v-for="(p,i) in profiles" :key="p.name" :value="i">{{p.name}}</option>
     </select></div>
-    <div class="row spread"><p>{{describe(node,graph)}}</p><button @click="editingNode=node;popup='flow-node'"><SlidersHorizontal/>{{ $t("编辑完整参数") }}</button></div>
+    <div v-if="node.kind==='rename'" class="stack" @focusin="checkpoint" @input="node.preset=''" @change="node.preset=''">
+     <small>{{ $t('只另存副本，后续表格匹配沿用原始文件名。') }}</small>
+     <RenameRules :options="node.params"/>
+    </div>
+    <div v-else class="row spread"><p>{{describe(node,graph)}}</p><button @click="editingNode=node;popup='flow-node'"><SlidersHorizontal/>{{ $t("编辑完整参数") }}</button></div>
     <RuntimeLink v-if="node.kind==='transparent_image'" :model="node.params.matting_model"/>
     <RuntimeLink v-else-if="node.kind==='upscale'" :engine="node.params.engine"/>
    </template>

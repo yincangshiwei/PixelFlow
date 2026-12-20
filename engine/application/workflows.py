@@ -120,8 +120,8 @@ class Workflows:
         if plan.overwrites and not confirmed:
             raise ValueError("请核对工作流覆盖清单后确认")
         for step in plan.steps.values():
+            check_resources(step.resources)
             if step.kind in self.features.enabled:
-                check_resources(step.resources)
                 self.features.preflight(step.kind,step.options)
                 runtime = self.features.runtime
                 if runtime and runtime.snapshot(step.kind,step.options)!=step.runtime:

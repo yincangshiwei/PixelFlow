@@ -13,11 +13,11 @@ async function browse(){
 }
 </script>
 <template>
- <PathFields v-if="enabled(node)" group="flow" :policy="policy" :linked="linked" @browse="browse" @before-change="checkpoint"
+ <PathFields v-if="enabled(node)" group="flow" :file="node.kind==='rename'?'rename':undefined" :policy="policy" :linked="linked" @browse="browse" @before-change="checkpoint"
   :upstream="upstream" :inherit="route.inherit" :replacing="route.replacing" :subfolder="route.options.routing?label:undefined" :destination="destination"
   @inherit="change({routing:'auto',mode:'desktop'})" :disabled="workflowRunning"
   :matting="node.kind==='transparent_image'&&node.params.enable_matting">
-  <label v-if="route.inherit" :class="{danger:route.replacing}" :title="$t(route.replaceIssue||'逐个替换直接上游的同格式文件，沿用其路径和文件名')">
+  <label v-if="route.inherit&&node.kind!=='rename'" :class="{danger:route.replacing}" :title="$t(route.replaceIssue||'逐个替换直接上游的同格式文件，沿用其路径和文件名')">
    <input type="checkbox" :checked="route.replacing" :disabled="!!route.replaceIssue&&!route.replacing"
     @change="change({routing:route.replacing?'auto':'replace'})">{{ $t("覆盖上游文件") }} </label>
   <small v-if="route.replacing" class="danger">{{ $t("运行前需确认，原上游版本将被替换") }}</small>

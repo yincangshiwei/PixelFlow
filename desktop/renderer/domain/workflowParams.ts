@@ -5,6 +5,7 @@ import {imageSrFactors,marginError,scales} from './layout.ts'
 import {ben3Candidates} from './matting.ts'
 import type {Kind,FlowNode} from './workflow.ts'
 import {translate} from '../../locale.mts'
+import {separatorError} from '../fileTools/organize.ts'
 
 export type Text=(source:string,params?:unknown[])=>string
 export const original:Text=(source,params)=>translate(undefined,source,params)
@@ -30,6 +31,7 @@ export function requireRecord(raw:unknown,keys:string[],label:string|FlowMessage
 }
 
 export const choices:Record<string,string[]>={
+  group:['all','folder','prefix'],
   crop_mode:['ratio','fixed','auto','manual'],crop_anchor:positions,
   edge_color:['auto','black','white'],resize_mode:['long','short','fit','width','height'],
   format:documentFormats,target_format:[...imageFormats,'bmp','tiff'],
@@ -46,6 +48,7 @@ export const choices:Record<string,string[]>={
   boxUnit:['px','cm','percent'],anchor:positions,placement:['overlay','reserved']
 }
 export const ranges:Record<string,[number,number]>={
+  start:[0,99999],position:[0,255],delete:[0,255],
   min_quality:[1,95],min_width:[1,99999],min_height:[1,99999],rotate:[0,270],
   crop_x:[0,99999],crop_y:[0,99999],crop_w:[1,99999],crop_h:[1,99999],
   resize_w:[1,99999],resize_h:[1,99999],edge_tolerance:[0,64],
@@ -56,7 +59,7 @@ export const ranges:Record<string,[number,number]>={
   target_scale:[1,8],nr_intensity:[0,2],creativity:[0,8],count_per_page:[1,100],max_cols:[1,20],
   width_cm:[5,200],height_cm:[5,200],compress_target_kb:[10,102400],
   uniform_ratio_w:[1,10000],uniform_ratio_h:[1,10000],start_row:[1,99999],
-  match_column:[1,99999],data_column:[1,99999],excel_row_start:[1,99999],
+  prefix_part:[1,255],match_column:[1,100],data_column:[1,100],excel_row_start:[1,99999],
   matchColumn:[1,100],dataColumn:[1,100],startRow:[1,10000],opacity:[0,100],size:[8,200],minSize:[8,200],
   width:[.01,99999],height:[.01,99999],boxWidth:[.01,99999],boxHeight:[0,99999],margin:[0,99999],
   offsetX:[-99999,99999],offsetY:[-99999,99999],x:[0,99999],y:[0,99999]
@@ -95,7 +98,14 @@ export function checkParameters(raw:unknown,shape:object,kind:Kind):number{
       }
     }
     if(typeof value==='string'){
-      if(value.length>16384||value.includes('\0'))throw new FlowReadError({message:'参数「{0}」过长或含有非法字符',params})
+      if(kind==='rename'&&key==='prefix_separator'){
+        const error=separatorError(value)
+        if(error)throw Error(error)
+      }
+      // 旧模板每个前缀字段占五个字符，升级占位符不应挤占原有长度配额。
+      const measured=kind==='rename'&&key==='template'?value.replaceAll('{prefix}','{sku}'):value
+      const tooLong=kind==='rename'&&key!=='excel_file'?[...measured].length>512:value.length>16384
+      if(tooLong||value.includes('\0'))throw new FlowReadError({message:'参数「{0}」过长或含有非法字符',params})
       cost+=value.length
       const choicesForKey=key==='output_format'?
         (kind==='basic_process'?[...imageFormats,'bmp']:imageFormats):choices[key]
@@ -136,6 +146,10 @@ function layerError(layers:Layer[]){
 // These constraints affect execution only. Incomplete nodes can still be saved as a draft.
 export function parameterError({kind,params:p}:FlowNode):string{
   switch(kind){
+    case 'rename':
+      if(!p.template.trim()||/[{}]/.test(p.template.replace(/\{(name|original|folder|prefix|sku|n|excel)\}/g,'')))return '命名模板为空或包含未知字段'
+      if(p.template.includes('{excel}')&&(!validPath(p.excel_file)||!/[.]xls[xm]$/i.test(p.excel_file)))return '请选择本机 .xlsx 或 .xlsm 表格'
+      break
     case 'path':
       if(!validPath(p.path))return '需要填写绝对目录路径'
       break

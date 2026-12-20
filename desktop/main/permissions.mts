@@ -103,6 +103,8 @@ export function workflowPaths(flow:Record<string,unknown>){
       &&(!n.output.options||n.output.options.mode==='custom'&&n.output.options.routing!=='replace')){
       output.add(String(n.output.path).trim())
     }
+    if(n.kind==='rename'&&String(n.params.template).includes('{excel}')&&n.params.excel_file)
+      assets.add(n.params.excel_file)
     for(const path of externalFiles(n.params))assets.add(path)
   }
   return {workflow:[...directories],assets:[...assets],output:[...output]}

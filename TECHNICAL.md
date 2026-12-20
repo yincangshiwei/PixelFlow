@@ -42,6 +42,14 @@ flowchart TD
 3. 同步[工具目录](desktop/renderer/workspace/tools.ts)、[参数表单](desktop/renderer/features/FeatureFields.vue)和[格式联动](desktop/renderer/domain/formats.ts)。普通模式与对应节点共用处理器、校验、表单和预设，各自保存参数快照。路径和覆盖策略独立于功能参数。涉及消息变更时同步[协议与测试](contracts/README.md#复测)。
 4. 按[通用验收](docs/功能开发清单.md#每项交付时的通用验收)补有效与无效请求、输出计划、样图与回读断言。自动处理要用混合批次核对正常样本、不同程度的异常及需要复核的样本。分别验证单功能和适用的工作流路径，记录环境、结果和未测项，更新清单与使用说明。
 
+## 文件工具
+
+[设计与验收](docs/design/file-tools.md)记录质检、信息导出、分类归档、高级批量重命名和查重的处理边界。五个入口共用 [FileWorkspace](desktop/renderer/fileTools/FileWorkspace.vue)。[桌面宿主](desktop/main/file-tools.mts)校验所选范围、外部文件、输出目录和修改原件的授权，负责确认及进度通知。[应用服务](engine/application/file_tools.py)在后台分析并分页返回清单，按预览编号提交，按会话记录撤销。读取失败可保留错误行，复制前再次检查源文件版本及目标位置。
+
+批量模式通过 [OutputPanel](desktop/renderer/workspace/OutputPanel.vue) 和 [PathFields](desktop/renderer/workspace/PathFields.vue) 展示同一份策略。文件工具只向引擎传递适用的选项，禁止覆盖。按功能接入 [PresetBar](desktop/renderer/workspace/PresetBar.vue) 和[参数校验](engine/features/file_presets.py)，复用原有本机预设存储。文件工具的编号不加入图像处理器及旧版迁移列表。新增可调参数的工具时，核对默认值、预设往返和重启恢复，验收输出栏只展示适用选项。
+
+[工作流计划](engine/application/workflow_plan.py)复用[命名规则](engine/features/organize.py)生成副本目标。表格匹配来源与实际落盘路径分开传递。重命名原文件的入口只在单功能提供。工作流直接复制原件时复用[文件复制与校验](engine/adapters/source_files.py)，避免 RAW 和原始元数据经过重新编码。
+
 ## 六项功能的代码入口
 
 [功能目录](services/features/catalog.py)提供稳定 ID、预设版本和能力。[引擎功能注册](engine/features/registry.py)负责规范化、检查资源、组织预览和正式执行。[界面参数](desktop/renderer/domain/catalog.ts)分别供工作台草稿与节点参数使用。修改默认值时，同时检查新建草稿与迁移预设。

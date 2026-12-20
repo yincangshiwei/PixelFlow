@@ -32,6 +32,10 @@ try {
     node test/features.cjs
     node test/settings.cjs
     node test/preview.cjs
+    node test/file-tools.cjs
+    node test/file-presets.cjs
+    node test/rename-prefix.cjs
+    node test/inspection.cjs
     node test/geometry.cjs
     node test/geometry-retry.cjs
     node test/precision.cjs
@@ -117,6 +121,9 @@ try {
 | 调用 | 约定 |
 | --- | --- |
 | `hello`、`feature.list` | 启动时核对版本与长度。返回六项功能及默认参数。模型与放大后端的可用性在预览、规划和运行时另行检查 |
+| `files.analyze` | 传工具名、功能参数和 `entry_ids` 或 `all_entries`。导表、归档和改名副本另传与 `output.plan` 共用的 `policy`，禁止覆盖和混入独立路径。导表仅接受桌面或自定义目录。原地改名仅传 `options.in_place=true`，无输出策略。质检和查重只供核对 |
+| `files.execute / undo` | 确认后仅传最近预览的 `plan_id` 或本次会话最近一批原地改名的 `undo_id`。已成功的行更新素材版本，部分撤销可处理冲突后重试 |
+| `files.status / cancel` | 传 `job_id` 查询进度或请求取消。完成后按 `offset` 分页读取行，取消不会回滚已提交文件 |
 | `import.add / references / remove / clear / refresh` | 添加已授权的绝对路径，递归目录并保留相对路径，支持 HTML、DOCX、PDF 抽图。外部引用另行确认。刷新返回条目版本并使旧计划失效，需同步重算清单及关联页面预览 |
 | `single.apply` | 按 entry_id、source_version 和可选 edit_id 核对输入，应用单图工具，返回全尺寸副本的 edit_id、尺寸、格式和提示。独立于批次续跑记录 |
 | `single.info / single.save` | 宿主核对原件、覆盖能力与目标版本，由用户选择路径并确认替换。写入前再次校验原图和目标，提交后返回路径与版本 |
@@ -124,7 +131,7 @@ try {
 | `preview.request` | 指定条目及源版本、原图或草稿、选项、视口和 revision。单图与 `metadata.read` 可传 edit_id 读取已应用的步骤。排版同时传 entry_ids 或 all_entries。基础处理启用压缩时，单张按实际编码试压，宫格和列表传 `viewport.encoding_preview: false` 跳过试压。相同 slot 的新版本会取消旧预览 |
 | `preview.cancel` | 按 slot 和 revision 取消排队或计算中的预览。返回 cancelling，原请求单独返回 cancelled。ImageSR 会终止该次推理，其他位置的预览和正式批处理不受影响 |
 | `result.open`、`workflow.open` | 用成功记录和文件版本回读实际产物。单功能区分 main、matting 和 source，工作流按 run_id 和已提交路径定位。文档页码从 0 开始 |
-| `preset.list / load / save / delete` | 传 feature_id 与 schema_version。default 为只读出厂值。重名保存需 overwrite。显式导入旧字段时传 legacy，未知键报错。内容与选中项一起原子更新至 `presets/<feature_id>/library.json` |
+| `preset.list / load / save / delete` | 传 feature_id 与 schema_version。文件工具使用 `check`、`info`、`archive`、`rename`、`dedupe` 与版本 1，规则不含输出策略或原地操作。default 为只读出厂值。重名保存需 overwrite。显式导入旧字段时传 legacy，未知键报错。内容与选中项一起原子更新至 `presets/<feature_id>/library.json` |
 | `preset.peek / validate / rename`、`migration.import / latest / undo` | 预读、校验和改名按功能分区。迁移显式指定目录，撤销使用 migration_id。保留旧文件与备份 |
 | `metadata.read`、`font.list`、`asset.info` | 按条目和源版本读取元数据，查询本机字体及获授权图片的尺寸等信息 |
 | `output.plan` | 传有序 entry_ids 或 all_entries、选项和策略。返回 plan_id、confirm_required 以及 targets。桌面和自定义模式均由宿主提供已解析 root_dir。原图目录按每个输入的父目录决定。客户端在编辑后应立即丢弃旧计划，服务在重规划、导入变更或载入预设时使旧计划失效 |

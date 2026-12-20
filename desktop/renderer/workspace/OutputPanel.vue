@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {FolderOutput,ListChecks,TriangleAlert,ChevronDown,ChevronUp} from '@lucide/vue'
-import {atSource,modes} from '../domain/plan'
-import {full} from '../domain/catalog'
+import {atSource,modes,planPolicy} from '../domain/plan'
+import {fileOutput} from '../fileTools/session'
+import {fileBusy} from './navigation'
+import {full,join} from '../domain/catalog'
 import {formatLabel} from '../domain/formats'
 import FormatField from '../features/FormatField.vue'
 import PathFields from './PathFields.vue'
@@ -32,6 +34,13 @@ const pages=computed(()=>Math.ceil(targets.value.length/pageSize))
 const pageRows=computed(()=>targets.value.slice(page.value*pageSize,(page.value+1)*pageSize))
 watch([popup,targets],()=>{page.value=0})
 watch(page,()=>list.value?.scrollTo(0,0))
+const fileFolder=computed(()=>{
+  if(!fileOutput.value)return ''
+  const settings=planPolicy(policy,fileOutput.value)
+  if(settings.mode==='copy')return translate(modes.copy)
+  if(!settings.root_dir)return ''
+  return settings.auto_subfolder?join(settings.root_dir,'PixelFlow_output'):settings.root_dir
+})
 const source=computed(()=>atSource(policy))
 const overwrite=computed(()=>policy.mode==='overwrite'||(!source.value&&policy.replace))
 const destination=computed(()=>policy.mode==='custom'?policy.custom.trim():translate(modes[policy.mode]))
@@ -43,24 +52,31 @@ async function browse(){
 <template>
 <section class="output pane">
  <header class="panel-head">
-  <h2><button class="output-toggle quiet" :aria-expanded="!collapsed" aria-controls="output-options output-fields output-target"
+  <h2><button class="output-toggle quiet" :aria-expanded="!collapsed" :aria-controls="fileOutput?'output-fields output-target':'output-options output-fields output-target'"
     :aria-label="(collapsed?$t('展开输出设置'):$t('收起输出设置'))" @click="collapsed=!collapsed">
     <FolderOutput/>{{ $t("输出设置") }} <span><ChevronUp v-if="collapsed"/><ChevronDown v-else/>{{collapsed?$t("展开"):$t("收起")}}</span>
   </button></h2>
-  <div v-if="collapsed" class="output-summary" :title="issue||currentTarget?.path||destination">
+  <div v-if="collapsed&&fileOutput" class="output-summary">
+   <span class="summary-dir" :title="fileFolder">{{fileFolder||$t('请填写输出目录')}}</span>
+  </div>
+  <div v-else-if="collapsed" class="output-summary" :title="issue||currentTarget?.path||destination">
    <b>{{$t(formatLabel(feature,drafts[feature]))}}</b>
    <span v-if="overwrite" class="warning">{{policy.mode==='overwrite'?$t("覆盖原图"):$t("覆盖同名")}}</span>
    <span v-if="issue" class="summary-issue error" role="status"><TriangleAlert/>{{issue}}</span>
    <span v-else-if="policy.mode!=='overwrite'" class="summary-dir">{{destination}}</span>
   </div>
-  <div id="output-options" v-show="!collapsed" class="row">
+  <div v-if="!fileOutput" id="output-options" v-show="!collapsed" class="row">
    <FormatField :label="$t('格式')" :feature="feature" :params="drafts[feature]" :disabled="running"/>
    <button class="quiet" @click="popup='plan'"><ListChecks/>{{ $t("输出清单") }}</button>
   </div>
  </header>
- <PathFields v-show="!collapsed" :policy="policy" :disabled="running"
-             :matting="feature==='transparent_image'&&drafts.transparent_image.enable_matting" @browse="browse"/>
- <div id="output-target" v-show="!collapsed" class="destination" :class="{danger:issue}" :title="issue||currentTarget?.path">
+ <PathFields v-show="!collapsed" :policy="policy" :file="fileOutput" :disabled="running||fileBusy"
+             :matting="!fileOutput&&feature==='transparent_image'&&drafts.transparent_image.enable_matting" @browse="browse"/>
+ <div v-if="fileOutput" id="output-target" v-show="!collapsed" class="destination" :class="{danger:!fileFolder}" :title="fileFolder">
+   <template v-if="fileFolder"><small>{{ $t('预计') }}</small>{{fileFolder}}</template>
+   <span v-else>{{ $t('请填写输出目录') }}</span>
+ </div>
+ <div v-else id="output-target" v-show="!collapsed" class="destination" :class="{danger:issue}" :title="issue||currentTarget?.path">
    <span v-if="issue">{{issue}}
     <button v-if="permissionNeeded==='output'" class="link" @click="authorizeOutput">{{ $t("确认路径") }}</button>
     <button v-if="permissionNeeded==='assets'" class="link" @click="authorizeAssets">{{ $t("确认引用") }}</button>

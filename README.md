@@ -18,6 +18,9 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 | 想完成的任务 | 操作说明与截图 |
 | --- | --- |
+| 检查规格、筛出坏图、按列导出 Excel | [图片质检与信息导出](docs/features/inspection.md) |
+| 按日期或方向分目录、按文件名前缀分组编号或按表格改名、撤销原地改名 | [分类归档与高级批量重命名](docs/features/organize.md) |
+| 对比重复和近似图片、勾选要保留的素材 | [图片查重](docs/features/dedupe.md) |
 | 去背景、裁透明边、统一尺寸和留白 | [透明图处理](docs/features/transparent.md) · [抠图模型配置](docs/settings.md#抠图模型配置) |
 | 旋转翻转、裁剪、一次生成多种尺寸、精准压缩、转格式、改 DPI、批量编号 | [基础处理](docs/features/basic.md) |
 | 按倍率放大图片，保留透明通道 | [高清放大](docs/features/upscale.md) |
@@ -28,7 +31,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 ## 使用 Windows x64 版
 
-当前维护的 Electron 桌面版为 **2.0.0-rc.2**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
+当前维护的 Electron 桌面版为 **2.0.0-rc.3**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
 
 运行下载的程序前，可用可信仓库中的[离线核验工具](tools/release/README.md#离线核验)检查 Windows 安装包或 ZIP。作者签名版启动时也会核对发行文件。进入 **关于 → 版本信息** 可查看发行标识及完整许可协议。自行构建标准版无需作者私钥。
 

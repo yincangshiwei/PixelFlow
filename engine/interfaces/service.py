@@ -3,11 +3,13 @@ import hashlib
 import logging
 from collections import OrderedDict
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from core.diagnostics import describe_error
 
 from services.features.transparent_service import FEATURE_ID
 from engine.features.registry import Features
+from engine.features import file_presets
 from engine.adapters.state import current_version
 from engine.adapters.runtime import Runtime
 from engine.adapters.runtime_monitor import RuntimeMonitor
@@ -18,10 +20,11 @@ from engine.adapters.previews import Previews
 from engine.adapters.materials import Materials
 from engine.adapters.single import SingleEdits
 from engine.adapters.source_files import create_folder, manage, named_sources
-from engine.adapters.paths import io_path
+from engine.adapters.paths import io_path, resolved_path
 from engine.adapters.presets import Presets
 from engine.adapters.migration import Migration
 from engine.application.batches import Batches
+from engine.application.file_tools import FileTools
 from engine.application.workflows import Workflows
 from engine.application.output_plan import OutputPolicy
 from engine.domain.batch import Plan
@@ -47,6 +50,10 @@ class Engine:
         self.libraries = {f: Presets(data_dir, f, self.features.normalizer(f)) for f in ids}
         self.presets = self.libraries[FEATURE_ID]
         self.migration = Migration(data_dir, self.libraries)
+        # 文件工具仅加入预设接口，不扩展处理器、日志、会话或旧版目录迁移的范围。
+        file_data_dir = resolved_path(data_dir)
+        self.file_libraries = {f: Presets(file_data_dir, f, partial(file_presets.normalize, f))
+                               for f in file_presets.FILE_PRESETS}
         self.journals = {f: Journal(data_dir, f) for f in ids}
         self.journal = self.journals[FEATURE_ID]
         self.history = History(data_dir,ids)
@@ -73,6 +80,7 @@ class Engine:
                                parallel=process is None, features=self.features,
                                protect_target=self.materials.protect_target)
         self.workflows = Workflows(data_dir, self.features, self.materials, lambda e: publish("workflow.event", e))
+        self.files = FileTools(self.materials, self.batches.needs_source)
         self.monitor = RuntimeMonitor(self.runtime, self.features.compute,
                                       lambda: self.runtime.busy or self.batches.busy or self.workflows.busy)
         self._plan: Plan | None = None
@@ -83,6 +91,7 @@ class Engine:
     def close(self):
         self.monitor.close()
         self.previews.cancel()
+        self.files.close()
         self.workflows.close()
         self.batches.close()
         self.previews.close()
@@ -139,9 +148,22 @@ class Engine:
 
     def _dispatch(self, method, params, check_size, preview):
         feature = params.pop("feature_id", FEATURE_ID)
-        if feature not in self.journals:
+        file_preset = method.startswith("preset.") and feature in self.file_libraries
+        if feature not in self.journals and not file_preset:
             raise ValueError("该功能尚未接入无界面引擎")
         params.pop("schema_version", None)
+        if method == "files.status":
+            return self.files.status(check_size, **params)
+        if method == "files.cancel":
+            return self.files.cancel(**params)
+        if self.files.busy and (method in MATERIAL_CHANGES or method in (
+                "file.manage", "file.mkdir", "batch.start", "batch.resume", "output.plan",
+                "workflow.plan", "workflow.start", "workflow.retry", "workflow.agentPlan", "workflow.agentStart",
+                "runtime.start", "migration.import", "migration.undo", "single.apply", "single.save")):
+            raise ValueError("请等待当前任务完成")
+        if method in MATERIAL_CHANGES or (method == "file.manage" and params.get("action") in ("rename", "move", "trash")) or method in ("batch.start", "batch.resume",
+                "workflow.start", "workflow.retry", "workflow.agentStart", "single.save"):
+            self.files.invalidate()
         scheduling = (method == "runtime.update" and params["patch"]
                       and params["patch"].keys() <= {"batchAcceleration", "mattingIdle"})
         if method in MATERIAL_CHANGES or method in ("migration.import","migration.undo","workflow.plan"):
@@ -152,6 +174,14 @@ class Engine:
             params["entry_ids"] = self.materials.all_ids(params.pop("all_entries"))
         if method == "output.plan" and "entry_ids" not in params:
             raise ValueError("请指定处理范围")
+        if method in ("files.analyze", "files.execute", "files.undo"):
+            if self.files.busy or self.batches.busy or self.workflows.busy or self.runtime.busy:
+                raise ValueError("请等待当前任务完成")
+            if method != "files.analyze":
+                self._plan = self.workflows.prepared = None
+                self._outputs.pending.clear()
+                self._imports.pending.clear()
+            return self.files.start(method, params)
         if method in ("batch.start","batch.resume","runtime.update","runtime.start","migration.import","migration.undo") and self.workflows.busy:
             raise ValueError("请等待当前工作流结束")
         if method.startswith("workflow."):
@@ -187,7 +217,7 @@ class Engine:
         if method == "import.page":
             return self._imports.read(params["cursor"], check_size)
         if method in ("file.mkdir", "file.manage"):
-            if params.get("action") != "properties" and (self.batches.busy or self.workflows.busy):
+            if params.get("action") in ("rename", "move", "trash") and (self.batches.busy or self.workflows.busy):
                 raise ValueError("请等待当前任务完成")
             if method == "file.mkdir":
                 return create_folder(**params)
@@ -301,12 +331,22 @@ class Engine:
             return (self.migration.import_legacy(**params) if method == "migration.import"
                     else self.migration.undo(**params))
         if method.startswith("preset."):
-            library = self.libraries[feature]
+            library = self.file_libraries[feature] if file_preset else self.libraries[feature]
+            # 保存（含导入）也会选中该预设，删除当前预设会回到默认参数。
+            changes_options = file_preset and method in ("preset.load", "preset.save", "preset.delete")
+            if changes_options and self.files.busy:
+                raise ValueError("请等待当前任务完成")
+            if file_preset and method != "preset.validate":
+                if resolved_path(library.path) != library.path:
+                    raise ValueError(f"目录不可用或已重定向 {library.path.parent}")
             commands = {"preset.list": library.list, "preset.save": library.save,
                         "preset.load": library.load, "preset.delete": library.delete,
                         "preset.peek":library.peek, "preset.rename":library.rename,
                         "preset.validate":library.validate}
-            return commands[method](**params)
+            result = commands[method](**params)
+            if changes_options:
+                self.files.invalidate()
+            return result
         if method == "output.plan":
             sources = self.materials.select(params["entry_ids"])
             if params.get("output_names"):

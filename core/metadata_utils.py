@@ -8,12 +8,14 @@ Windows 资源管理器中的「标记」对应 Keywords / XPKeywords，多值�
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import ExifTags, Image
 from PIL.PngImagePlugin import PngInfo
 
 from engine.adapters.output_commit import commit_file
@@ -230,6 +232,18 @@ def fields_for_format(fmt: str) -> tuple[str, ...]:
     return FORMAT_META_FIELDS.get(fmt, FIELD_KEYS)
 
 
+def capture_date(exif: Image.Exif) -> str:
+    """归档和信息表共用拍摄日期，缺失时不推断修改日期。"""
+    tag = ExifTags.Base.DateTimeOriginal
+    value = exif.get_ifd(ExifTags.IFD.Exif).get(tag) or exif.get(tag)
+    if isinstance(value, str) and (match := re.fullmatch(r"(\d{4}):(\d\d):(\d\d)(?: .*)?", value.strip())):
+        try:
+            return date(*map(int, match.groups())).isoformat()
+        except ValueError:
+            pass
+    return ""
+
+
 def read_image_metadata(path: str | Path) -> dict[str, Any]:
     """
     读取图片现有元数据，供单图模式回填面板。
@@ -274,67 +288,73 @@ def read_image_metadata(path: str | Path) -> dict[str, Any]:
         return result
 
     try:
-        # PNG tEXt
-        info = getattr(img, "info", {}) or {}
-        if isinstance(info, dict):
-            def _info_get(*names: str) -> str:
-                for n in names:
-                    v = info.get(n)
-                    if v is None:
-                        continue
-                    if isinstance(v, bytes):
-                        try:
-                            return v.decode("utf-8", errors="replace")
-                        except Exception:
-                            return decode_xp_string(v)
-                    s = str(v).strip()
-                    if s:
-                        return s
-                return ""
-
-            result["title"] = _info_get("Title", "title") or result["title"]
-            result["description"] = _info_get("Description", "description", "Comment") or result["description"]
-            result["author"] = _info_get("Author", "author") or result["author"]
-            result["copyright"] = _info_get("Copyright", "copyright") or result["copyright"]
-            result["keywords"] = _info_get("Keywords", "keywords") or result["keywords"]
-
-        # EXIF / XP
-        try:
-            exif = img.getexif()
-        except Exception:
-            exif = None
-
-        if exif:
-            xp_title = decode_xp_string(exif.get(TAG_XP_TITLE))
-            xp_subject = decode_xp_string(exif.get(TAG_XP_SUBJECT))
-            xp_comment = decode_xp_string(exif.get(TAG_XP_COMMENT))
-            xp_author = decode_xp_string(exif.get(TAG_XP_AUTHOR))
-            xp_kw = decode_xp_string(exif.get(TAG_XP_KEYWORDS))
-            desc = exif.get(TAG_IMAGE_DESCRIPTION)
-            artist = exif.get(TAG_ARTIST)
-            copyright_ = exif.get(TAG_COPYRIGHT)
-
-            if not result["title"]:
-                result["title"] = xp_title or xp_subject or ""
-            if not result["description"]:
-                if isinstance(desc, bytes):
-                    desc = desc.decode("utf-8", errors="replace")
-                result["description"] = (str(desc).strip() if desc else "") or xp_comment
-            if not result["author"]:
-                if isinstance(artist, bytes):
-                    artist = artist.decode("utf-8", errors="replace")
-                result["author"] = xp_author or (str(artist).strip() if artist else "")
-            if not result["copyright"]:
-                if isinstance(copyright_, bytes):
-                    copyright_ = copyright_.decode("utf-8", errors="replace")
-                result["copyright"] = str(copyright_).strip() if copyright_ else ""
-            if not result["keywords"]:
-                result["keywords"] = xp_kw or ""
-
-        result["keywords"] = normalize_keywords(result["keywords"])
+        result.update(read_loaded_metadata(img))
     finally:
         img.close()
+    return result
 
+
+def read_loaded_metadata(img: Image.Image) -> dict[str, str]:
+    """复用已解码的图片读取常用文本字段，图像生命周期由调用方管理。"""
+    result = dict.fromkeys(FIELD_KEYS, "")
+    # PNG tEXt
+    info = getattr(img, "info", {}) or {}
+    if isinstance(info, dict):
+        def _info_get(*names: str) -> str:
+            for n in names:
+                v = info.get(n)
+                if v is None:
+                    continue
+                if isinstance(v, bytes):
+                    try:
+                        return v.decode("utf-8", errors="replace")
+                    except Exception:
+                        return decode_xp_string(v)
+                s = str(v).strip()
+                if s:
+                    return s
+            return ""
+
+        result["title"] = _info_get("Title", "title") or result["title"]
+        result["description"] = _info_get("Description", "description", "Comment") or result["description"]
+        result["author"] = _info_get("Author", "author") or result["author"]
+        result["copyright"] = _info_get("Copyright", "copyright") or result["copyright"]
+        result["keywords"] = _info_get("Keywords", "keywords") or result["keywords"]
+
+    # EXIF / XP
+    try:
+        exif = img.getexif()
+    except Exception:
+        exif = None
+
+    if exif:
+        xp_title = decode_xp_string(exif.get(TAG_XP_TITLE))
+        xp_subject = decode_xp_string(exif.get(TAG_XP_SUBJECT))
+        xp_comment = decode_xp_string(exif.get(TAG_XP_COMMENT))
+        xp_author = decode_xp_string(exif.get(TAG_XP_AUTHOR))
+        xp_kw = decode_xp_string(exif.get(TAG_XP_KEYWORDS))
+        desc = exif.get(TAG_IMAGE_DESCRIPTION)
+        artist = exif.get(TAG_ARTIST)
+        copyright_ = exif.get(TAG_COPYRIGHT)
+
+        if not result["title"]:
+            result["title"] = xp_title or xp_subject or ""
+        if not result["description"]:
+            if isinstance(desc, bytes):
+                desc = desc.decode("utf-8", errors="replace")
+            result["description"] = (str(desc).strip() if desc else "") or xp_comment
+        if not result["author"]:
+            if isinstance(artist, bytes):
+                artist = artist.decode("utf-8", errors="replace")
+            result["author"] = xp_author or (str(artist).strip() if artist else "")
+        if not result["copyright"]:
+            if isinstance(copyright_, bytes):
+                copyright_ = copyright_.decode("utf-8", errors="replace")
+            result["copyright"] = str(copyright_).strip() if copyright_ else ""
+        if not result["keywords"]:
+            result["keywords"] = xp_kw or ""
+
+    result["keywords"] = normalize_keywords(result["keywords"])
     return result
 
 

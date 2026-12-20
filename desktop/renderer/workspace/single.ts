@@ -6,7 +6,7 @@ import {previousMode,visible,gridZoom} from './gallery'
 import {editIds,singleMode,editingSingle,singleBusy,singleTrial,unsaved,savedImages,directory,folderView,folderOnly,recursive} from './mode'
 import {runtime,operation,mattingProblem} from './runtimeSettings'
 import {mattingBlocked} from './mattingSession'
-import {activeShortcut,currentTools,navigationOrder,previewKey} from './navigation'
+import {activeShortcut,currentTools,navigationOrder,previewKey,fileBusy} from './navigation'
 import {defaultFeature,firstPage} from './tools'
 import {renderKey,chosen} from './presets'
 import {changedSingleParams} from '../domain/singleParams'
@@ -172,7 +172,7 @@ watch(()=>drafts[feature.value],()=>{
 },{deep:true,flush:'sync'})
 
 export function switchMode(single:boolean){
- if(single===singleMode.value||!ready.value||singleBusy.value||running.value||workflowRunning.value||workflowOpen.value||popup.value)return
+ if(fileBusy.value||single===singleMode.value||!ready.value||singleBusy.value||running.value||workflowRunning.value||workflowOpen.value||popup.value)return
  if(single){
   batch=snapshot()
   singleMode.value=true;previewKey.value='';activeShortcut.value=''

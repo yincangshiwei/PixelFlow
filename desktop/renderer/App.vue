@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import {computed,watch,watchEffect,onMounted,onBeforeUnmount} from 'vue'
+import {defineAsyncComponent,computed,watch,watchEffect,onMounted,onBeforeUnmount} from 'vue'
 import {Moon,Sun,Settings as SettingsIcon,PanelRightClose,PanelRightOpen} from '@lucide/vue'
 import Navigation from './workspace/Navigation.vue'
 import PlannedWorkspace from './workspace/PlannedWorkspace.vue'
-import {plannedPage} from './workspace/navigation'
+const FileWorkspace=defineAsyncComponent(()=>import('./fileTools/FileWorkspace.vue'))
+import {plannedPage,filePage,fileBusy} from './workspace/navigation'
+import {fileOutput} from './fileTools/session'
 import ImportSurface from './workspace/ImportSurface.vue'
 import Settings from './workspace/Settings.vue'
 import BatchAcceleration from './workspace/BatchAcceleration.vue'
@@ -28,6 +30,7 @@ import {singleMode,editingSingle,singleBusy} from './workspace/mode'
 import ModeSwitch from './workspace/ModeSwitch.vue'
 import {importing} from './workspace/imports'
 import {ready} from './workspace/editor'
+const showOutput=computed(()=>!plannedPage.value&&!singleMode.value&&(!filePage.value||!!fileOutput.value))
 const inspectorHidden=computed({
  get:()=>workflowOpen.value?nodePanelHidden.value:toolHidden.value,
  set:v=>{if(workflowOpen.value)nodePanelHidden.value=v;else toolHidden.value=v}
@@ -43,7 +46,7 @@ function selectShortcut(e:KeyboardEvent){
  if(!(target instanceof HTMLElement)||target.isContentEditable||target.closest('textarea,input:not([type=checkbox],[type=radio],[type=range]),select[multiple]'))return
  // 全局拦下 Chromium 的整页文字全选，包括会截断冒泡的右键菜单。
  e.preventDefault()
- if(e.repeat||singleMode.value||popup.value||workflowOpen.value||plannedPage.value||mode.value==='single'||running.value)return
+ if(e.repeat||singleMode.value||popup.value||workflowOpen.value||plannedPage.value||fileBusy.value||mode.value==='single'||running.value)return
  if(!target.closest('.studio')&&!(target===document.body&&document.querySelector('.studio:hover')))return
  window.getSelection()?.removeAllRanges()
  selectAll()
@@ -58,7 +61,7 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
   <svg width="29" height="29" viewBox="0 0 28 28" aria-hidden="true"><path fill="currentColor" d="M2 2h16.5a8 8 0 1 1 0 16H14l-5 7V12h9.5a2 2 0 0 0 0-4H2Z"/><path fill="currentColor" opacity=".58" d="M2 12h4.8v8.3L2 26Z"/></svg>
   {{product.NAME}}
  </div>
- <ModeSwitch v-if="!workflowOpen" :disabled="!ready||running||singleBusy||importing"/>
+ <ModeSwitch v-if="!workflowOpen" :disabled="!ready||running||singleBusy||importing||fileBusy"/>
  <Navigation/>
  <div class="row toolbar">
   <button v-if="!singleMode||editingSingle" class="icon quiet inspector-toggle" :aria-expanded="!inspectorHidden" :aria-label="(inspectorHidden?$t('展开操作栏'):$t('收起操作栏'))"
@@ -74,6 +77,7 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
 <Workflow v-if="workflowOpen" @resize="drag($event,'dock')" @reset-dock="resetDock"/>
 <template v-else>
 <PlannedWorkspace v-if="plannedPage" :key="plannedPage.id" :tool="plannedPage" :collapsed="inspectorHidden" @browse="popup='tools'"/>
+<FileWorkspace v-else-if="filePage" :key="filePage.id" :tool="filePage" :collapsed="inspectorHidden"/>
 <main v-else :style="singleMode&&!editingSingle?{gridTemplateColumns:'minmax(0,1fr)'}:panes" :class="{'inspector-hidden':inspectorHidden||singleMode&&!editingSingle,'single-workspace':singleMode}">
  <Studio/>
  <div class="gutter right" :title="$t('拖动调整参数栏宽度，双击恢复')" @pointerdown="drag($event,'right')" @dblclick="sizes.right=0"></div>
@@ -81,12 +85,12 @@ onBeforeUnmount(()=>window.removeEventListener('keydown',selectShortcut,true))
  <Inspector v-show="stage!=='results'" :locked="running||singleBusy"/>
 </main>
 <!-- Keep the settings maintenance log dialog available independently of the output controls. -->
-<div v-show="!plannedPage&&!singleMode" class="dock" :class="{folded:outputCollapsed}">
+<div v-show="showOutput" class="dock" :class="{folded:outputCollapsed}">
  <div class="dock-resize" :title="$t('拖动调整下方面板高度，双击恢复')" @pointerdown="drag($event,'dock')" @dblclick="resetDock"></div>
- <OutputPanel v-if="!plannedPage&&!singleMode" v-model:collapsed="outputCollapsed"/><LogPanel/>
+ <OutputPanel v-if="showOutput" v-model:collapsed="outputCollapsed"/><LogPanel/>
 </div>
 <SingleActions v-if="singleMode"/>
-<Actions v-else-if="!plannedPage"/>
+<Actions v-else-if="!plannedPage&&!filePage"/>
 </template>
 <AppStatus/>
 <div class="toast" v-if="notice&&!popup" role="status">{{$t(notice)}}</div>

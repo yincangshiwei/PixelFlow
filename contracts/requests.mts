@@ -16,6 +16,11 @@ export interface Requests {
   "import.clear": Record<string, never>
   "file.manage": { entry_id: string, source_version: string, path: string, action: "properties" | "rename" | "copy" | "move" | "trash", destination?: string, auto_number?: boolean }
   "file.mkdir": { parent: string, name: string }
+  "files.analyze": { tool: "check" | "info" | "archive" | "rename" | "dedupe", options: Record<string, unknown>, policy?: Policy, entry_ids?: string[], all_entries?: string }
+  "files.execute": { plan_id: string }
+  "files.undo": { undo_id: string }
+  "files.status": { job_id: string, offset?: number }
+  "files.cancel": { job_id: string }
   "preset.list": { feature_id: string, schema_version: 1 }
   "preset.load": { feature_id: string, schema_version: 1, name: string }
   "preset.save": { feature_id: string, schema_version: 1, name: string, options: Record<string, unknown>, overwrite?: boolean, legacy?: boolean }

@@ -1,3 +1,4 @@
+import {defaults as fileDefaults,upgradeRename} from '../fileTools/organize.ts'
 import {advancedUpscale,catalog,clone,defaults,features,imageSrDefaults,type Feature} from './catalog.ts'
 import {setOutputFormat} from './formats.ts'
 import {modes,policyDefaults,type Policy} from './plan.ts'
@@ -9,7 +10,7 @@ import {maskDefaults} from './matting.ts'
 import {inputs,portError,portIssue} from './workflowPorts.ts'
 export {inputs,ports,outputType,type InputPort} from './workflowPorts.ts'
 
-export type Kind=Feature|'source'|'folder'|'path'|'output'
+export type Kind=Feature|'rename'|'source'|'folder'|'path'|'output'
 export type OutputOptions=Pick<Policy,'mode'|'sub'|'keep'|'replace'|'matting'>&{routing?:'auto'|'local'|'replace'}
 export type NodeOutput={enabled:boolean,path:string,name:string,options?:OutputOptions}
 export type FlowNode={id:string,kind:Kind,x:number,y:number,params:Record<string,any>,preset:string,output:NodeOutput}
@@ -17,7 +18,7 @@ export type Port='result'|'saved'
 export type Edge={from:string,port:Port,to:string,input:string}
 export type Flow={version:2,name:string,nodes:FlowNode[],edges:Edge[]}
 
-const extraNames={source:'当前素材',folder:'读取图片目录',path:'目录路径',output:'输出保存'}
+const extraNames={rename:'高级批量重命名',source:'当前素材',folder:'读取图片目录',path:'目录路径',output:'输出保存'}
 const kinds=new Set<string>([...features,...Object.keys(extraNames)])
 const nodeLimit=128
 function title(kind:Kind){
@@ -41,9 +42,11 @@ export function renameLock(flow:Flow,node:FlowNode){
   return ''
 }
 export function usesBatchNames(flow:Flow,node:FlowNode){
-  return node.kind==='basic_process'&&!!node.params.enable_rename&&!renameLock(flow,node)
+  return node.kind==='rename'||node.kind==='basic_process'&&!!node.params.enable_rename&&!renameLock(flow,node)
 }
 export function nodeParameterError(flow:Flow,node:FlowNode){
+  if(node.kind==='rename'&&renameOverwrite(outputOptions(node.output)))
+    return '重命名节点仅支持另存副本'
   if(node.kind==='basic_process'&&node.output.enabled&&keepsInputName(flow,node)
       &&node.params.geometry?.enable_resize&&node.params.sizes?.length)
     return '多规格输出不能覆盖原图，请选择另存位置'
@@ -53,13 +56,14 @@ export function nodeParameterError(flow:Flow,node:FlowNode){
   return parameterError(node)
 }
 function defaultOutput(kind:Kind,legacy=false):NodeOutput{
-  const enabled=Object.hasOwn(catalog,kind)
+  const enabled=kind==='rename'||Object.hasOwn(catalog,kind)
   if(legacy||(!enabled&&kind!=='output'))return {enabled:false,path:'',name:title(kind)}
   const {mode,sub,keep,replace,matting}=policyDefaults()
   return {enabled,path:'',name:title(kind),options:{mode,sub,keep,replace,matting,routing:'auto'}}
 }
 function initial(kind:Kind):FlowNode['params']{
   switch(kind){
+    case 'rename':return fileDefaults('rename')
     case 'source':return {selected:false}
     case 'folder':return {}
     case 'path':return {path:''}
@@ -95,6 +99,9 @@ const nodeFields=['id','kind','x','y','params','preset']
 const edgeFields=['from','to','input']
 const outputFields=['enabled','path','name']
 const outputFlags=['sub','keep','replace','matting']
+function renameOverwrite(options:OutputOptions){
+  return options.mode==='overwrite'||options.replace||options.routing==='replace'
+}
 function checkOutput(raw:unknown,kind:Kind){
   const configured=raw!==null&&typeof raw==='object'&&Object.hasOwn(raw,'options')
   requireRecord(raw,configured?[...outputFields,'options']:outputFields,'节点输出')
@@ -109,7 +116,9 @@ function checkOutput(raw:unknown,kind:Kind){
   const {enabled,path,name}=raw
   if(typeof enabled!=='boolean'||typeof path!=='string'||typeof name!=='string'||
       path.length>16384||name.length>240||path.includes('\0')||name.includes('\0'))throw Error('节点输出配置无效')
-  if(enabled&&!Object.hasOwn(catalog,kind))throw Error('仅处理功能节点支持独立输出')
+  if(kind==='rename'&&!enabled)throw Error('重命名节点需要独立输出')
+  if(kind==='rename'&&configured&&renameOverwrite(raw.options))throw Error('重命名节点仅支持另存副本')
+  if(enabled&&kind!=='rename'&&!Object.hasOwn(catalog,kind))throw Error('仅处理功能节点支持独立输出')
   return path.length+name.length
 }
 
@@ -136,6 +145,8 @@ function readFlow(raw:unknown):Flow{
     if(![x,y].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6))throw Error('节点坐标无效')
     if(typeof preset!=='string'||preset.length>240)throw Error('预设名称格式错误')
     const node:Record<string,any>=old?{...entry,output:defaultOutput(kind as Kind,true)}:{...entry}
+    if(kind==='rename'&&params&&typeof params==='object'&&!Array.isArray(params))
+      node.params=upgradeRename(params)
     if(kind==='transparent_image'&&params&&typeof params==='object'&&!Array.isArray(params))
       node.params={jpg_background:'',...maskDefaults,...params}
     if(kind==='basic_process'&&params&&typeof params==='object'&&!Array.isArray(params)){

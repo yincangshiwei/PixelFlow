@@ -25,6 +25,7 @@ import {shutdownReply,stopEngine} from './shutdown.mts'
 import {createViewers} from './viewer.mts'
 import {choose,paste,saveText} from './inputs.mts'
 import {manageFiles,createFolder} from './source-files.mts'
+import {fileTools} from './file-tools.mts'
 import {Grants,externalFiles,pathKey,workflowPaths} from './permissions.mts'
 import type {Job,Responses,WorkflowJob,WorkflowPlan} from '../../contracts/responses.mts'
 import type {Requests} from '../../contracts/requests.mts'
@@ -225,6 +226,7 @@ async function open(){
       // 取消请求和收尾共用五秒。没有收到确认时保留任务状态，允许用户返回工作台。
       const deadline=Date.now()+5000
       const requests=[]
+      if(launching)requests.push(files.cancel())
       if(workflow)requests.push(engine.request('workflow.cancel',workflow))
       if(active)requests.push(engine.request('batch.cancel',active))
       if(maintenance)requests.push(engine.request('runtime.cancel',{id:maintenance.id}))
@@ -301,6 +303,16 @@ async function open(){
   })
   bind('workspace:tray',tray.preference)
   bind('viewer:open',viewers.open)
+  const files=fileTools(win,engine,grants,id=>draftIds.has(id),()=>closing||closed,event=>send('event:files',event))
+  bind('files:cancel',files.cancel)
+  bind('files:tool',async(request:import('../host.mts').FileToolRequest)=>{
+    if(busy())throw Error(t('请等待当前任务完成'))
+    launching=importing=true
+    try{
+      if(request.action!=='analyze'){expirePlan();prepared=undefined}
+      return await files.run(request)
+    }finally{launching=importing=false;tray.refresh()}
+  })
   bind('files:mkdir',(parent:string,name:string)=>createFolder(win,engine,grants,parent,name))
   bind('files:manage',async(rows:import('../host.mts').FileRequest[])=>{
     if(launching||active||workflow||importing)throw Error(t('请等待当前任务完成'))
@@ -312,7 +324,9 @@ async function open(){
         expirePlan()
         prepared=undefined
       }
-      return await manageFiles(win,engine,grants,rows,()=>closing||closed,id=>draftIds.has(id))
+      const reply=await manageFiles(win,engine,grants,rows,()=>closing||closed,id=>draftIds.has(id))
+      if(reply&&rows[0].action==='trash')files.forget(reply.rows.filter(row=>row.done).map(row=>rows[row.index].entry_id))
+      return reply
     }finally{launching=importing=false}
   })
   bind('languages:read',async()=>{
@@ -605,6 +619,8 @@ async function open(){
       }
     }
     const result=await engine.request(method,params as Requests[typeof method])
+    if(method==='import.remove')files.forget((params as Requests['import.remove']).entry_ids)
+    if(method==='import.clear')files.forget()
     if(method==='runtime.get'&&maintenance&&(result as Responses['runtime.get']).job?.status!=='running'){
       maintenance=undefined
       tray.refresh()

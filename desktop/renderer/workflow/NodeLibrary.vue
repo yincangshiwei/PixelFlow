@@ -15,9 +15,9 @@ type Entry={id:string,name:string,description:string,keywords?:Array<string|unde
 const ioHints={source:'读取工作台全部或勾选的图片',path:'指定素材目录或输出路径',folder:'从目录读取图片',output:'保存图片或文档'}
 const groups=new Map<string,Entry[]>([['输入输出',[]],['图片处理',[]],['工作流',[]]])
 for(const kind of kinds){
- const description=isFeature(kind)?pages[kind].description:ioHints[kind]
- const keywords=tools.filter(t=>t.feature===kind).flatMap(t=>[t.name,t.description,t.keywords])
- groups.get(isFeature(kind)?'图片处理':'输入输出')!.push({id:kind,name:titles[kind],description,keywords,icon:nodeIcon(kind),kind})
+ const description=isFeature(kind)||kind==='rename'?pages[kind].description:ioHints[kind]
+ const keywords=tools.filter(t=>t.feature===kind||t.id===kind).flatMap(t=>[t.name,t.description,t.keywords])
+ groups.get(isFeature(kind)||kind==='rename'?'图片处理':'输入输出')!.push({id:kind,name:titles[kind],description,keywords,icon:nodeIcon(kind),kind})
 }
 // Only registered workflow kinds can become graph nodes, even when a tool shares their name.
 for(const {id,task,name,description,keywords,icon,group} of plannedTools){

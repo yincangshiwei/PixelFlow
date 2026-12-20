@@ -64,7 +64,7 @@ test('单图目录只提供可用工具，文档抽图只出现在素材总览�
 test('工具箱和分类仅统计独立工具，已有快捷项仍能从搜索、收藏和分组打开',()=>{
   const batch=toolDirectory(false,false)
   assert.equal(batch.items.length,38)
-  assert.equal(batch.items.filter(t=>!t.layout).length,8)
+  assert.equal(batch.items.filter(t=>!t.layout).length,13)
   assert.deepEqual(batch.items.filter(t=>t.group==='基础处理').map(t=>t.id),['basic_process','phone','enhance'])
   const aliases=tools.filter(t=>t.target)
   assert.equal(aliases.length,10)

@@ -1,10 +1,12 @@
 import {ref,shallowRef,triggerRef,reactive,computed,watch} from 'vue'
 import {feature,mode,stage,compare} from '../workspace/editor'
 import {items,reveal,duplicates} from '../workspace/materials'
-import {catalog,type Feature} from '../domain/catalog'
+import type {Feature} from '../domain/catalog'
+import type {FileTool} from '../fileTools/session'
+import {pages} from '../workspace/tools'
 import {popup,inform} from '../shared/browser'
 import {workflowOpen,workflowRunning} from '../workflow/session'
-import {previewKey} from '../workspace/navigation'
+import {previewKey,filePage} from '../workspace/navigation'
 import {safeText} from '../../diagnostics.mts'
 import {nodeTitle} from '../../engine-text.mts'
 import {logSearch} from '../../history-text.mts'
@@ -12,12 +14,12 @@ import {t} from '../i18n'
 
 export const levels={info:'信息',ok:'成功',warn:'警告',error:'错误'}
 type Level=keyof typeof levels
-type Area=Feature|'workflow'
+type Area=Feature|FileTool|'workflow'
 type LogNode={id:string,label:string}
 export type LogText=string|(()=>string)
 export type Entry={n:number,time:string,level:Level,text:LogText,item?:string,detail:LogText,job:string,f:Area,node?:LogNode}
-const area=computed<Area>(()=>workflowOpen.value?'workflow':feature.value)
-export const areaName=(f:Area)=>f==='workflow'?'工作流':catalog[f].name
+const area=computed<Area>(()=>workflowOpen.value?'workflow':(filePage.value?.id as FileTool|undefined)??feature.value)
+export const areaName=(f:Area)=>f==='workflow'?'工作流':pages[f].name
 const history=shallowRef<Entry[]>([])
 const timestamp=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
 export const maintenanceArchive=ref(false)
@@ -126,5 +128,5 @@ export function clearView(){
 log('info',()=>t('工作区已就绪'))
 watch(area,f=>{
   allLogs()
-  log('info',()=>f==='workflow'?t('已进入工作流'):t('切换至{0} · 已恢复本功能参数',[t(catalog[f].name)]))
+  log('info',()=>f==='workflow'?t('已进入工作流'):t('切换至{0} · 已恢复本功能参数',[t(pages[f].name)]))
 })

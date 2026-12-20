@@ -6,6 +6,19 @@ export type Policy={mode:keyof typeof modes, desktop:string, custom:string, sub:
 export const policyDefaults=():Policy=>({mode:'desktop',desktop:'',custom:'',sub:true,keep:true,replace:false,matting:false,selected:false})
 export const atSource=(p:Policy)=>p.mode==='copy'||p.mode==='overwrite'
 export const rootPath=(p:Policy)=>p.mode==='custom'?p.custom.trim():p.desktop.trim()
+export type FileOutput='info'|'archive'|'rename'
+// 不支持的模式只在当前工具内降级显示，保留工作台原来的选择。
+export function outputMode(p:Policy,tool?:FileOutput):Policy['mode']{
+  if(!tool||!atSource(p))return p.mode
+  if(tool==='info')return 'desktop'
+  return 'copy'
+}
+export function planPolicy(p:Policy,tool?:FileOutput){
+  const mode=outputMode(p,tool)
+  const source=mode==='copy'||mode==='overwrite'
+  return {mode,auto_subfolder:p.sub,keep_structure:tool!=='info'&&p.keep,file_overwrite:!tool&&p.replace,
+    ...(source?{}:{root_dir:mode==='custom'?p.custom.trim():p.desktop.trim()})}
+}
 export const isRaw=(it:Item)=>rawExtensions.has(suffix(it))
 export const pathKey=(path:string)=>/^(?:[a-z]:|\\\\)/i.test(path)?path.toLowerCase().replaceAll('/','\\'):path
 export function fileExt(f:Feature,d:Drafts,it:Item){

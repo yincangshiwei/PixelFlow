@@ -1,6 +1,6 @@
 import {ref,reactive,computed,nextTick,watch,shallowRef} from 'vue'
 import {defaults,type Feature,clone,full,type Item} from '../domain/catalog'
-import {policyDefaults,atSource,rootPath,type Target} from '../domain/plan'
+import {policyDefaults,atSource,rootPath,planPolicy,type Target} from '../domain/plan'
 import {marginError} from '../domain/layout'
 import {current,items,selected,itemFromPath,refresh,entryScope} from './materials'
 import {folderOnly,singleMode,unsaved} from './mode'
@@ -11,7 +11,7 @@ import {isHostIssue,type HostIssue} from '../../host-issue.mts'
 import {diagnostic,t} from '../i18n'
 import {mattingBlocked} from './mattingSession'
 import {cropOverrides,sizePreview} from './cropOverrides'
-import {startupFeature} from './navigation'
+import {startupFeature,filePage} from './navigation'
 
 import type {Requests,Policy} from '../../../contracts/requests.mts'
 import type {Responses} from '../../../contracts/responses.mts'
@@ -49,8 +49,7 @@ export async function refreshSource(item:Item){
 export const planId=computed(()=>result.value?.plan_id)
 export const confirmRequired=computed(()=>result.value?.confirm_required)
 export function outputPolicy():Policy{
-  return {mode:policy.mode,auto_subfolder:policy.sub,keep_structure:policy.keep,file_overwrite:policy.replace,
-    ...(atSource(policy)?{}:{root_dir:rootPath(policy)})}
+  return planPolicy(policy)
 }
 export function optionsFor(f:Feature){
   const values:Record<string,unknown>=clone(drafts[f])
@@ -114,7 +113,7 @@ export const parameterIssue=computed(()=>{
   }
   return layerIssue(layersFor(feature.value,drafts))
 })
-const blocked=computed(()=>fault.value||(!ready.value?'正在载入本机服务…':available[feature.value])||parameterIssue.value||
+const blocked=computed(()=>filePage.value?.name||fault.value||(!ready.value?'正在载入本机服务…':available[feature.value])||parameterIssue.value||
   (!scope.value.length?(policy.selected?'请先勾选需要处理的素材':'请先添加素材'):
     !atSource(policy)&&!rootPath(policy)?'请填写输出目录':''))
 export const issue=computed(()=>{
@@ -168,11 +167,11 @@ export const stage=ref<'source'|'draft'|'results'>('draft')
 export const compare=ref(false)
 export const inspectorHidden=ref(false)
 export function formOK(){
-  if(parameterIssue.value){inform(parameterIssue.value);return false}
+  if(!filePage.value&&parameterIssue.value){inform(parameterIssue.value);return false}
   const form=document.getElementById('parameters') as HTMLFormElement|null
   if((stage.value==='results'||inspectorHidden.value)&&form&&!form.checkValidity()){
     inspectorHidden.value=false
-    stage.value='draft'
+    if(!filePage.value)stage.value='draft'
     nextTick(()=>form.reportValidity())
     return false
   }

@@ -19,7 +19,12 @@ export type ImportResult = Responses['import.add']
 export type FileRequest=Requests['file.manage']
 export type FileResult={index:number,done?:Responses['file.manage'],error?:string}
 export type FileReply={rows:FileResult[],collection?:import('../contracts/responses.mts').Collection}
+export type FileToolRequest=({action:'analyze'}&Requests['files.analyze'])|
+  ({action:'execute'}&Requests['files.execute'])|({action:'undo'}&Requests['files.undo'])
 export type Host = {
+  fileTool(request:FileToolRequest):Promise<import('../contracts/responses.mts').FileToolResult|null>
+  cancelFileTool():Promise<void>
+  onFileProgress(listener:(progress:{done:number,total:number})=>void):()=>void
   agentSettings(enabled?:boolean):Promise<import('./agent.mts').AgentSettings>
   onAgentTemplate(listener:(request:import('./agent.mts').AgentRequest)=>unknown):()=>void
   manageFiles(rows:FileRequest[]):Promise<FileReply|null>

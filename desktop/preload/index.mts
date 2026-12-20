@@ -27,6 +27,9 @@ const host:Host={
     void ipcRenderer.invoke('agent:reply',reply).catch(()=>{})
   }),
   manageFiles:rows=>ipcRenderer.invoke('files:manage',rows),
+  fileTool:request=>ipcRenderer.invoke('files:tool',request),
+  cancelFileTool:()=>ipcRenderer.invoke('files:cancel'),
+  onFileProgress:listener=>subscribe('event:files',listener),
   createFolder:(parent,name)=>ipcRenderer.invoke('files:mkdir',parent,name),
   saveSingle:(item,asCopy,name)=>ipcRenderer.invoke('single:save',item,asCopy,name),
   canReplace:item=>ipcRenderer.invoke('single:canReplace',item),

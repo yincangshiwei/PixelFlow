@@ -212,6 +212,9 @@ class Materials:
     def contains_path(self, path: Path) -> bool:
         return path_key(path) in self._by_path
 
+    def contains_entry(self, entry_id: str) -> bool:
+        return self._items.entry_by_id(entry_id) is not None
+
     def relocate(self, source: OutputSource, destination: Path, version: str) -> dict:
         """仅供文件管理器在成功改名或移动后使用。目录内移动仍保留导入层级。"""
         old = Path(source.path)
@@ -228,7 +231,7 @@ class Materials:
             return {"path": str(destination), "source_version": version, "relative_path": relative,
                     "collection": {"id": self._snapshot[0], "count": len(self._snapshot[1])}}
 
-    def select(self, ids: Sequence[str]) -> list[OutputSource]:
+    def select(self, ids: Sequence[str], *, snapshot_only=False) -> list[OutputSource]:
         if ids is not self._snapshot[1] and len(set(ids)) != len(ids):
             raise ValueError("素材清单中有重复条目")
         sources = []
@@ -236,8 +239,9 @@ class Materials:
             with self._lock:
                 entry = self._items.entry_by_id(key)
                 version = self._versions.get(key)
-            if (entry is None or not version or not io_path(entry.path).is_file()
-                    or resolved_path(Path(entry.path)) != Path(entry.path)):
+            # 清点工具逐行检查文件版本和可读性，丢失的一项也要出现在报告里。
+            if (entry is None or not version or not snapshot_only and (
+                    not io_path(entry.path).is_file() or resolved_path(Path(entry.path)) != Path(entry.path))):
                 raise ValueError(f"素材不存在或已移除，请重新导入 ({key})")
             sources.append(OutputSource(key, entry.path, entry.relative_path, order, version))
         return sources

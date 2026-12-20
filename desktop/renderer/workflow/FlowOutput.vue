@@ -10,8 +10,8 @@ import {preview,stateNames,stateOf} from './execution'
 import WorkflowPaths from './WorkflowPaths.vue'
 import {t} from '../i18n'
 import OutputControls from './OutputControls.vue'
-const node=computed(()=>currentNode.value&&(isFeature(currentNode.value.kind)||currentNode.value.kind==='output')?currentNode.value:undefined)
-const eligible=computed(()=>graph.value.nodes.filter(n=>n.kind==='output'||isFeature(n.kind)))
+const node=computed(()=>currentNode.value&&(isFeature(currentNode.value.kind)||['rename','output'].includes(currentNode.value.kind))?currentNode.value:undefined)
+const eligible=computed(()=>graph.value.nodes.filter(n=>['rename','output'].includes(n.kind)||isFeature(n.kind)))
 const step=computed(()=>preview.value.steps.find(s=>s.id===node.value?.id))
 const issue=computed(()=>graph.value.nodes.length?preview.value.errors[0]:undefined)
 const tip=computed(()=>{

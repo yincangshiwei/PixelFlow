@@ -6,13 +6,13 @@ import {workflowRunning} from '../workflow/session'
 import {log} from '../jobs/logs'
 import {inform,message,popup} from '../shared/browser'
 import {stage,recalculate} from './editor'
-import {plannedPage} from './navigation'
+import {plannedPage,fileBusy,filePage} from './navigation'
 import {importOrigin} from '../../engine-text.mts'
 import {diagnostic,t} from '../i18n'
 import {editingSingle,singleBusy} from './mode'
 
 export const importing=ref(false)
-export const importLocked=()=>!!(editingSingle.value||singleBusy.value||running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value)
+export const importLocked=()=>!!(editingSingle.value||singleBusy.value||running.value||workflowRunning.value||importing.value||popup.value||plannedPage.value||fileBusy.value)
 async function receive(get:()=>Promise<ImportResult>){
   if(importLocked())return
   importing.value=true
@@ -21,7 +21,8 @@ async function receive(get:()=>Promise<ImportResult>){
     append(entries,collection)
     // 引擎在导入开始时作废旧计划，即便所有输入都重复或被跳过。
     if(!entries.length&&skipped.length)recalculate()
-    if(entries.length&&stage.value==='results')stage.value='draft'
+    if(filePage.value)stage.value='source'
+    else if(entries.length&&stage.value==='results')stage.value='draft'
     if(entries.length||skipped.length){
       const added=entries.length,ignored=skipped.length
       const summary=()=>ignored?t('添加 {0} 张素材 · 跳过 {1} 项',[added,ignored]):t('添加 {0} 张素材',[added])

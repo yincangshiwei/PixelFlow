@@ -6,7 +6,7 @@ import {log} from '../jobs/logs'
 import {workflowOpen} from '../workflow/session'
 import {drafts,feature,recalculate,ready} from './editor'
 import {singleMode,editingSingle,singleTrial} from './mode'
-import {plannedPage} from './navigation'
+import {plannedPage,filePage} from './navigation'
 import {changingRuntime,background,drainPreviews,previewPaused} from '../preview/pending'
 import {resident,mattingBusy,mattingFailure,mattingPhase} from './mattingSession'
 export {mattingBlocked} from './mattingSession'
@@ -84,7 +84,7 @@ export async function changeSession(model:ModelId,action:'load'|'release'){
 export function useMattingSession(processing:{value:boolean}){
  const activeModel=computed(()=>{
    const p=drafts.transparent_image
-   return ready.value&&!workflowOpen.value&&!plannedPage.value&&(!singleMode.value||editingSingle.value)
+   return ready.value&&!workflowOpen.value&&!plannedPage.value&&!filePage.value&&(!singleMode.value||editingSingle.value)
      &&feature.value==='transparent_image'&&p.enable_matting&&isModel(p.matting_model)?p.matting_model:undefined
  })
  const requested=ref(false)

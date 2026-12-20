@@ -13,7 +13,7 @@ import {feature,inspectorHidden,ready,stage} from './editor'
 import {choose,importing} from './imports'
 import ActionMenu from '../shared/ActionMenu.vue'
 import {keyOf,type FavoriteGroup} from '../domain/favorites'
-import {activeShortcut as shortcut,favorites,navigationOrder,overflowPages,visiblePages as pages,pinGroups,previewKey,recordVisit,usePinDrag} from './navigation'
+import {activeShortcut as shortcut,favorites,navigationOrder,overflowPages,visiblePages as pages,pinGroups,previewKey,fileBusy,recordVisit,usePinDrag} from './navigation'
 import ToolLibrary from './ToolLibrary.vue'
 
 const nav=ref<HTMLElement>()
@@ -26,7 +26,7 @@ const current=computed(()=>{
  if(shortcut.value&&navigationOrder.value.includes(shortcut.value)&&pages.value[shortcut.value]?.feature===feature.value)return shortcut.value
  return pages.value[feature.value]?feature.value:''
 })
-const locked=computed(()=>running.value||workflowRunning.value||importing.value||singleBusy.value)
+const locked=computed(()=>fileBusy.value||running.value||workflowRunning.value||importing.value||singleBusy.value)
 const startInFavorites=ref(false)
 const selected=computed(()=>pinGroups.value.find(g=>g.tools.includes(current.value))?.id??current.value)
 const order=computed(()=>{
@@ -107,7 +107,8 @@ async function select(id:string){
   popup.value=''
   recordVisit(id)
   workflowOpen.value=id==='workflow'
-  previewKey.value=tool.layout?id:''
+  previewKey.value=tool.layout||tool.fileTool?id:''
+  if(tool.fileTool){inspectorHidden.value=false;stage.value='source'}
   if(tool.feature)feature.value=tool.feature
   if(tool.target){
     inspectorHidden.value=false

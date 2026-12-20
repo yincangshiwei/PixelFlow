@@ -24,6 +24,13 @@ export type Entry = {
 }
 type Preset = {name: string, options: Options}
 export type Collection = {id: string, count: number}
+export type FileToolRow = {
+  entry_id:string, path:string, report_path?:string, source?:string, error?:string, done?:boolean, cancelled?:boolean,
+  change?:{path:string,source_version:string,relative_path?:string|null,collection:Collection}
+}
+export type FileToolResult = {
+  rows:FileToolRow[], plan_id?:string, undo_id?:string, output?:string, cancelled?:boolean, next_offset?:number
+}
 
 
 export type Preview = {
@@ -83,6 +90,11 @@ export interface Responses {
   'single.discard': {removed:number}
   'single.save': {path:string,version:string,overwritten:boolean}
   'file.manage': {path:string, source_version:string, relative_path?:string|null, size?:number, mtime?:number, readonly?:boolean, temporary?:boolean, warning?:string, collection?:Collection}
+  'files.analyze': {job_id:string}
+  'files.execute': {job_id:string}
+  'files.undo': {job_id:string}
+  'files.cancel': {cancelling:boolean}
+  'files.status': {running:true,done:number,total:number}|({running:false}&FileToolResult)
   'file.mkdir': {path:string}
   'history.list': {batches:{id:string,time:string,label:string}[],more:boolean}
   'history.query': {rows:HistoryRecord[],cursor:string|null}

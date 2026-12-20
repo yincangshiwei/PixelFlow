@@ -36,7 +36,7 @@ export function packTemplate(source:Flow,group:string,desktop:string,description
   let index=dirs.indexOf(keyOf(dir))
   if(index<0){
    index=dirs.push(keyOf(dir))-1
-   const role=folder?(row===node.output?'输出目录':'目录路径'):roles[key]
+   const role=folder?(row===node.output?'输出目录':'目录路径'):node.kind==='rename'?'重命名表':roles[key]
    const hint=dir.split('/').at(-1)||'根目录'
    folders.push(nodeLabel(flow,node)+' · '+role+' · '+hint+suffix)
   }

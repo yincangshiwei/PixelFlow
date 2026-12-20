@@ -8,12 +8,13 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from core.image_io import is_raw_path
-from core.metadata_utils import detect_true_format
+from core.metadata_utils import detect_true_format, normalize_format_name
 from core.processors.transparent_processor import TransparentImageProcessor
 from engine.adapters.documents import save_document
 from engine.adapters.image_budget import image_cost
 from engine.adapters.image_outputs import save_metadata,save_processed,encode_image
 from engine.adapters.output_commit import commit_file
+from engine.adapters.source_files import copy_verified
 from engine.adapters.output_files import check_folder,file_stamp
 from engine.adapters.paths import io_path
 from engine.adapters.state import atomic_json,current_version,version
@@ -86,7 +87,7 @@ class Artifacts:
         self.emit = emit
         self.records = {}
         self.consumed = {token for s in plan.steps.values() for group in s.groups for token in group}
-        self.need_pixels = {token for s in plan.steps.values() if s.kind not in ("output","metadata_edit")
+        self.need_pixels = {token for s in plan.steps.values() if s.kind not in ("output","metadata_edit","rename")
                             for group in s.groups for token in group}
         self.numbers = {k:i for i,k in enumerate(plan.steps,1)}
         # saved → 覆盖上游时，主文件既是输入又是目标。已提交的条目不能再读入处理一次。
@@ -96,7 +97,14 @@ class Artifacts:
         for step in plan.steps.values():
             for index,target in enumerate(step.targets):
                 parent = target["replace_from"]
-                if not parent or step.groups[index] != [plan.steps[parent].saved[index]]:
+                if not parent:
+                    continue
+                upstream = plan.steps[parent]
+                # 重命名主结果和 saved 都读同一份磁盘副本，覆盖其一后不得再读旧版本。
+                aliases = {upstream.saved[index]}
+                if upstream.kind == "rename":
+                    aliases.add(upstream.results[index])
+                if len(step.groups[index]) != 1 or step.groups[index][0] not in aliases:
                     continue
                 token = step.results[index]
                 if target["extra"] or (token in self.need_pixels and plan.artifacts[token]["ext"]!="png"):
@@ -217,15 +225,17 @@ class Artifacts:
         if step.kind=="img2doc":
             for token in group:
                 f = _read(self.records[token])
-                members.append(DocumentInput(token,f,file_stamp(f),self.plan.artifacts[token]["label"]))
+                members.append(DocumentInput(token,f,file_stamp(f),self.plan.match_path(token)))
         return OutputTarget(step.results[index],source,index+1,str(encoded),extra,ext,False,(),str(root),
                               file_stamp(source),None,None,tuple(members))
 
     def stage_item(self, step, index):
+        if step.kind == "rename":
+            return self.records[step.groups[index][0]]
         target = self._target(step,index)
         root,encoded = Path(target.root),Path(target.path)
         source,ext = target.source,target.format
-        label = self.plan.artifacts[step.groups[index][0]]["label"]
+        label = self.plan.match_path(step.groups[index][0])
         options = step.options
         if step.kind == "basic_process":
             options = for_size(options, index % size_count(options))
@@ -302,7 +312,19 @@ class Artifacts:
         item = OutputTarget(token,source,index+1,path,None,Path(path).suffix[1:],target["overwrite"],(),
                             target["root"],file_stamp(source),existing,None)
         self.emit("committing",step.id,{"path":path,"before":before,"entry_id":token,"aux":aux})
-        commit_file(item,_copy(source,self.cancelled),confirm_overwrite=target["overwrite"],cancelled=self.cancelled)
+        if step.kind == "rename":
+            # 复制现有编码，包含 RAW。写出路径只允许新建，编码器的 RAW 禁写规则保持不变。
+            dest, root = Path(path), Path(item.root)
+            # 恢复时上游成片可能保留 .JPEG，而未提交的暂存件使用 .jpg。
+            if (item.overwrite or existing or
+                    normalize_format_name(dest.suffix) != normalize_format_name(Path(source).suffix)):
+                raise ValueError("重命名节点仅支持另存副本")
+            check_folder(dest.parent, root)
+            io_path(dest.parent).mkdir(parents=True, exist_ok=True)
+            check_folder(dest.parent, root)
+            copy_verified(Path(source), dest, record["versions"][source], self.check)
+        else:
+            commit_file(item,_copy(source,self.cancelled),confirm_overwrite=target["overwrite"],cancelled=self.cancelled)
         receipt = {"path":path,"version":current_version(path),"entry_id":token,"aux":aux,
                    "order":index+1,"sources":[self.plan.artifacts[k]["label"] for k in step.groups[index][:20]],
                    "count":len(step.groups[index]),"format":item.format,
@@ -375,6 +397,9 @@ class Artifacts:
                 if target["extra"]:
                     self._commit(step,index,record,True)
                 saved = step.saved[index]
+                if step.kind == "rename" and key in self.consumed:
+                    # 上游节点成功后可以清理自己的暂存，后续分支须从新文件读取。
+                    records[key] = artifact(target["path"],result=record["result"])
                 if saved in self.consumed:
                     records[saved] = artifact(target["path"],result=record["result"])
                 if key not in self.consumed and step.id not in self.needs_checkpoint and key not in self.resumed:

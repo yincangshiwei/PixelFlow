@@ -333,7 +333,6 @@ DLSS5_ENGINE = UpscaleEngineInfo(
 IMAGESR_ENGINE = UpscaleEngineInfo(
     id="imagesr", name="Kandinsky ImageSR 2.0 W4A8", platforms=frozenset({"win32"}),
     runtime_kind="model_env",
-    max_output_width=7680, max_output_height=4320,
     params=(
         ParamSpec(key="factor", label="倍率", default="2", choices=(("1×","1"),("2×","2"),("4×","4"))),
         ParamSpec(key="creativity", label="创造力", kind=KIND_INT, default=2, lo=0, hi=8),

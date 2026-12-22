@@ -1,8 +1,8 @@
 import {computed,ref} from 'vue'
 import {clone} from '../domain/catalog'
 import {type Flow,type FlowNode,type Kind,type Edge,parseFlow,createNode,connectionError,orderedNodes} from '../domain/workflow'
-import {popup,download,inform} from '../shared/browser'
-import {workflowRunning} from './session'
+import {popup,download,inform,confirmAction} from '../shared/browser'
+import {workflowOpen,workflowRunning} from './session'
 import {runtime} from '../workspace/runtimeSettings'
 import {t} from '../i18n'
 
@@ -45,24 +45,30 @@ export function historyStep(redo=false){
  graph.value=prior
  select(currentNode.value?.id||'')
 }
-function replace(next:Flow,imported=false){
- if(workflowRunning.value)return
- if(dirty.value&&!confirm(t('当前流程尚未保存，放弃改动并打开另一份流程？')))return
+let replacing=false
+type LoadOptions={imported?:boolean,description?:string,beforeReplace?:()=>boolean|void}
+export async function loadFlow(next:Flow,{imported=false,description='',beforeReplace}:LoadOptions={}){
+ if(replacing||workflowRunning.value||!workflowOpen.value)return
+ if(dirty.value){
+  const previous=graph.value,content=JSON.stringify(previous),origin=popup.value
+  replacing=true
+  try{
+   if(!await confirmAction(t('放弃改动'),t('当前流程尚未保存，放弃改动并打开另一份流程？')))return
+  }finally{replacing=false}
+  if(workflowRunning.value||!workflowOpen.value||popup.value!==origin||
+    graph.value!==previous||JSON.stringify(previous)!==content)return
+ }
+ if(beforeReplace?.()===false)return
  graph.value=clone(next)
  snapshot.value=imported?'':JSON.stringify(next)
  select(firstNode(next))
  undoStack.value=[];redoStack.value=[]
  fitRequest.value++;popup.value=''
  activeTemplate.value=''
- officialDescription.value=''
- return true
-}
-export function fresh(){replace(blank())}
-export function loadFlow(flow:Flow,description=''){
- if(!replace(flow))return
  officialDescription.value=description
  return true
 }
+export function fresh(){return loadFlow(blank())}
 // 数值框暂时为空时，模型仍保留上一次合法值。提交或保存前先核对编辑中的文本。
 export function validFields(){
  return document.querySelector<HTMLInputElement>('.flow-settings .rename-rules input:invalid')?.reportValidity()??true
@@ -94,7 +100,10 @@ export function exportFlow(){
 export async function importFlow(file:File){
  try{
   if(file.size>8*1024*1024)throw Error(t('流程文件不能超过 8 MB'))
-  replace(parseFlow(JSON.parse((await file.text()).replace(/^\uFEFF/,'')),t),true)
+  const previous=graph.value
+  const text=await file.text()
+  if(graph.value!==previous||popup.value)return
+  await loadFlow(parseFlow(JSON.parse(text.replace(/^\uFEFF/,'')),t),{imported:true})
  }catch(e){inform(t('无法导入流程 · {0}',[(e as Error).message]))}
 }
 export function add(kind:Kind,x:number,y:number,source?:FlowNode){

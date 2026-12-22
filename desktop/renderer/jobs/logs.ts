@@ -4,7 +4,7 @@ import {items,reveal,duplicates} from '../workspace/materials'
 import type {Feature} from '../domain/catalog'
 import type {FileTool} from '../fileTools/session'
 import {pages} from '../workspace/tools'
-import {popup,inform} from '../shared/browser'
+import {confirmAction,popup,inform} from '../shared/browser'
 import {workflowOpen,workflowRunning} from '../workflow/session'
 import {previewKey,filePage} from '../workspace/navigation'
 import {safeText} from '../../diagnostics.mts'
@@ -23,6 +23,7 @@ export const areaName=(f:Area)=>f==='workflow'?'工作流':pages[f].name
 const history=shallowRef<Entry[]>([])
 const timestamp=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})
 export const maintenanceArchive=ref(false)
+export const logsCollapsed=ref(false)
 const defaults=()=>({level:'all',search:'',follow:true,historyMode:false,job:'',node:''})
 type Filters=ReturnType<typeof defaults>
 export const dockFilters=reactive(defaults())
@@ -120,9 +121,12 @@ export function locate(r:Pick<Entry,'item'>){
   mode.value='single'
   popup.value=''
 }
-export function clearView(){
-  if(!confirm(t('清空当前功能日志视图？本次会话的历史记录仍可查看。')))return
-  cleared.value[area.value]=seq
+export async function clearView(){
+  const origin=area.value,until=seq
+  const action=origin==='workflow'?t('清空流程视图'):t('清空当前')
+  if(!await confirmAction(t('处理日志'),t('清空当前功能日志视图？本次会话的历史记录仍可查看。'),action))return
+  if(origin!==area.value||popup.value!=='logs')return
+  cleared.value[origin]=until
   allLogs()
 }
 log('info',()=>t('工作区已就绪'))

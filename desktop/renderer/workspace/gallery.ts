@@ -4,7 +4,7 @@ import {running,lastBatch} from '../jobs/run'
 import {active,items,itemById,matches,statuses,checked,remove,query,filter,sourceIds} from './materials'
 import {mode,stage,compare,planned} from './editor'
 import {log} from '../jobs/logs'
-import {load,persist,popup} from '../shared/browser'
+import {confirmAction,load,persist,popup} from '../shared/browser'
 import {t} from '../i18n'
 import {singleMode,hasDraft,directory,singleBusy} from './mode'
 import {within} from './folders'
@@ -126,10 +126,15 @@ export function toggle(rowId:string,shift=false,photo=false){
  }
 }
 export function clearFilter(){query.value='';filter.value='all'}
-export async function dropEntries(ids:string[],ask=false){
+export async function dropEntries(ids:string[],action?:'移除所选'|'清空工作区'){
  if(running.value||singleBusy.value||!ids.length)return
- if(ids.some(hasDraft)&&!confirm(t('所选素材包含未保存的单图编辑，仍要移出列表？')))return
- if(ask&&!confirm(t('从工作区移出 {0} 张素材？不会删除本地文件。',[ids.length])))return
+ const drafts=ids.some(hasDraft)
+ if(action||drafts){
+   const detail=[drafts?t('所选素材包含未保存的单图编辑，仍要移出列表？'):'',
+     action?t('从工作区移出 {0} 张素材？不会删除本地文件。',[ids.length]):''].filter(Boolean).join('\n')
+   if(!await confirmAction(t(action||'移出列表'),detail))return
+   if(running.value||singleBusy.value||ids.some(id=>!itemById(id)||!drafts&&hasDraft(id)))return
+ }
  if(!await remove(ids))return
  const count=ids.length
  log('info',()=>t('已移出 {0} 张素材',[count]));popup.value=''

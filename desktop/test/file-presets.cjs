@@ -97,11 +97,16 @@ async function run(){
   console.log('✓ 重启后五个同名预设分别生效')
   await click('管理预设');await click('重命名');await save('交付规则')
   assert.equal(await q(bar+' option').count(),2)
-  await p.evaluate(()=>{
-   const original=window.confirm
-   window.confirm=text=>{window.confirm=original;return text.includes('交付规则')}
-  })
+  await dialogs(0)
   await click('管理预设');await click('删除预设')
+  const warning=await app.evaluate(()=>global.testWarnings.at(-1))
+  assert.equal(warning.message,'删除预设')
+  assert.deepEqual(warning.buttons,['取消','删除预设'])
+  assert.match(warning.detail,/交付规则/)
+  assert.equal(await q(bar).inputValue(),'交付规则')
+  assert.equal(await label('命名模板').inputValue(),'IMG_{n}')
+  await dialogs(1)
+  await click('删除预设')
   await value(bar,'default')
   assert.equal(await q(bar+' option').count(),1)
   assert.equal(await label('命名模板').inputValue(),'{name}_{n}')

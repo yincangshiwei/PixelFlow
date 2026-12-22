@@ -1,6 +1,7 @@
 import {app,dialog,BrowserWindow} from 'electron'
 import {panel} from './auxiliary.mts'
 import {t} from './native-i18n.mts'
+import type {DialogData,MessageTone} from '../windows.mts'
 
 const loading=new WeakSet<BrowserWindow>()
 export function activeDialog(win:BrowserWindow){
@@ -20,17 +21,28 @@ export function restoreWorkspace(win:BrowserWindow){
   target.focus()
 }
 
-export async function ask(win:BrowserWindow,message:string,detail:string,button:string):Promise<boolean>{
-  if(win.isDestroyed())return false
-  const cancel=t('取消')
+export function ask(win:BrowserWindow,message:string,detail:string,button:string){
+  return showDialog(win,{kind:'confirm',message,detail,button,cancel:t('取消')})
+}
+
+export function showMessage(win:BrowserWindow,message:string,detail:string,tone:MessageTone,signal?:AbortSignal){
+  return showDialog(win,{kind:'message',message,detail,button:t('确定'),tone},signal)
+}
+
+async function showDialog(win:BrowserWindow,data:DialogData,signal?:AbortSignal):Promise<boolean>{
+  if(win.isDestroyed()||signal?.aborted)return false
+  const {message,detail,button}=data
   async function native(){
-    if(win.isDestroyed())return false
-    const reply=await dialog.showMessageBox(win,{type:'warning',message,detail,buttons:[cancel,button],defaultId:0,cancelId:0})
-    return reply.response===1
+    if(win.isDestroyed()||signal?.aborted)return false
+    const reply=await dialog.showMessageBox(win,{
+      type:data.kind==='confirm'?'warning':data.tone==='error'?'error':'info',
+      message,detail,buttons:data.kind==='confirm'?[data.cancel,button]:[button],defaultId:0,cancelId:0,signal,
+    })
+    return data.kind==='confirm'&&reply.response===1
   }
   // 自动化夹具拦截原生对话框。无界面验收模式也保留真实确认，不自动许可。
   if((!app.isPackaged&&process.env.PF_TEST_HOME&&!process.env.PF_TEST_PANELS)||app.commandLine.hasSwitch('no-startup-window'))return native()
-  restoreWorkspace(win)
+  if(data.kind==='confirm')restoreWorkspace(win)
   if(activeDialog(win))return false
   const height=Math.min(440,198+detail.split('\n').reduce((n,line)=>n+Math.ceil(Math.max(line.length,1)/38)*22,0))
   const answer=await new Promise<boolean|undefined>(resolve=>{
@@ -47,7 +59,7 @@ export async function ask(win:BrowserWindow,message:string,detail:string,button:
         return
       }
       if(action!=='accept'&&action!=='close')return
-      accepted=action==='accept'&&!loading.has(view.win)
+      accepted=data.kind==='confirm'&&action==='accept'&&!loading.has(view.win)
       view.win.destroy()
     })
     loading.add(view.win)
@@ -58,14 +70,17 @@ export async function ask(win:BrowserWindow,message:string,detail:string,button:
       view.win.destroy()
     }
     const timer=setTimeout(failed,10000)
+    const abort=()=>{if(!view.win.isDestroyed())view.win.destroy()}
+    signal?.addEventListener('abort',abort,{once:true})
     view.win.once('closed',()=>{
       clearTimeout(timer)
-      if(!accepted)restoreWorkspace(win)
+      signal?.removeEventListener('abort',abort)
+      if(!accepted&&!signal?.aborted)restoreWorkspace(win)
       resolve(accepted)
     })
     void view.ready.then(()=>{
       if(view.win.isDestroyed())return
-      view.send({kind:'confirm',message,detail,button,cancel})
+      view.send(data)
     }).catch(failed)
   }).catch(()=>undefined)
   if(answer!==undefined)return answer

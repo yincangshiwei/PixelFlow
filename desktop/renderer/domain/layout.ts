@@ -1,4 +1,5 @@
 import {positions, type Transparent, type Item,type Drafts} from './catalog.ts'
+import {imageSrPlan} from './imageSr.ts'
 export const needBackground=(t:Transparent)=>t.output_format==='jpg'&&(!t.enable_layout||
   (t.canvas_color.length===9&&!/ff$/i.test(t.canvas_color)))
 export function marginError(t:Transparent){
@@ -24,7 +25,8 @@ export function upscale(it:Item,options:Drafts['upscale']){
   if(options.engine==='imagesr'){
     const requested=Number(options.engines.imagesr.factor)
     const w=it.w*requested,h=it.h*requested
-    return {requested,achieved:requested,w,h,overLimit:Math.max(w,h)>7680||Math.min(w,h)>4320}
+    const sr=imageSrPlan(it,w,h,options.output_format)
+    return {requested,achieved:requested,w,h,overLimit:sr.pixelLimit||!!sr.sideLimit,sr}
   }
   const d=options.engines.dlss5
   const requested=d.use_multi_pass?d.target_scale:scales[d.scale_mode as keyof typeof scales]||2

@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from .engine_registry import IMAGESR_ENGINE
+from .imagesr_plan import check_output
 
 _lock = threading.RLock()
 _process = _identity = _idle = None
@@ -128,21 +128,25 @@ def _infer(python, weights, identity, task, cancelled):
         return data
 
 
-def upscale(image, options, python, weights, identity, cancelled=lambda: False):
+def upscale(image, options, python, weights, identity, cancelled=lambda: False, *,
+            output_format="png", available_memory=None):
     factor, creativity = int(options["factor"]), options["creativity"]
     if factor not in (1,2,4) or type(creativity) is not int or not 0 <= creativity <= 8:
         raise ValueError("ImageSR 倍率或创造力无效")
     size = tuple(n*factor for n in image.size)
-    if max(size)>IMAGESR_ENGINE.max_output_width or min(size)>IMAGESR_ENGINE.max_output_height:
-        raise ValueError("ImageSR 输出超过长边 7680、短边 4320，请降低倍率")
+    check_output(image.size, size, output_format, available_memory)
     if cancelled():
         raise InterruptedError("已取消 ImageSR 放大")
     with TemporaryDirectory(prefix="pf-imagesr-") as folder:
         source, output = Path(folder)/"in.png", Path(folder)/"out.png"
         alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
         image.convert("RGB").save(source, compress_level=1)
+        if cancelled():
+            raise InterruptedError("已取消 ImageSR 放大")
         task = dict(source=str(source),output=str(output),factor=factor,creativity=creativity,size=size)
         details = _infer(python, weights, identity, task, cancelled)
+        if cancelled():
+            raise InterruptedError("已取消 ImageSR 放大")
         with Image.open(output) as generated:
             if generated.size != size or generated.mode != "RGB":
                 raise ValueError("ImageSR 返回的尺寸或颜色模式不符")

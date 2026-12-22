@@ -187,7 +187,6 @@ function apply(e:WorkflowEvent,replay=false){
     workflowRunning.value=false;stopping=false
     for(const [key,s] of states)if(s.state==='running'||s.state==='waiting')
       states.set(key,{state:'cancelled',detail:String(p.reason||'任务已停止'),display:p.reason?undefined:'message'})
-    inform(p.reason?diagnostic(p.reason):title())
    }
    break
   default:return
@@ -276,8 +275,8 @@ export async function review(run_id:string){
   const data=await api['workflow.snapshot']({run_id})
   if(!workflowOpen.value||popup.value!=='flow-history'||workflowRunning.value)return
   const flow=parseFlow(data.flow)
-  restoring=true
-  if(!loadFlow(flow))return
+  // 确认期间仍允许原流程预检，真正替换画布时才暂停同步监听。
+  if(!await loadFlow(flow,{beforeReplace(){restoring=true}}))return
   clearTimeout(timer);revision++;clear()
   planning.value=false;errors.value=[]
   const {state,plan}=data

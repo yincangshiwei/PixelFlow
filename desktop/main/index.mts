@@ -19,8 +19,9 @@ import {eventBatch} from './event-batch.mts'
 import {commands,type ImportResult} from '../host.mts'
 import {exportHistory} from './history.mts'
 import {registerResources} from './resources.mts'
-import {activeDialog,ask} from './confirm.mts'
+import {activeDialog,ask,showMessage} from './confirm.mts'
 import {workspaceTray} from './tray.mts'
+import {taskCompletions} from './completion.mts'
 import {shutdownReply,stopEngine} from './shutdown.mts'
 import {createViewers} from './viewer.mts'
 import {choose,paste,saveText} from './inputs.mts'
@@ -149,7 +150,7 @@ async function open(){
   web.on('will-navigate',event=>event.preventDefault())
   web.on('will-attach-webview',event=>event.preventDefault())
   web.setWindowOpenHandler(({url})=>{
-    if(allowedLinks.has(url))void shell.openExternal(url).catch(()=>dialog.showErrorBox(t('无法打开系统浏览器'),url))
+    if(allowedLinks.has(url))void shell.openExternal(url).catch(()=>showMessage(win,t('无法打开系统浏览器'),url,'error'))
     return {action:'deny'}
   })
   let confirmingExit=false,closing=false,closed=false
@@ -167,13 +168,14 @@ async function open(){
     send('event:viewer',event)
   },()=>tray.refresh(),()=>tray.available())
   const busy=()=>!!(launching||active||workflow||maintenance||importing)
-  tray=workspaceTray(win,product.NAME,{...viewers,exit:close,busy,settled:async()=>{
+  tray=workspaceTray(win,product.NAME,{...viewers,exit:close,busy,closing:()=>closing||closed,settled:async()=>{
     if(maintenance){
       const record=await engine.request('runtime.get',{}).catch(()=>undefined)
       if(record&&record.job?.status!=='running')maintenance=undefined
     }
     return !busy()
   }})
+  const completed=taskCompletions(tray.notify)
   const jobs=eventBatch(events=>send('event:job',events))
   const flows=eventBatch(events=>send('event:workflow',events))
   engine.onJobEvent(event=>{
@@ -185,6 +187,7 @@ async function open(){
         if(typeof path==='string')grants.revealable.add(pathKey(path))
     }
     jobs.push(event)
+    completed.batch(event)
   })
   engine.onWorkflow(event=>{
     if(event.type==='started')workflow={run_id:event.run_id,attempt:event.attempt}
@@ -192,6 +195,7 @@ async function open(){
     if(event.type==='started'||event.type==='finished')tray.refresh()
     if(event.type==='committed'&&typeof event.payload.path==='string')grants.revealable.add(pathKey(event.payload.path))
     flows.push(event)
+    completed.workflow(event)
   })
   void engine.ended.then(()=>{
     jobs.flush();flows.flush()
@@ -302,8 +306,14 @@ async function open(){
     draftPaths=new Set(Array.isArray(paths)?paths.map(pathKey):[])
   })
   bind('workspace:tray',tray.preference)
+  // 只返回本次界面操作的选择。文件写入、授权等仍由主进程按实际目标独立确认。
+  bind('workspace:confirm',(title:string,detail:string,button:string)=>{
+    if(confirmingExit||closed||![title,detail,button].every(s=>typeof s==='string'&&s.trim())
+        ||title.length>256||button.length>128||detail.length>65536)return false
+    return ask(win,title,detail,button)
+  })
   bind('viewer:open',viewers.open)
-  const files=fileTools(win,engine,grants,id=>draftIds.has(id),()=>closing||closed,event=>send('event:files',event))
+  const files=fileTools(win,engine,grants,id=>draftIds.has(id),()=>closing||closed,event=>send('event:files',event),completed.files)
   bind('files:cancel',files.cancel)
   bind('files:tool',async(request:import('../host.mts').FileToolRequest)=>{
     if(busy())throw Error(t('请等待当前任务完成'))

@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import {filePage} from './navigation'
 import {diagnostic} from '../i18n'
-import {FolderTree} from '@lucide/vue'
+import {Eraser,FolderTree} from '@lucide/vue'
 import {singleMode,editingSingle,folderView,directory} from './mode'
 import {ref,computed} from 'vue'
 import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,ClipboardCheck,Eye,RotateCcw} from '@lucide/vue'
 import {full,statusText,dim} from '../domain/catalog'
 import Asset from '../preview/Asset.vue'
-import {items,checked,filter,query,statuses,errors,duplicates,overLimit} from './materials'
-import {importing,choose} from './imports'
+import {items,checked,filter,query,statuses,errors,duplicates,overLimit,selected} from './materials'
+import {importing,importLocked,choose} from './imports'
 import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused} from './gallery'
 import {mode,stage,compare,currentTarget} from './editor'
 import {running,selectFailed,summary} from '../jobs/run'
@@ -17,16 +17,24 @@ import ActionMenu from '../shared/ActionMenu.vue'
 import Modal from '../shared/Modal.vue'
 import FileActions from './FileActions.vue'
 import {fileMenu} from './fileActions'
-import {selected} from './materials'
 const current=focused
 const batchMenu=ref<InstanceType<typeof ActionMenu>>()
+const clearing=ref(false)
+const clearDisabled=computed(()=>!items.value.length||clearing.value||importLocked())
+async function clearWorkspace(){
+ if(clearDisabled.value)return
+ // 筛选和结果页只改变当前视图。始终移出完整素材列表，保留本批成片。
+ clearing.value=true
+ try{await dropEntries(items.value.map(item=>item.id),'清空工作区')}
+ finally{clearing.value=false}
+}
 const batchActions=computed(()=>[
  {label:'反选可见项',icon:CheckSquare,disabled:running.value||!selectable.value.length,run:()=>selectVisible('invert')},
  {label:'取消全部勾选',icon:ListX,disabled:running.value||!checked.value.size,run:()=>checked.value=new Set()},
  ...(results.value?[]:[
   ...fileMenu(selected.value,true),
-  {label:'移除所选',icon:Trash2,danger:true,divider:true,disabled:running.value||!checked.value.size,run:()=>dropEntries([...checked.value],true)},
-  {label:'清空工作区',icon:Trash2,danger:true,disabled:running.value||!items.value.length,run:()=>dropEntries(items.value.map(i=>i.id),true)}
+  {label:'移除所选',icon:Trash2,danger:true,divider:true,disabled:running.value||!checked.value.size,run:()=>dropEntries([...checked.value],'移除所选')},
+  {label:'清空工作区',icon:Eraser,danger:true,disabled:clearDisabled.value,run:clearWorkspace}
  ])
 ])
 const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
@@ -41,7 +49,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
    <button :aria-pressed="results" :aria-label="$t('处理结果')" @click="stage='results'"><ClipboardCheck/>{{ $t("处理结果") }} <small>{{summary.done}}</small></button>
   </div>
   <span class="flex"/>
-  <fieldset class="row imports" :disabled="running||importing">
+  <fieldset class="row imports" :disabled="running||importing||clearing">
    <button :title="$t('选择图片、相机 RAW 或 HTML、DOCX、PDF 文档抽图')" @click="choose('files')"><FilePlus2/>{{ $t("添加文件") }}</button><button :title="$t('递归添加文件夹里的图片和文档内嵌图')" @click="choose('folders')"><FolderPlus/>{{ $t("文件夹") }}</button>
   </fieldset>
  </div>
@@ -73,6 +81,8 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
  <small class="gallery-hint">{{ $t("{0}双击预览{1}", [selectable.length?$t("单击勾选 · Shift 连选 · "):'', mode==='grid'?$t(" · Ctrl / ⌘ + 滚轮缩放"):'']) }}</small>
  <button v-if="mode==='grid'" class="link grid-scale" :aria-label="$t('重置宫格缩放')" :disabled="gridZoom===1"
          :title="$t('Ctrl / ⌘ + 滚轮缩放，单击恢复小图')" @click="density='small'"><RotateCcw/>{{Math.round(gridZoom*100)}}%</button>
+ <button class="quiet icon clear-workspace" :aria-label="$t('清空工作区')" :disabled="clearDisabled"
+   :title="$t('清空工作区')+' · '+$t('原始素材')+' '+items.length" @click="clearWorkspace"><Eraser/></button>
  <button class="link" aria-haspopup="menu" @click="batchMenu?.open($event)"><ListChecks/>{{ $t("批量操作") }}</button>
  <ActionMenu ref="batchMenu" :items="batchActions"/>
 </div>

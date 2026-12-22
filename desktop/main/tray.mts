@@ -1,10 +1,12 @@
-import {app,Tray,Menu,type BrowserWindow} from 'electron'
+import {app,Tray,Menu,nativeImage,systemPreferences,type BrowserWindow,type NativeImage} from 'electron'
 import {resolve} from 'node:path'
 import {t} from './native-i18n.mts'
-import {restoreWorkspace} from './confirm.mts'
+import {activeDialog,restoreWorkspace,showMessage} from './confirm.mts'
+import {signalTray,taskAttention} from './attention.mts'
 
 type Controls={
   exit():Promise<void>
+  closing?():boolean
   busy():boolean
   settled():Promise<boolean>
   count():number
@@ -13,10 +15,36 @@ type Controls={
   close():void
 }
 
+const icon=resolve(import.meta.dirname,'renderer/app.ico')
+function trayImages():[NativeImage,NativeImage]|undefined{
+  const normal=nativeImage.createFromPath(icon)
+  if(normal.isEmpty())return
+  const size=normal.getSize(1),pixels=normal.toBitmap()
+  if(pixels.length!==size.width*size.height*4)return
+  // Windows 的位图采用预乘 Alpha，同步降低颜色和不透明度，保留原图轮廓。
+  for(let i=0;i<pixels.length;i++)pixels[i]>>=2
+  return [normal,nativeImage.createFromBitmap(pixels,size)]
+}
+
 /** 工作台关闭与真正退出分开，隐藏时不操作任务、渲染进程或引擎。 */
 export function workspaceTray(win:BrowserWindow,name:string,controls:Controls){
   let tray:Tray|undefined,enabled=true,explained=false,waiting=false
   let timer:NodeJS.Timeout|undefined
+  const headless=app.commandLine.hasSwitch('no-startup-window')
+  let images:ReturnType<typeof trayImages>
+  const attention=taskAttention(win,{
+    disabled:()=>headless||waiting||!!controls.closing?.(),
+    modal:()=>activeDialog(win),
+    alert({message,detail}){
+      if(process.platform!=='win32'||!tray||tray.isDestroyed())return ()=>{}
+      let frames:ReturnType<typeof trayImages>
+      try{
+        if(!systemPreferences.getAnimationSettings().prefersReducedMotion)frames=images??=trayImages()
+      }catch{/* 无法读取动画偏好或图标时仍保留系统通知。 */}
+      return signalTray(tray,name,[message,detail].filter(Boolean).join('\n'),frames)
+    },
+    show:({message,detail,tone},signal)=>showMessage(win,message,detail,tone,signal),
+  })
   const available=()=>!!tray&&!tray.isDestroyed()
   const restore=()=>restoreWorkspace(win)
   function cancelWaiting(){
@@ -44,19 +72,19 @@ export function workspaceTray(win:BrowserWindow,name:string,controls:Controls){
       {type:'separator'},
       {label:waiting?t('取消完成后退出'):t('任务完成后退出'),enabled:waiting||controls.busy(),click:()=>{
         if(waiting)cancelWaiting()
-        else if(controls.busy()){waiting=true;timer=setTimeout(wait,350)}
+        else if(controls.busy()){waiting=true;attention.clear();timer=setTimeout(wait,350)}
         refresh()
       }},
       {label:t('退出 {0}',[name]),click:()=>{
         if(waiting){cancelWaiting();setImmediate(refresh)}
+        attention.clear()
         void controls.exit()
       }},
     ]))
   }
-  const headless=app.commandLine.hasSwitch('no-startup-window')
   if(!headless){
     try{
-      tray=new Tray(resolve(import.meta.dirname,'renderer/app.ico'))
+      tray=new Tray(icon)
       tray.on('click',restore)
       tray.on('double-click',restore)
       tray.on('balloon-click',restore)
@@ -75,8 +103,15 @@ export function workspaceTray(win:BrowserWindow,name:string,controls:Controls){
     }
     return true
   }
-  return {available,restore,refresh,hide,
+  return {available,restore,refresh,hide,notify:attention.notify,
     preference(value?:boolean){if(typeof value==='boolean')enabled=value;return enabled},
-    destroy(){cancelWaiting();tray?.destroy();tray=undefined},
+    destroy(){
+      cancelWaiting()
+      attention.destroy()
+      app.off('second-instance',restore)
+      app.off('activate',restore)
+      tray?.destroy()
+      tray=undefined
+    },
   }
 }

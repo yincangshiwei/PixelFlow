@@ -35,24 +35,25 @@ class Cache:
         self.release = release
         self.size = 0
 
-    def sweep(self, need=0):
+    def sweep(self, need=0, *, single_budget=0):
         now = time.monotonic()
         while self.items:
             _, oldest, _ = next(iter(self.items.values()))
-            if now - oldest < TTL and self.size + need <= self.budget and len(self.items)+bool(need) <= self.limit:
+            fits = self.size + need <= self.budget and len(self.items)+bool(need) <= self.limit
+            if now - oldest < TTL and (fits or (not need and len(self.items)==1 and self.size<=single_budget)):
                 break
             value, _, amount = self.items.popitem(last=False)[1]
             self.size -= amount
             self.release(value)
 
-    def get(self, key, build, measure):
-        self.sweep()
+    def get(self, key, build, measure, *, single_budget=0):
+        self.sweep(single_budget=single_budget if key in self.items else 0)
         if key in self.items:
             value, _, amount = self.items.pop(key)
         else:
             value = build()
             amount = measure(value)
-            if amount > self.budget:
+            if amount > max(self.budget, single_budget):
                 return value
             self.sweep(amount)
             self.size += amount
@@ -356,10 +357,13 @@ class Previews:
                     task.check()
                     return image, details, fmt, original.size
 
-                if compress or (feature_id == "upscale" and options["engine"] == "imagesr"):
+                image_sr = feature_id == "upscale" and options["engine"] == "imagesr"
+                if compress or image_sr:
                     # 图块直接裁已试压或推理的整图，避免每次平移重复执行。
+                    # 大幅 ImageSR 结果可独占缓存，下一张图开始前释放。
                     image, details, fmt, source_size = self.images.get(
-                        ("rendered", draft_key), build, lambda row: _measure(row[0]))
+                        ("rendered", draft_key), build, lambda row: _measure(row[0]),
+                        single_budget=4*(Image.MAX_IMAGE_PIXELS or 89478485) if image_sr else 0)
                 else:
                     image, details, fmt, source_size = build()
                 # 大图和模型推理期间，用户可能在外部改写图层或权重。

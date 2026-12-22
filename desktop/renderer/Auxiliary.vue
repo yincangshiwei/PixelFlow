@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,onBeforeUnmount,nextTick} from 'vue'
-import {ChevronLeft,ChevronRight,Copy,Download,Expand,Pin,PinOff,X,Minus,TriangleAlert} from '@lucide/vue'
-import type {AuxData,ViewerAction} from '../windows.mts'
+import {ChevronLeft,ChevronRight,Copy,Download,Expand,Pin,PinOff,X,Minus,TriangleAlert,CircleCheck,CircleX,Info} from '@lucide/vue'
+import type {AuxData,DialogData,ViewerAction} from '../windows.mts'
 import {fitImage,zoomAt,clampPosition} from './preview/viewTransform.mts'
 
 const bridge=window.pixelPanel
-const confirmation=shallowRef<Extract<AuxData,{kind:'confirm'}>>()
+const confirmation=shallowRef<DialogData>()
+const statusIcons={success:CircleCheck,error:CircleX,info:Info}
 const image=shallowRef<Extract<AuxData,{kind:'viewer'}>>()
-const cancel=ref<HTMLButtonElement>()
+const cancel=ref<HTMLButtonElement>(),accept=ref<HTMLButtonElement>()
 const notice=ref(''),controls=ref(true),loaded=ref(false),failed=ref(false)
 const position=ref({scale:1,x:0,y:0})
 const size=computed(()=>[image.value?.width||1,image.value?.height||1] as const)
@@ -42,12 +43,13 @@ function resize(){
   viewWidth=innerWidth;viewHeight=innerHeight
 }
 const unsubscribe=bridge.watch(data=>{
-  if(data.kind==='confirm'){
+  if(data.kind==='confirm'||data.kind==='message'){
     confirmation.value=data
     void nextTick(()=>{
-      if(!cancel.value)return
+      const initial=data.kind==='confirm'?cancel.value:accept.value
+      if(!initial)return
       bridge.act('ready')
-      cancel.value.focus()
+      initial.focus()
     })
   }else if(data.kind==='notice')note(data.text)
   else{
@@ -113,10 +115,14 @@ onBeforeUnmount(()=>{
 </script>
 <template>
 <section v-if="confirmation" class="confirmation" role="alertdialog" aria-modal="true" aria-labelledby="question" aria-describedby="detail">
-  <header><TriangleAlert/><strong id="question">{{confirmation.message}}</strong></header>
+  <header>
+    <TriangleAlert v-if="confirmation.kind==='confirm'"/>
+    <component v-else :is="statusIcons[confirmation.tone]" :class="confirmation.tone"/>
+    <strong id="question">{{confirmation.message}}</strong>
+  </header>
   <p id="detail" tabindex="0">{{confirmation.detail}}</p>
-  <footer class="end"><button ref="cancel" @click="act('close')">{{confirmation.cancel}}</button>
-    <button class="primary" @click="act('accept')">{{confirmation.button}}</button></footer>
+  <footer class="end"><button v-if="confirmation.kind==='confirm'" ref="cancel" @click="act('close')">{{confirmation.cancel}}</button>
+    <button ref="accept" class="primary" @click="act('accept')">{{confirmation.button}}</button></footer>
 </section>
 <main v-else-if="image" :class="{visible:controls}" @pointermove="show" @wheel.prevent="wheel">
   <div class="picture" @pointerdown="start" @pointermove="move" @pointerup="drag=undefined" @pointercancel="drag=undefined" @lostpointercapture="drag=undefined"
@@ -149,6 +155,8 @@ onBeforeUnmount(()=>{
 .confirmation{height:100vh;border:1px solid var(--border);display:flex;flex-direction:column;padding:22px 24px;gap:18px;font-size:13px}
 header{display:flex;align-items:center;gap:12px;font-size:15px;app-region:drag;overflow-wrap:anywhere}
 header svg.lucide[width]{width:22px;height:22px;color:var(--warn)}
+header svg.lucide[width]:is(.success,.info){color:var(--accent)}
+header svg.lucide[width].error{color:var(--danger)}
 #detail{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;background:var(--soft);border:1px solid var(--border);padding:12px 14px;border-radius:8px}
 footer{margin-top:auto}footer button{min-width:84px;padding-inline:15px;height:32px}
 main,.picture{position:fixed;inset:0;overflow:hidden;background:#13171b;color:#fff}

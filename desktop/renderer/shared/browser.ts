@@ -15,6 +15,10 @@ export function rawMessage(error:unknown){
 export function message(error:unknown){
   return safeText(isHostIssue(error)?issueText(error,t):diagnostic(rawMessage(error)))
 }
+export async function confirmAction(title:string,detail:string,button=title){
+  try{return await window.pixelHost.confirmAction(title,detail,button)}
+  catch(error){inform(message(error));return false}
+}
 export function download(name:string,text:string){
   void window.pixelHost.saveText(name,text).then(saved=>{if(saved)inform(t('已保存 ')+name)}).catch(e=>inform(message(e)))
 }

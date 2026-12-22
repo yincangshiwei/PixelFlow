@@ -11,7 +11,8 @@ type Plan={id:string,tool:Requests['files.analyze']['tool'],rows:FileToolRow[],p
 const actions={rename:'高级批量重命名',archive:'分类归档',info:'导出 Excel',dedupe:'图片查重',check:'图片质检'}
 
 export function fileTools(win:BrowserWindow,engine:EngineClient,grants:Grants,
-                          blocked:(id:string)=>boolean,closing:()=>boolean,progress:(data:unknown)=>void){
+                          blocked:(id:string)=>boolean,closing:()=>boolean,progress:(data:unknown)=>void,
+                          completed:(title:string,result?:FileToolResult)=>void){
   let job:string|undefined,plan:Plan|undefined,undo:Plan|undefined
   let stopping=false
   async function cancel(){
@@ -83,8 +84,14 @@ export function fileTools(win:BrowserWindow,engine:EngineClient,grants:Grants,
       if(!await ask(win,t('{0} · {1} 项',[title,rows.length]),[note,...sample,...(rows.length>8?['…']:[])].join('\n'),title)
           ||closing()||stopping)return null
       plan=undefined
-      const result=await read(reverting?await engine.request('files.undo',{undo_id:task.id}):
-        await engine.request('files.execute',{plan_id:task.id}))
+      let result:FileToolResult
+      try{
+        result=await read(reverting?await engine.request('files.undo',{undo_id:task.id}):
+          await engine.request('files.execute',{plan_id:task.id}))
+      }catch(error){
+        completed(title)
+        throw error
+      }
       if(result.output)grants.revealable.add(pathKey(result.output))
       const changed=result.rows.filter(row=>row.change)
       if(changed.length||reverting){
@@ -98,6 +105,7 @@ export function fileTools(win:BrowserWindow,engine:EngineClient,grants:Grants,
           grants.registerSource(change.path,change.relative_path)
         }
       }
+      completed(title,result)
       return result
     }finally{job=undefined}
   }

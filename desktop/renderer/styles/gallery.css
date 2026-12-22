@@ -23,6 +23,9 @@
 .list-foot{order:3;border-top:1px solid var(--border);height:35px;font-size:12px;gap:15px;color:var(--muted)}
 .foot-origin{display:flex;align-items:center;gap:6px}
 .list-foot button:disabled{background:none;border-color:transparent}
+.list-foot button.clear-workspace{flex:none;width:26px;height:26px}
+.list-foot button.clear-workspace:hover:enabled{color:var(--danger);background:var(--danger-bg)}
+.list-foot .muted{overflow:hidden;text-overflow:ellipsis}
 .list-foot .grid-scale{min-width:57px}
 .list-foot .grid-scale:disabled{color:var(--muted);opacity:1;cursor:default}
 .list-foot .grid-scale svg.lucide{width:13px;height:13px}

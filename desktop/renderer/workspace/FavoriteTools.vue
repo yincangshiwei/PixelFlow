@@ -2,6 +2,7 @@
 import {computed,nextTick,ref} from 'vue'
 import {ArrowDown,ArrowUp,ChevronDown,ChevronRight,Folder,FolderInput,FolderMinus,FolderPlus,GripVertical,PanelTop,PenLine,RotateCcw,Star} from '@lucide/vue'
 import ActionMenu from '../shared/ActionMenu.vue'
+import {confirmAction} from '../shared/browser'
 import {t} from '../i18n'
 import {keyOf,locate,type Favorite} from '../domain/favorites'
 import {favorites,pinGroups,atDefault,navigationOrder,visiblePages as pages,togglePin,movePin,removeGroup,resetOrder,
@@ -72,8 +73,10 @@ function commit(){
  editor.value=undefined
  reveal(id)
 }
-function dissolve(id:string,name:string){
- if(!confirm(t('解散分组「{0}」？组内工具将按原顺序直接显示在顶栏。',[name])))return
+async function dissolve(id:string,name:string){
+ const layout=favorites.value
+ if(!await confirmAction(t('解散分组'),t('解散分组「{0}」？组内工具将按原顺序直接显示在顶栏。',[name])))return
+ if(!tree.value||favorites.value!==layout)return
  removeGroup(id);folded.value.delete(id)
  if(editor.value?.id===id)editor.value=undefined
 }

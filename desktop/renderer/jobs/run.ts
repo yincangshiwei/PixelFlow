@@ -7,7 +7,7 @@ import {feature,drafts,issue,policy,targets,formOK,planId,confirmRequired,recalc
 import {statuses,errors,items,checked,acceptWrittenSource,overLimit,filter,query} from '../workspace/materials'
 import {directory} from '../workspace/mode'
 import {log,allLogs,type LogText} from './logs'
-import {inform,popup,message} from '../shared/browser'
+import {confirmAction,inform,popup,message} from '../shared/browser'
 import type {Job,JobEvent} from '../../../contracts/responses.mts'
 import {diagnostic,t} from '../i18n'
 import {eventFields,resultFields} from '../../engine-text.mts'
@@ -312,9 +312,12 @@ export async function start(confirmed=false){
  if(issue.value||!planId.value)return inform(issue.value)
  if(!confirmed&&confirmRequired.value){popup.value='overwrite';return}
  const replace=!!(summary.value.failed||summary.value.left||summary.value.uncertain)
- if(replace&&!confirm(t('新任务将替换当前功能的续跑记录，仍要开始？')))return
- popup.value=''
  const plan_id=planId.value
+ if(replace){
+   if(!await confirmAction(t('开始处理'),t('新任务将替换当前功能的续跑记录，仍要开始？')))return
+   if(running.value||plan_id!==planId.value||issue.value)return
+ }
+ popup.value=''
  const f=feature.value,rows=clone(targets.value),options=clone(drafts),destination=modes[policy.mode]
  await launch(async()=>{
    const job=await host.engine['batch.start']({plan_id,replace_unfinished:replace})

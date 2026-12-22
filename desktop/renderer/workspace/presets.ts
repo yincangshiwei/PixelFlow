@@ -5,7 +5,7 @@ import {filePage} from './navigation'
 import {pages} from './tools'
 import {changedSingleParams} from '../domain/singleParams'
 import {feature,drafts,layerIndex,formOK,optionsFor,recalculate} from './editor'
-import {inform,message,popup,download} from '../shared/browser'
+import {confirmAction,inform,message,popup,download} from '../shared/browser'
 import {log} from '../jobs/logs'
 import {runtime} from './runtimeSettings'
 import {singleMode,editingSingle,singleTrial} from './mode'
@@ -154,14 +154,20 @@ export async function save(){
  finally{saving.value=false}
 }
 export async function removePreset(){
- const f=presetFeature.value,name=selectedName.value
- if(name==='default'||!confirm(t('删除「{0}」并恢复默认参数？',[name])))return
+ const f=presetFeature.value,name=selectedName.value,version=renderKey.value
+ if(name==='default'||saving.value||loadingPreset.value)return
+ const current=()=>presetFeature.value===f&&selectedName.value===name&&version===renderKey.value
+ saving.value=true
  try{
+  if(!await confirmAction(t('删除预设'),t('删除「{0}」并恢复默认参数？',[name])))return
+  if(popup.value!=='presets'||!current()||loadingPreset.value)return
   await api['preset.delete']({...args(f),name})
   records[f]=profilesFor(f).filter(x=>x.name!==name)
+  if(!current())return
   apply(f,'default')
-  popup.value=''
+  if(popup.value==='presets')popup.value=''
  }catch(e){inform(message(e))}
+ finally{saving.value=false}
 }
 export function exportPreset(){
  popup.value=''

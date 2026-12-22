@@ -133,6 +133,18 @@ async function first(ctx){
   return run&&run.right<=innerWidth+1&&run.bottom<=innerHeight+1
  })
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'英文窄窗不应横向溢出')
+ const clear=p.getByRole('button',{name:en('清空工作区'),exact:true})
+ assert.ok(await clear.evaluate(button=>{
+   const menu=button.nextElementSibling
+   return menu?.matches('[aria-haspopup=menu]')&&button.getBoundingClientRect().right<=menu.getBoundingClientRect().left&&
+     menu.getBoundingClientRect().right<=button.parentElement.getBoundingClientRect().right+1
+ }),'英文窄窗清空图标应在批量操作左侧')
+ await p.getByRole('button',{name:en('收起日志'),exact:true}).click()
+ await p.getByRole('button',{name:en('收起输出设置'),exact:true}).click()
+ assert.ok(await p.locator('.dock').evaluate(el=>el.scrollWidth<=el.clientWidth+1&&
+   el.querySelector('.open-log').getBoundingClientRect().right<=innerWidth+1))
+ await p.getByRole('button',{name:en('展开日志'),exact:true}).click()
+ await p.getByRole('button',{name:en('展开输出设置'),exact:true}).click()
  await settings()
  assert.equal(await language().inputValue(),'en')
  assert.deepEqual(await language().locator('option').allTextContents(),['中文','English'])

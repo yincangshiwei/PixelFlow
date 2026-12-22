@@ -26,6 +26,34 @@ async function verifyFiles({p,q,click,wait}){
  await preview()
  await click('关闭')
 }
+async function confirmOutput({app,q,click,button,label,dialogs,wait}){
+ // 抠图的保存目录作为基础处理的输入。切换到直传会改变下游原图目录。
+ const [source,trim,,basic]=structuredClone(example.nodes)
+ Object.assign(basic.output.options,{mode:'copy',routing:'local'})
+ const flow={...example,nodes:[source,trim,basic],edges:[example.edges[0],{from:trim.id,port:'saved',to:basic.id,input:'images'}]}
+ await q('.flow-bar input[type=file]').setInputFiles({
+  name:'切换输出.pixelflow.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(flow)),
+ })
+ const toggle=label('独立输出')
+ const directory=q('.flow-node[data-kind=basic_process] [data-input=images].pathPort')
+ await directory.waitFor()
+ await dialogs(0,1)
+ await toggle.click()
+ await wait(()=>document.querySelector('[aria-label="独立输出"]:enabled'))
+ const warning=await app.evaluate(()=>global.testWarnings.at(-1))
+ assert.deepEqual(warning.buttons,['取消','切换到仅传递'])
+ assert.match(warning.detail,/#3 基础处理.*原图目录/)
+ assert.ok(await toggle.isChecked())
+ assert.ok(await button('撤销').isDisabled())
+ assert.ok(await directory.isVisible())
+ await toggle.click()
+ await directory.waitFor({state:'hidden'})
+ assert.ok(!await toggle.isChecked())
+ await click('撤销')
+ await directory.waitFor()
+ assert.ok(await toggle.isChecked())
+ console.log('✓ 取消切换保留保存目录连线，确认切换为直传图片后可一键撤销')
+}
 async function run(){
  await launch(async t=>{
    const {p,q,click,dialogs,label,wait,size}=t
@@ -65,11 +93,18 @@ async function run(){
    await t.click('工作流')
    await t.q('.flow-blank').waitFor()
    assert.equal(await t.q('.flow-node').count(),0)
+   await confirmOutput(t)
+   await t.dialogs(0,1)
+   await t.click('新建流程')
+   assert.match(await t.app.evaluate(()=>global.testWarnings.at(-1).detail),/当前流程尚未保存/)
+   assert.equal(await t.q('.flow-node').count(),3)
    await t.click('运行历史')
    await t.p.getByRole('button',{name:/并行回归.*已完成/}).click()
    await t.p.getByText(/已完成 · 已写出 17 个文件/).first().waitFor()
+   assert.equal(await t.q('.flow-node').count(),4)
+   assert.deepEqual(await t.app.evaluate(()=>global.testWarnings.at(-1).buttons),['取消','放弃改动'])
    await verifyFiles(t)
-   console.log('✓ 重启后画布为空，手动载入历史事件和磁盘文件')
+   console.log('✓ 重启空画布，取消新建保留导入流程，确认放弃改动后载入历史事件和磁盘文件')
  })
  done()
 }

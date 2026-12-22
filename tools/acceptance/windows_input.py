@@ -308,6 +308,8 @@ if __name__=="__main__":
         print(require_private(api),flush=True)
     elif sys.argv[1:]==["--tray"]:
         run_tray(api)
+    elif sys.argv[1:]==["--completion"]:
+        run_tray(api, "completion")
     elif sys.argv[1:]==["--panels"]:
         run_tray(api, "desktop-windows")
     elif sys.argv[1:]==["--single"]:

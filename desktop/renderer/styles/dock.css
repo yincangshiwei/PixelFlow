@@ -1,5 +1,6 @@
 .dock{display:grid;grid-template-columns:max(500px,49%) minmax(0,1fr);border-block:1px solid var(--border);min-height:0}
-.dock .panel-head{height:47px}
+#app{--dock-head:47px}
+.dock .panel-head{height:var(--dock-head)}
 .dock .panel-head .row{gap:10px}
 .output,.logs{display:flex;flex-direction:column;min-height:0}
 .dock{position:relative}
@@ -46,7 +47,21 @@ th:first-child{width:42px}
 th:last-child{width:16%}
 .conflict{background:var(--danger-bg);color:var(--danger)}
 .logs .panel-head{border-bottom:1px solid var(--border)}
-.logs .panel-head button[aria-pressed=true]{border-color:transparent}
+.logs.collapsed .panel-head{gap:18px}
+.logs.collapsed h2{position:relative;padding-right:16px;white-space:nowrap}
+.log-activity{position:absolute;right:0;width:8px;height:8px;border-radius:50%;background:var(--accent);
+ box-shadow:0 0 0 3px var(--active);animation:log-activity 1.3s ease-in-out infinite}
+@keyframes log-activity{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.log-activity{animation:none}}
+/* 一侧收起时，另一侧使用整行宽度。全收起时归还画布高度，保留用户拖动过的尺寸。 */
+.dock:has(>.logs.collapsed){grid-template-columns:minmax(0,1fr) max-content;grid-template-rows:var(--dock-head) minmax(0,1fr)}
+.dock:has(>.logs.collapsed)>.output{display:grid;grid-area:1/1/-1/-1;grid-template-columns:subgrid;
+ grid-template-rows:var(--dock-head) auto minmax(0,1fr);border-right:none}
+.dock:has(>.logs.collapsed)>.output>.panel-head{grid-area:1/1;border-right:1px solid var(--border)}
+.dock:has(>.logs.collapsed)>.output>:not(.panel-head){grid-column:1/-1}
+.dock .logs.collapsed{grid-area:1/2;display:flex;z-index:2}
+#app:has(>.dock.folded>.logs.collapsed){--dock-height:calc(var(--dock-head) + 2px)}
+.dock.folded:has(>.logs.collapsed)>.dock-resize{display:none}
 .log-scroll{overflow:auto;min-height:0;padding:5px var(--pad);flex:1;overscroll-behavior:contain}
 .log-line{height:26px;gap:12px;justify-content:flex-start;width:100%;padding:0;border:none;border-radius:3px;font-weight:400;font-size:12.5px;color:var(--secondary);background:none}
 .log-line span:last-child{overflow:hidden;text-overflow:ellipsis}
@@ -79,13 +94,13 @@ button.cancel{background:var(--danger-bg);color:var(--danger);border-color:var(-
  button.run,button.cancel{min-width:132px}
 }
 @media(max-height:845px){
- .dock .panel-head{height:42px}
+ #app{--dock-head:42px}
  .output-fields{gap:8px}
  .log-line{height:24px}
  button.run,button.cancel{height:36px}
 }
 @media(max-height:715px){
- .dock .panel-head{height:39px}
+ #app{--dock-head:39px}
  .output-fields{gap:6px}
  .log-line{height:22px}
  .destination{font-size:11.5px}

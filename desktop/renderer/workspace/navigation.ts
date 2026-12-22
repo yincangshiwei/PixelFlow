@@ -1,7 +1,7 @@
 import {computed,ref} from 'vue'
 import {features} from '../domain/catalog'
 import {dissolve,flatten,folderList,keyOf,locate,moveFavorite,readFavorites,restoreHiddenFavorites,visibleFavorites,without,type Favorite} from '../domain/favorites'
-import {load,persist} from '../shared/browser'
+import {confirmAction,load,persist,popup} from '../shared/browser'
 import {defaultFeature,firstPage,pages,recentTools,toolDirectory} from './tools'
 import {editingSingle,singleMode} from './mode'
 import {t} from '../i18n'
@@ -83,10 +83,14 @@ export function saveGroup(name:string,editing='',tool=''){
  return id
 }
 export function removeGroup(id:string){save(dissolve(favorites.value,id))}
-export function resetOrder(){
- if(pinGroups.value.length&&!confirm(singleMode.value?
-    t('将恢复单图工具的默认顺序和分组，隐藏的工具保持原位。确定继续？'):
-    t('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？')))return
+export async function resetOrder(){
+ if(pinGroups.value.length){
+  const layout=favorites.value
+  const question=singleMode.value?t('将恢复单图工具的默认顺序和分组，隐藏的工具保持原位。确定继续？'):
+    t('恢复默认顺序将解散全部常用分组，并恢复最初固定的六个工具。确定继续？')
+  if(!await confirmAction(t('恢复默认顺序'),question))return
+  if(popup.value!=='tools'||favorites.value!==layout)return
+ }
  save(defaults.value.slice())
 }
 

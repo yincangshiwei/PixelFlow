@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef} from 'vue'
+import {computed,onBeforeUnmount,ref,shallowRef} from 'vue'
 import {LayoutGrid,Folder,FolderPlus,FolderOpen,PenLine,Trash2,Search,ArrowRight,Layers,FileText,FilePenLine,Package,Workflow,Check} from '@lucide/vue'
 import Modal from '../shared/Modal.vue'
-import {popup,inform} from '../shared/browser'
+import {popup,inform,confirmAction} from '../shared/browser'
 import {policy} from '../workspace/editor'
 import {items} from '../workspace/materials'
 import {runtime} from '../workspace/runtimeSettings'
@@ -59,17 +59,30 @@ function finishGroup(){
  if(!setGroup(groupAction.value==='new'?'':filter.value,newGroup.value))return
  filter.value=newGroup.value;groupAction.value='';search.value=''
 }
-function deleteGroup(){
- if(!confirm(t('删除分组「{0}」？组内模板将保留在「未分组」。',[filter.value])))return
- if(setGroup(filter.value,'')){filter.value=ungrouped;search.value=''}
+let closed=false,deleting=false
+onBeforeUnmount(()=>{closed=true})
+async function confirmDelete(title:string,detail:string){
+ if(deleting)return false
+ deleting=true
+ try{
+  return await confirmAction(title,detail)&&!closed&&popup.value==='flow-library'&&mine.value&&
+    !edit.value&&!binding.value&&!groupAction.value
+ }finally{deleting=false}
+}
+async function deleteGroup(){
+ const key=filter.value,library=data.value
+ if(!await confirmDelete(t('删除分组'),t('删除分组「{0}」？组内模板将保留在「未分组」。',[key])))return
+ if(filter.value!==key||data.value!==library)return
+ if(setGroup(key,'')){filter.value=ungrouped;search.value=''}
 }
 function editEntry(entry:UserTemplate,only=false){
  name.value=entry.flow.name;group.value=entry.group;edit.value=entry
  description.value=entry.description;descriptionOnly.value=only
 }
-function deleteEntry(entry:UserTemplate){
+async function deleteEntry(entry:UserTemplate){
  const key=entry.flow.name
- if(confirm(t('删除我的模板「{0}」？当前画布将保留。',[key]))&&remove(key))renameTemplate(key,'')
+ if(!await confirmDelete(t('删除模板'),t('删除我的模板「{0}」？当前画布将保留。',[key])))return
+ if(data.value.entries.includes(entry)&&remove(key))renameTemplate(key,'')
 }
 function save(){
  const title=name.value.trim(),destination=group.value.trim()||ungrouped
@@ -89,20 +102,22 @@ function save(){
   }
  }catch(e){inform((e as Error).message)}
 }
-function useEntry(entry:typeof entries.value[number]){
+async function useEntry(entry:typeof entries.value[number]){
  if(!entry.user){
   const flow=entry.create(runtime.model)
-  if(loadFlow(flow,t(entry.description))&&!items.value.length)select(flow.nodes.find(n=>n.kind==='source')?.id)
+  const loaded=await loadFlow(flow,{description:t(entry.description),beforeReplace:()=>!closed&&!mine.value})
+  if(loaded&&!items.value.length)select(flow.nodes.find(n=>n.kind==='source')?.id)
   return
  }
  paths.value=entry.user.folders.map(()=>'')
  if(paths.value.length)binding.value=entry.user
- else apply(entry.user)
+ else await apply(entry.user)
 }
-function apply(entry:UserTemplate){
+async function apply(entry:UserTemplate){
  try{
   const flow=unpackTemplate(entry,policy.desktop,paths.value)
-  if(loadFlow(flow)){
+  const beforeReplace=()=>!closed&&mine.value&&data.value.entries.includes(entry)&&(!entry.folders.length||binding.value===entry)
+  if(await loadFlow(flow,{beforeReplace})){
    activeTemplate.value=entry.flow.name
    const source=flow.nodes.find(n=>n.kind==='source')
    if(!items.value.length&&source)select(source.id)

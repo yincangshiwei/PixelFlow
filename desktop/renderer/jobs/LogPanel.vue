@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import {ref,computed,watch,nextTick,onMounted,onUnmounted} from 'vue'
-import {Maximize2,Copy,Download,Trash2,ScrollText,ChevronsDown,History} from '@lucide/vue'
+import {ref,computed,watch,nextTick,onMounted,onUnmounted,defineAsyncComponent} from 'vue'
+import {Maximize2,Copy,Download,Trash2,ScrollText,ChevronDown,ChevronUp,History} from '@lucide/vue'
 import {popup,copy,download} from '../shared/browser'
-import {workflowOpen} from '../workflow/session'
+import {workflowOpen,workflowRunning} from '../workflow/session'
+import {running} from './run'
+import {fileBusy} from '../workspace/navigation'
+import {importing} from '../workspace/imports'
+import {operation} from '../workspace/runtimeSettings'
 import {areaName,jobs,jobName,entryText,entryDetail,logNodes,brief,dockFilters,detailFilters,detailRows,levels,locate,line,
-  openLogs,openNodeLogs,toggleHistory,selectJob,clearView,allLogs,maintenanceArchive} from './logs'
+  openLogs,openNodeLogs,toggleHistory,selectJob,clearView,allLogs,maintenanceArchive,logsCollapsed} from './logs'
 import Modal from '../shared/Modal.vue'
-import LogArchive from './LogArchive.vue'
 import {language,languages} from '../i18n'
+const LogArchive=defineAsyncComponent(()=>import('./LogArchive.vue'))
 const compact=ref<HTMLElement>()
 const expanded=ref<HTMLElement>()
 const lines=computed(()=>detailRows.value.map(line).join('\n'))
@@ -29,27 +33,44 @@ function turn(delta:number){
 }
 function scroll(el?:HTMLElement){if(el)el.scrollTop=el.scrollHeight}
 function wheel(event:WheelEvent,filters:{follow:boolean}){if(event.deltaY<0)filters.follow=false}
-function followDock(){if(dockFilters.follow)nextTick(()=>scroll(compact.value))}
-watch([brief,()=>dockFilters.follow],followDock,{immediate:true})
+// 完整日志可以单独暂停跟随。底栏每次展开、追加记录或改变高度后都定位到末尾。
+function followDock(){if(!logsCollapsed.value)nextTick(()=>scroll(compact.value))}
+watch([brief,logsCollapsed],followDock,{immediate:true})
+const busy=computed(()=>running.value||workflowRunning.value||fileBusy.value||importing.value||!!operation.value)
+const recent=ref(false)
+let timer=0
+watch([logsCollapsed,busy,()=>brief.value.at(-1)?.n],([collapsed,active,n],[wasCollapsed,wasBusy,previous])=>{
+ clearTimeout(timer)
+ // 在两条进度记录间持续提示。独立的日志更新只短暂闪动，结束事件立即熄灭。
+ recent.value=collapsed&&wasCollapsed&&!active&&!wasBusy&&!!n&&n>(previous??0)
+ if(recent.value)timer=window.setTimeout(()=>recent.value=false,1800)
+})
 watch([open,()=>open.value&&detailRows.value,()=>detailFilters.value.follow],()=>{
  if(open.value&&detailFilters.value.follow)nextTick(()=>scroll(expanded.value))
 })
 const resize=new ResizeObserver(followDock)
 onMounted(()=>{if(compact.value)resize.observe(compact.value)})
-onUnmounted(()=>resize.disconnect())
+onUnmounted(()=>{resize.disconnect();clearTimeout(timer)})
 </script>
 <template>
-<section class="logs pane">
+<section class="logs pane" :class="{collapsed:logsCollapsed}">
  <header class="panel-head">
-  <h2><ScrollText/>{{ $t("处理日志") }}</h2>
+  <h2><ScrollText/>{{ $t("处理日志") }}
+   <span v-if="logsCollapsed&&(busy||recent)" class="log-activity" role="img"
+     :aria-label="busy?$t('任务运行中'):$t('日志已更新')" :title="busy?$t('任务运行中'):$t('日志已更新')"/>
+  </h2>
   <div class="row">
-   <button v-if="dockFilters.job||dockFilters.search||dockFilters.historyMode" class="link" @click="allLogs()">{{ $t("重置筛选") }}</button>
-   <select :aria-label="$t('日志级别')" v-model="dockFilters.level"><option value="all">{{ $t("全部级别") }}</option><option v-for="(l,k) in levels" :key="k" :value="k">{{$t(l)}}</option></select>
-   <button class="quiet icon" :aria-pressed="dockFilters.follow" :title="$t('跟随最新日志')" @click="dockFilters.follow=!dockFilters.follow"><ChevronsDown/></button>
+   <template v-if="!logsCollapsed">
+    <button v-if="dockFilters.job||dockFilters.search||dockFilters.historyMode" class="link" @click="allLogs()">{{ $t("重置筛选") }}</button>
+    <select :aria-label="$t('日志级别')" v-model="dockFilters.level"><option value="all">{{ $t("全部级别") }}</option><option v-for="(l,k) in levels" :key="k" :value="k">{{$t(l)}}</option></select>
+   </template>
+   <button class="quiet icon" :aria-expanded="!logsCollapsed" aria-controls="dock-log-lines"
+     :aria-label="logsCollapsed?$t('展开日志'):$t('收起日志')" :title="logsCollapsed?$t('展开日志'):$t('收起日志')"
+     @click="logsCollapsed=!logsCollapsed"><ChevronUp v-if="logsCollapsed"/><ChevronDown v-else/></button>
    <button class="quiet icon open-log" :aria-label="$t('完整日志')" :title="$t('完整日志')" @click="openLogs"><Maximize2/></button>
   </div>
  </header>
- <div ref="compact" class="log-scroll" @wheel="wheel($event,dockFilters)">
+ <div v-show="!logsCollapsed" ref="compact" id="dock-log-lines" class="log-scroll">
   <div class="empty-line" v-if="!brief.length">{{ $t("当前没有匹配的日志") }}</div>
   <button v-for="r in brief" :key="r.n" v-memo="[r.n,language,languages]" class="log-line" :title="line(r)" @click="r.item?locate(r):workflowOpen&&r.node?openNodeLogs(r.node.id,r.job):openLogs()">
    <time>{{r.time}}</time><span :class="r.level">{{$t(levels[r.level])}}</span><span>{{entryText(r)}}</span>

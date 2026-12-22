@@ -90,8 +90,8 @@ class PreviewCache(LocalCase):
         backend = {"device": "auto", "files": {"weights": "v1"}}
         runtime = self.engine.runtime
         options = {"engine": "imagesr"}
-        # 模拟整图恰好能缓存、源图和整图不能同时缓存的情况。
-        self.engine.previews.images.budget = 400 * 200 * 4
+        # 模拟成片超过常规缓存预算的情况。平移在同一张图内复用，切换后只保留新图。
+        self.engine.previews.images.budget = 200 * 100 * 4
         with patch.object(runtime, "require_upscale"), patch.object(runtime, "snapshot", return_value=backend), \
                 patch.object(self.engine.features, "transform", return_value=(
                     Image.new("RGB", (400, 200), "red"), {"backend": "ImageSR"})) as infer:
@@ -102,12 +102,16 @@ class PreviewCache(LocalCase):
             self.assertEqual(tile["details"]["source_size"], (200, 100))
             self.assertEqual(tile["details"]["backend"], "ImageSR")
             self.assertEqual(infer.call_count, 1)
+            self.assertEqual(self.engine.previews.images.size, 400 * 200 * 4)
             backend["device"] = "cpu"
             self.preview("upscale", options, viewport={"max_size": 80})
             backend["files"]["weights"] = "v2"
             self.preview("upscale", options, viewport={"max_size": 80})
             self.preview("upscale", {**options, "engines": {"imagesr": {"creativity": 3}}})
             self.assertEqual(infer.call_count, 4)
+            self.assertEqual(len(self.engine.previews.images.items), 1)
+            self.preview("upscale", options, purpose="source")
+            self.assertLessEqual(self.engine.previews.images.size, self.engine.previews.images.budget)
 
     def test_imagesr_cancel_wait_for_batch_does_not_enter_transform(self):
         started = Event()

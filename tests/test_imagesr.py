@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from core.upscale import imagesr
+from core.upscale.imagesr_plan import buffer_bytes, check_output
 from engine.adapters import imagesr as assets
 from engine.adapters.runtime import Runtime
 from engine.adapters.state import atomic_json
@@ -43,16 +44,53 @@ class ImageSrTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 normalize({"engine": "imagesr", "engines": {"imagesr": invalid}})
 
-    def test_long_and_short_edges_checked_before_worker_start(self):
-        params = dict(factor="4", creativity=2)
+    def test_square_and_portrait_no_longer_have_dlss_limits(self):
+        params = dict(factor="2", creativity=2)
         with patch.object(imagesr, "_infer") as worker:
-            for size in ((1921, 100), (100, 1921), (1081, 1081)):
-                with self.subTest(size=size), self.assertRaisesRegex(ValueError, "7680.*4320"):
-                    imagesr.upscale(SimpleNamespace(size=size), params, None, None, None)
-            for size in ((1920, 1080), (1080, 1920)):
+            for size in ((3000, 3000), (4000, 2000), (2000, 4000), (3840, 2160)):
                 with self.subTest(size=size), self.assertRaises(InterruptedError):
-                    imagesr.upscale(SimpleNamespace(size=size), params, None, None, None, cancelled=lambda: True)
+                    imagesr.upscale(SimpleNamespace(size=size), params, None, None, None,
+                                    cancelled=lambda: True, available_memory=4*1024**3)
+            with self.assertRaisesRegex(ValueError, "图像缓冲.*512 MiB"):
+                imagesr.upscale(SimpleNamespace(size=(3000, 3000)), params, None, None, None,
+                                available_memory=2*1024**3)
+            with self.assertRaisesRegex(ValueError, "成品超过"):
+                imagesr.upscale(SimpleNamespace(size=(5000, 5000)), params, None, None, None)
             worker.assert_not_called()
+
+    def test_memory_and_format_boundaries_include_padded_tiles(self):
+        source, output = (3000, 3000), (6000, 6000)
+        required = 40*3000**2 + 64*6000**2 + 512*1024**2
+        check_output(source, output, "png", required)
+        check_output(source, output, "png", None)
+        with self.assertRaisesRegex(ValueError, "可用"):
+            check_output(source, output, "png", required-1)
+        for size in ((8000, 1), (1, 8000)):
+            self.assertEqual(buffer_bytes(size, size), 40*8000 + 64*8000*1024)
+        with self.assertRaisesRegex(ValueError, "无法读取可用内存"):
+            check_output((50000, 50), (100000, 100), "png", None)
+        check_output((50000, 50), (100000, 100), "png", 10*1024**3)
+        for fmt, edge in (("jpg", 65500), ("webp", 16383)):
+            check_output((edge, 128), (edge, 128), fmt, None)
+            with self.assertRaisesRegex(ValueError, str(edge)):
+                check_output((128, edge+1), (128, edge+1), fmt, None)
+            check_output((128, edge+1), (128, edge+1), "png", None)
+        with patch.object(Image, "MAX_IMAGE_PIXELS", 6000**2):
+            check_output(source, output, "png", required)
+            with self.assertRaisesRegex(ValueError, "成品超过"):
+                check_output((3000, 3001), (6000, 6002), "png", None)
+
+    def test_batch_budget_uses_padded_output_and_clamps_to_available_share(self):
+        from engine.adapters.image_budget import image_cost
+        from engine.adapters.output_files import file_stamp
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp).resolve() / "narrow.png"
+            Image.new("RGB", (32, 4000)).save(path)
+            target = SimpleNamespace(source=path, source_stamp=file_stamp(path), members=())
+            params = dict(engine="imagesr", engines={"imagesr": {"factor":"2"}})
+            needed = 40*32*4000 + 64*1024*8000
+            for budget in (100*1024**2, 1024**3):
+                self.assertEqual(image_cost(target, budget, "upscale", params), min(needed, budget))
 
     def test_rgb_worker_and_source_alpha_recombined_without_changing_original(self):
         source = Image.new("RGBA", (3, 2), (100, 10, 0, 0))
@@ -64,6 +102,8 @@ class ImageSrTests(unittest.TestCase):
             with Image.open(task["source"]) as rgb:
                 self.assertEqual(rgb.mode, "RGB")
                 self.assertEqual(rgb.size, source.size)
+                self.assertEqual(rgb.format, "PNG")
+                self.assertEqual(rgb.tobytes(), source.convert("RGB").tobytes())
             self.assertEqual(task["creativity"], 8)
             size = tuple(n * task["factor"] for n in source.size)
             Image.new("RGB", size, (50, 60, 70)).save(task["output"])

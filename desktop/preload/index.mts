@@ -35,6 +35,7 @@ const host:Host={
   canReplace:item=>ipcRenderer.invoke('single:canReplace',item),
   dirtyCount:(count,ids,paths)=>ipcRenderer.invoke('workspace:dirty',count,ids,paths),
   closeToTray:enabled=>ipcRenderer.invoke('workspace:tray',enabled),
+  confirmAction:(title,detail,button)=>ipcRenderer.invoke('workspace:confirm',title,detail,button),
   openViewer:item=>ipcRenderer.invoke('viewer:open',item),
   onViewer:listener=>subscribe('event:viewer',listener),
   readLanguages:()=>ipcRenderer.invoke('languages:read'),

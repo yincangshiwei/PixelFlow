@@ -6,7 +6,7 @@ import ts from 'typescript'
 import {parse as parseSfc} from '@vue/compiler-sfc'
 import {parse as parseTemplate} from '@vue/compiler-dom'
 
-test('界面翻译调用与可见中文均登记在语言包中，英文无遗漏中文',()=>{
+test('界面使用定制弹窗，翻译调用与可见中文均登记在语言包中，英文无遗漏中文',()=>{
  const root=resolve(import.meta.dirname,'..')
  const chinese=JSON.parse(readFileSync(resolve(root,'locales/zh-CN.json'),'utf8')).messages
  const english=JSON.parse(readFileSync(resolve(root,'locales/en.json'),'utf8')).messages
@@ -17,6 +17,10 @@ test('界面翻译调用与可见中文均登记在语言包中，英文无遗�
   function walk(node){
    if(ts.isCallExpression(node)||ts.isNewExpression(node)){
     const method=node.expression.getText(ast)
+    if(file.startsWith('renderer/')&&/^(?:(?:window|globalThis)\.)?(?:confirm|prompt|alert)$/.test(method))
+      failures.push(file+': use the workspace dialog instead of '+method)
+    if(file.startsWith('main/')&&!file.endsWith('confirm.mts')&&/^dialog\.showMessageBox(?:Sync)?$/.test(method))
+      failures.push(file+': use ask or showMessage for workspace dialogs')
     const translated=['t','$t','translate'].includes(method)
     // Release verification can fail before the language catalog is available.
     const diagnostic=method==='Error'&&file!=='main/release.mts'

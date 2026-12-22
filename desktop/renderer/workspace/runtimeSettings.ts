@@ -10,7 +10,7 @@ import {plannedPage,filePage} from './navigation'
 import {changingRuntime,background,drainPreviews,previewPaused} from '../preview/pending'
 import {resident,mattingBusy,mattingFailure,mattingPhase} from './mattingSession'
 export {mattingBlocked} from './mattingSession'
-import type {RuntimeOptions,RuntimeState,Maintenance,ResidentModel} from '../../../contracts/responses.mts'
+import type {RuntimeOptions,RuntimeState,Maintenance,ResidentModel,ResourceSnapshot} from '../../../contracts/responses.mts'
 import type {Requests} from '../../../contracts/requests.mts'
 const modelScope={source:'ModelScope',url:'https://www.modelscope.cn/models/',weight:'model.safetensors'}
 export const models={
@@ -37,6 +37,7 @@ export const runtime=reactive<RuntimeOptions>({
  python:'',mirror:mirrors[0][1],proxy:proxies[0][1],model:'ben3',device:'auto',enginePath:'',placeholder:false,skipGpu:false,batchAcceleration:'standard',ben3:'',ben2:'',rmbg2:'',
 })
 export const system=shallowRef<RuntimeState>()
+export const resourceSnapshot=shallowRef<ResourceSnapshot>()
 export const settingsPage=ref<'workspace'|'agent'|Page>('workspace')
 export const viewedModel=ref<ModelId>('ben3')
 export const operation=ref<Maintenance>()

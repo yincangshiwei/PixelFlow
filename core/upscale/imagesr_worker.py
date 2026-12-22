@@ -64,15 +64,24 @@ def _init_torch(preference):
     return torch, "cpu"
 
 
-def _prefer_offload(torch, size):
-    # 单块实测峰值约 3.16 GiB，预留余量。整图还需 3 通道累计图和单通道权重。
+def _prefer_offload(torch, size, *, loaded=False):
+    # 单块峰值实测约 3.16 GiB。拼接归一化时累计图、权重、截断权重和商共 8 个 FP32 通道。
     width, height = size
-    extra = (max(width, 1024) * max(height, 1024) - 1024**2) * 16
+    extra = (max(width, 1024) * max(height, 1024) - 1024**2) * 32
+    required = 3584 * 2**20 + extra
     try:
-        free, _ = torch.cuda.mem_get_info()
-    except (RuntimeError, AttributeError) as exc:
+        free, total = torch.cuda.mem_get_info()
+        if total <= 0 or not 0 <= free <= total:
+            return False
+        if loaded and free < required:
+            # 本进程只服务一个模型。预算含已驻留权重，reserved 已包含 allocated 和可复用缓存。
+            reserved = torch.cuda.memory_reserved()
+            if not 0 <= reserved <= total:
+                return False
+            free = min(total, free + reserved)
+    except (RuntimeError, AttributeError, TypeError, ValueError) as exc:
         return _cuda_oom(exc)
-    return free < 3584 * 2**20 + extra
+    return free < required
 
 
 def _cuda_linears(torch, blocks):
@@ -164,6 +173,17 @@ def _cpu_kernels(torch):
         quantization._int8_matmul_accumulate = multiply
 
 
+def _render(torch, pipeline, device, task):
+    """在单次请求内持有输入和输出，等待下一张图时只保留模型。"""
+    from PIL import Image
+
+    kernels = _cpu_kernels(torch) if device == "cpu" else nullcontext()
+    with Image.open(task["source"]) as source, torch.inference_mode(), kernels:
+        image = pipeline(source.convert("RGB"), upscale_factor=task["factor"],
+                         creativity=task["creativity"], tile_batch_size=1).images[0]
+        image.save(task["output"], format="PNG", compress_level=1)
+
+
 def run():
     reply = sys.stdout
     sys.stdout = sys.stderr
@@ -174,14 +194,14 @@ def run():
     for line in sys.stdin:
         try:
             task = json.loads(line)
+            size = task.get("size", (1024, 1024))
             if pipeline is None:
                 torch, device = _init_torch(preference)
-                from PIL import Image
                 from kandinsky_image_sr.quantization import load_quantized_pipeline
 
                 weights = Path(sys.argv[1])
                 if device == "cuda" and not offload:
-                    offload = _prefer_offload(torch, task.get("size", (1024, 1024)))
+                    offload = _prefer_offload(torch, size)
                 pipeline = load_quantized_pipeline(str(weights.parent), weights, "cpu" if offload else device)
                 if offload:
                     _enable_offload(torch, pipeline)
@@ -191,13 +211,13 @@ def run():
                 pipeline.vae.enable_tiling()
                 pipeline.vae.tile_sample_min_size = 512
                 pipeline.vae.tile_latent_min_size = 64
+            elif device == "cuda" and not offload and _prefer_offload(torch, size, loaded=True):
+                # 沿用父进程的显存不足重试通道，先释放整套模型，再按层加载同一张图。
+                print(json.dumps({"error": "预计显存不足，需要分层加载", "oom": True}), file=reply, flush=True)
+                return
             if device == "cuda":
                 torch.cuda.reset_peak_memory_stats()
-            kernels = _cpu_kernels(torch) if device == "cpu" else nullcontext()
-            with Image.open(task["source"]) as source, torch.inference_mode(), kernels:
-                image = pipeline(source.convert("RGB"), upscale_factor=task["factor"],
-                                 creativity=task["creativity"], tile_batch_size=1).images[0]
-                image.save(task["output"], format="PNG", compress_level=1)
+            _render(torch, pipeline, device, task)
             result = {"backend": "Kandinsky ImageSR 2.0 W4A8", "device": "CPU", "peak_vram_mib": 0}
             if device == "cuda":
                 result.update(device=torch.cuda.get_device_name(),

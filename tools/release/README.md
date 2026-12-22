@@ -182,7 +182,7 @@ try {
 | 实拍 RAW 与透明边缘 | 将[两份 NEF 样本](https://github.com/letmaik/rawpy/tree/main/test)放在同一目录，执行 `python -B tools/acceptance/camera_raw.py $engine --samples <样本目录>`，具体文件名和摘要见[脚本](../acceptance/camera_raw.py)。运行 `python -B tools/acceptance/color.py $engine --photo <毛发细节样本.jpg>` 核对透明边缘和底色 |
 | 大图和缓存 | [performance.py](../acceptance/performance.py)混合 8 张 4K、4 张 2K 和 1 张合成 DNG，检查首次和重复预览、完整批次、取消续跑、像素摘要与重启恢复。可用 `python -B tools/acceptance/preview_cache.py $engine --cases jpg` 单测重复预览 |
 | 原生放大 | `python -B tools/acceptance/dlss.py $engine` 检测 GPU、离线包和运行证据。必须有与脚本记录摘要相符的原始离线包。独立运行 [preview_cache.py](../acceptance/preview_cache.py) 可测近次预览复用 |
-| ImageSR | [imagesr.py](../acceptance/imagesr.py) 接受样图、`--engine $engine` 和可选的 `--root <已校验环境和模型的根目录>`。用 `--device auto --factor 2 --preview --expect cuda` 检查预览、批处理、透明通道和回读。纯 CPU 环境改为 `--expect cpu`。在显存受限的测试进程中使用 `--expect offload` 断言仍由 GPU 计算且使用系统内存分层加载。CPU 推理耗时较长，可省略 `--preview` 只跑一次批处理。 |
+| ImageSR | [imagesr.py](../acceptance/imagesr.py) 接受样图、`--engine $engine` 和可选的 `--root <已校验环境和模型的根目录>`。用 `--device auto --factor 2 --preview --expect cuda` 检查预览、批处理、透明通道和回读。大图回归用 `--size 3000 3000 --factor 2` 核对 6000 × 6000 方图。纯 CPU 环境改为 `--expect cpu`。在显存受限的测试进程中使用 `--expect offload` 断言仍由 GPU 计算且使用系统内存分层加载。CPU 推理耗时较长，可省略 `--preview` 只跑一次批处理。 |
 
 有相应本机资源时，下列命令会从标准版真实窗口操作模型或放大设置，随后导入、预览、处理并重开验收。测试用例仅为自己的用户目录初始化离线依赖和运行时，路径授权限定为本轮目标。BEN3 和 BEN2 依赖 `runtime/envs/<模型名>/.venv/Lib/site-packages` 和 `models/matting/<模型名>/` 下的 `ben3.safetensors` 或 `model.safetensors`，模型名用小写。这两个目录的共同根目录默认为项目根目录，可用 `PF_BEN_ROOT` 指定。DLSS 离线包默认为 `dist/dlss5_bundle/source.zip`，可传 `--source` 指定同一版本的其他路径。
 

@@ -359,7 +359,7 @@ async function createGroup({p,label,size,wait}){
  console.log('✓ 空组隐藏、菜单和拖动入组、整组排序、重命名同步至顶栏及旧版固定项')
 }
 
-async function reopen({p,q,wait,dialogs,label}){
+async function reopen({app,p,q,wait,dialogs,label}){
  const {nav,tools,open,tab,choose,menu,favorites,group,sorted}=controls(p)
  await wait(()=>innerWidth===1536)
  const topGroup=nav.getByRole('button',{name:groupName,exact:true})
@@ -382,18 +382,22 @@ async function reopen({p,q,wait,dialogs,label}){
  await favorites.waitFor()
  assert.deepEqual(await sorted(),groupedOrder)
  // 有分组时恢复默认需要确认。取消后应完整保留分组及成员。
- await p.evaluate(name=>{
-  const original=window.confirm
-  window.confirm=message=>{
-   if(message.includes('恢复默认顺序'))return false
-   window.confirm=original
-   return message.includes(name)
-  }
- },groupName)
+ await dialogs(0)
  await tab('恢复默认顺序')
+ assert.match(await app.evaluate(()=>global.testWarnings.at(-1).detail),/解散全部常用分组/)
  assert.ok(await group(groupName).isVisible())
  assert.deepEqual(await sorted(),groupedOrder)
+ await dialogs(0)
  await tab('解散分组'+groupName)
+ const warning=await app.evaluate(()=>global.testWarnings.at(-1))
+ assert.equal(warning.message,'解散分组')
+ assert.deepEqual(warning.buttons,['取消','解散分组'])
+ assert.ok(warning.detail.includes(groupName))
+ assert.ok(await group(groupName).isVisible())
+ assert.deepEqual(await sorted(),groupedOrder)
+ await dialogs(1)
+ await tab('解散分组'+groupName)
+ await group(groupName).waitFor({state:'detached'})
  assert.equal(await group(groupName).count(),0)
  assert.deepEqual(await sorted(),groupedOrder)
  await tab('关闭工具箱')
@@ -507,7 +511,7 @@ async function singleTools({p,q,click,dialogs,wait,size}){
  console.log('✓ 窄窗编辑器隐藏批量工具、空类别与抽图，快捷键无隐藏结果，切回后恢复排版页')
 }
 
-async function afterSingle({p,q,click,wait,size}){
+async function afterSingle({app,p,q,click,wait,size,dialogs}){
  const {nav,open,tab,sorted,tools}=controls(p)
  const expected=structuredClone(mixedLayout)
  expected[2].tools=['compress','stitch','dpi']
@@ -523,8 +527,12 @@ async function afterSingle({p,q,click,wait,size}){
  assert.doesNotMatch(await nav.innerText(),/批量编号|排版导出|批量组|工作流/)
  await open()
  await tab('我的常用')
- await p.evaluate(()=>{window.confirm=()=>true})
+ await dialogs(1)
  await tab('恢复默认顺序')
+ await tools.locator('.favorite-group-head').first().waitFor({state:'detached'})
+ const warning=await app.evaluate(()=>global.testWarnings.at(-1))
+ assert.equal(warning.message,'恢复默认顺序')
+ assert.match(warning.detail,/隐藏的工具保持原位/)
  assert.deepEqual(await sorted(),pins.filter(name=>name!=='排版导出'))
  await tab('关闭工具箱')
  await click('批量模式')

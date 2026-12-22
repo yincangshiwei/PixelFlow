@@ -1,20 +1,19 @@
 <script setup lang="ts">
-import {computed,shallowRef,watch} from 'vue'
+import {computed,watch} from 'vue'
 import {t} from '../i18n'
-import {readResources} from './runtimeSettings'
+import {readResources,resourceSnapshot as snapshot} from './runtimeSettings'
 import {background} from '../preview/pending'
-import type {MemoryUsage,ResourceSnapshot} from '../../../contracts/responses.mts'
+import type {MemoryUsage} from '../../../contracts/responses.mts'
 
-const snapshot=shallowRef<ResourceSnapshot>()
 watch(background,(hidden,_,cleanup)=>{
  let stopped=false,timer=0
- cleanup(()=>{stopped=true;clearTimeout(timer)})
+ cleanup(()=>{stopped=true;clearTimeout(timer);snapshot.value=undefined})
  if(hidden)return
  async function sample(){
    try{
      const current=await readResources()
      if(!stopped)snapshot.value=current
-   }catch{snapshot.value=undefined}
+   }catch{if(!stopped)snapshot.value=undefined}
    if(!stopped)timer=window.setTimeout(sample,2000)
  }
  void sample()

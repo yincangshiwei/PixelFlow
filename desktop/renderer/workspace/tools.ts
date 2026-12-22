@@ -29,7 +29,7 @@ export const workspaceLinks:Tool[]=[
   {id:'singleMode',name:'单图模式',group:'顶栏',icon:FileImage,
     description:'单击看图，双击编辑',keywords:'钉住 置顶 另存为 原名另存 撤销 切换工具 临时预览 预览默认效果 取消调整 放弃调整 应用并切换 single pin viewer save as preview'},
   {id:'batchMode',name:'批量模式',group:'顶栏',icon:Files,
-    description:'勾选素材，统一处理',keywords:'批次 batch mode'},
+    description:'勾选素材，统一处理',keywords:'批次 批量操作 清空工作区 处理日志 完成提醒 batch mode actions clear workspace processing log completion notification'},
   {id:'folderView',name:'按文件夹浏览',group:'文件管理',icon:FolderTree,
     description:'按目录查看素材，右键管理原文件',keywords:'打开目录 文件夹 树 重命名 移动 复制 回收站 folder rename move trash'}
 ]
@@ -59,7 +59,7 @@ const available:Tool[]=[
   page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel 图层 拖动 方向键 微调'),
   shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔','transparent_image'),
   shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
-  page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率'),
+  page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率 大图放大 内存估算 显存估算'),
   page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT 页面元素 方向键 微调'),
   {id:'extract',name:'文档抽图',group:'文档工具',icon:FileSearch,description:'导入 PDF、DOCX 或 HTML 内嵌图',keywords:'提取图片'},
   {id:'workflow',name:'工作流',group:'工作流',icon:Workflow,description:'串联处理步骤与并行输出',keywords:'节点 自动化'}

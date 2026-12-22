@@ -54,6 +54,8 @@ test('单图目录只提供可用工具，文档抽图只出现在素材总览�
     assert.equal(searchTools('方向键 微调',en,scope)[0]?.id,'image_overlay')
     assert.equal(searchTools('layer nudge',en,scope)[0]?.id,'image_overlay')
     assert.equal(searchTools('主体 九宫格',en,scope)[0]?.id,'transparent_image')
+    assert.equal(searchTools('大图放大 内存估算',en,scope)[0]?.id,'upscale')
+    assert.equal(searchTools('ImageSR VRAM',en,scope)[0]?.id,'upscale')
   }
   assert.equal(searchTools('文档抽图',en,browse)[0].id,'extract')
   assert.deepEqual(searchTools('文档抽图',en,edit),[])
@@ -98,6 +100,10 @@ test('工具搜索保留编号、多关键词、无空格和自定义语言包�
   assert.deepEqual(searchTools('a03',en).map(tool=>tool.id),['crop','resize'])
   assert.equal(searchTools('智能抠图增强 主体定位',en)[0].id,'matting')
   assert.equal(searchTools('原名另存',en)[0].id,'singleMode')
+  for(const keyword of ['批量操作','清空工作区','处理日志','完成提醒','clear workspace'])
+    assert.equal(searchTools(keyword,en)[0].id,'batchMode')
+  // “processing” 和 “log” 也可以分别命中批量处理报告的名称和关键词。
+  assert.ok(searchTools('processing log',en).some(tool=>tool.id==='batchMode'))
   assert.equal(searchTools('PDF转图片',en)[0].id,'pdf')
   const fr=source=>source==='图片压缩'?'Compression des images':source
   assert.equal(searchTools('compression des images',fr)[0].id,'compress')

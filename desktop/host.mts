@@ -33,6 +33,7 @@ export type Host = {
   canReplace(item:PickSingle):Promise<boolean>
   dirtyCount(count:number,ids?:string[],paths?:string[]):Promise<void>
   closeToTray(enabled?:boolean):Promise<boolean>
+  confirmAction(title:string,detail:string,button:string):Promise<boolean>
   openViewer(item:import('./windows.mts').ViewerItem):Promise<void>
   onViewer(listener:(event:import('./windows.mts').ViewerEvent)=>void):()=>void
   readLanguages():Promise<import('./locale.mts').LanguageCatalog>

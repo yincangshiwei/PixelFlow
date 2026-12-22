@@ -1,10 +1,12 @@
 """独立 ImageSR 工作进程的设备选择、错误分类和 CPU 算子测试，无需主程序安装 torch。"""
+import gc
 import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import weakref
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,9 +49,9 @@ class ImageSrWorkerTests(unittest.TestCase):
             "comfy_kitchen.backends.eager": SimpleNamespace(quantization=self.quantization),
         }))
 
-    def serve(self, *args, count=1, size=(6, 4)):
-        task = dict(source=str(self.input), output=str(self.output), factor=2, creativity=2, size=size)
-        requests = io.StringIO((json.dumps(task) + "\n") * count)
+    def serve(self, *args, count=1, size=(6, 4), sizes=None):
+        task = dict(source=str(self.input), output=str(self.output), factor=2, creativity=2)
+        requests = io.StringIO("".join(json.dumps(dict(task, size=s)) + "\n" for s in sizes or [size] * count))
         with patch.object(sys, "argv", ["worker", str(self.weights), *args]), \
              patch.object(sys, "stdin", requests), patch.object(sys, "stdout", io.StringIO()) as replies:
             worker.run()
@@ -85,6 +87,22 @@ class ImageSrWorkerTests(unittest.TestCase):
         self.assertEqual(self.cuda.reset_peak_memory_stats.call_count, 2)
         self.registry.use_backend.assert_not_called()
         self.pipeline.vae.float.assert_not_called()
+
+    def test_previous_full_resolution_output_is_released_before_next_request(self):
+        outputs = []
+
+        def render(*args, **kwargs):
+            gc.collect()
+            if outputs:
+                self.assertIsNone(outputs[-1]())
+            image = Image.new("RGB", (6, 4))
+            outputs.append(weakref.ref(image))
+            return SimpleNamespace(images=[image])
+
+        self.pipeline.side_effect = render
+        first, second = self.serve("auto", count=2)
+        self.assertEqual(first, second)
+        self.assertEqual(len(outputs), 2)
 
     def test_auto_uses_cpu_if_cuda_is_missing_or_bf16_operation_fails(self):
         self.cuda.is_available.return_value = False
@@ -155,6 +173,44 @@ class ImageSrWorkerTests(unittest.TestCase):
         enable.assert_called_once_with(self.torch, self.pipeline)
         self.pipeline.vae.float.assert_not_called()
         self.registry.use_backend.assert_not_called()
+
+    def test_vram_budget_includes_normalization_and_padding(self):
+        for size, pixels in [((300, 512), 1024**2), ((6000, 6000), 36000000),
+                             ((8000, 2), 8000*1024), ((2, 8000), 8000*1024)]:
+            with self.subTest(size=size):
+                needed = 3584 * 2**20 + (pixels - 1024**2) * 32
+                self.cuda.mem_get_info.return_value = (needed, 8 * 2**30)
+                self.assertFalse(worker._prefer_offload(self.torch, size))
+                self.cuda.mem_get_info.return_value = (needed - 1, 8 * 2**30)
+                self.assertTrue(worker._prefer_offload(self.torch, size))
+        self.cuda.memory_reserved.assert_not_called()
+
+    def test_next_image_uses_resident_weights_and_cache_only_once(self):
+        gib = 2**30
+        self.cuda.memory_allocated.return_value = 2 * gib
+        self.cuda.memory_reserved.return_value = 3 * gib
+        for mode in ("auto", "cuda"):
+            with self.subTest(mode=mode):
+                self.pipeline.reset_mock()
+                self.load.reset_mock()
+                # 可用总量 4 GiB 足够复用小图。若误把驻留权重重复计入可用量，大图仍会被派发。
+                self.cuda.mem_get_info.side_effect = [(4*gib, 8*gib), (gib, 8*gib), (gib, 8*gib)]
+                first, second, large = self.serve(mode, sizes=[(512, 384), (1024, 1024), (6000, 6000)])
+                self.assertEqual(first["device"], "Test GPU")
+                self.assertEqual(second, first)
+                self.assertTrue(large["oom"])
+                self.assertIn("分层加载", large["error"])
+                self.assertNotIn("fallback_cpu", large)
+                self.load.assert_called_once_with(str(self.root), self.weights, "cuda")
+                self.assertEqual(self.pipeline.call_count, 2)
+
+    def test_missing_cuda_stats_keep_the_current_pipeline(self):
+        self.cuda.mem_get_info.side_effect = [(6 * 2**30, 8 * 2**30), (1024, 8 * 2**30), (0, 0),
+                                              RuntimeError("statistics unavailable")]
+        self.cuda.memory_reserved.side_effect = AttributeError("not supported")
+        replies = self.serve("auto", count=4)
+        self.assertEqual(replies, [replies[0]] * 4)
+        self.assertEqual(self.pipeline.call_count, 4)
 
     def test_offload_never_retries_offload_or_masks_invalid_weights(self):
         with patch.object(worker, "_enable_offload"):

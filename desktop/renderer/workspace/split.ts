@@ -3,6 +3,7 @@ import {workflowOpen} from '../workflow/session'
 import {outputFolded} from '../workflow/outputPolicy'
 import {persist,load} from '../shared/browser'
 import {inspectorHidden} from './editor'
+import {logsCollapsed} from '../jobs/logs'
 
 export function useSplit(){
  const sizes=reactive({logs:0,...load('split',{right:0,dock:0})})
@@ -47,6 +48,6 @@ export function useSplit(){
  }
  watch(sizes,()=>persist('split',sizes))
  function resetDock(){sizes[dockKey.value]=0}
- function reset(){sizes.right=sizes.dock=sizes.logs=0;inspectorHidden.value=false}
+ function reset(){sizes.right=sizes.dock=sizes.logs=0;inspectorHidden.value=logsCollapsed.value=false}
  return {panes,sizes,drag,reset,resetDock,outputCollapsed}
 }

@@ -13,6 +13,7 @@ from engine.features.basic import for_size
 from engine.adapters.documents import save_document
 from engine.adapters.pages import compose, page_size, raster
 from engine.adapters.layers import overlay, text_warnings
+from engine.adapters.memory import available_bytes
 from engine.features.layers import layer_resources, normalize_layers
 from engine.adapters.image_outputs import copy_renamed, save_processed, save_metadata, metadata_fields
 from engine.adapters.output_commit import check_source
@@ -212,7 +213,9 @@ class Features:
                     shutdown_upscale_sessions()
                     model = self.runtime.imagesr
                     return imagesr.upscale(image, options["engines"]["imagesr"], model.python,
-                                           model.model/WEIGHT, self.runtime.snapshot(feature, options), cancelled)
+                                           model.model/WEIGHT, self.runtime.snapshot(feature, options), cancelled,
+                                           output_format=options["output_format"],
+                                           available_memory=available_bytes(fallback=None))
             params = deepcopy(options)
             engine = params["engines"]["dlss5"]
             engine["protect_transparent"] = engine.pop("protect_alpha")

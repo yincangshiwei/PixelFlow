@@ -5,6 +5,9 @@ import {workingImage} from '../workspace/single'
 import {computed} from 'vue'
 import {dim} from '../domain/catalog'
 import {imageSrFactors,scales,upscale} from '../domain/layout'
+import {imageSrLimit,imageSrResources} from '../domain/imageSr'
+import {resourceSnapshot,system} from '../workspace/runtimeSettings'
+import {t} from '../i18n'
 import Group from '../shared/OptionGroup.vue'
 import Field from '../shared/ValueField.vue'
 import RuntimeLink from '../workspace/RuntimeLink.vue'
@@ -15,6 +18,12 @@ const p=drafts.upscale.engines.dlss5
 const sr=drafts.upscale.engines.imagesr
 const imageSr=computed(()=>drafts.upscale.engine==='imagesr')
 const result=computed(()=>!workflowOpen.value&&current.value?.w?upscale(current.value,drafts.upscale):undefined)
+const plan=computed(()=>result.value?.sr)
+const limit=computed(()=>plan.value&&imageSrLimit(plan.value,drafts.upscale.output_format,t))
+const gpu=computed(()=>system.value?.imagesr.device==='cuda')
+const resources=computed(()=>plan.value&&imageSrResources(plan.value,resourceSnapshot.value,gpu.value))
+const needed=(bytes:number)=>Math.ceil(bytes/2**20)+' MiB'
+const free=(bytes?:number)=>bytes===undefined?'—':Math.floor(bytes/2**20)+' MiB'
 </script>
 <template>
 <div class="op-grid op-upscale">
@@ -43,8 +52,17 @@ const result=computed(()=>!workflowOpen.value&&current.value?.w?upscale(current.
    <div class="row spread"><span>{{ $t("输入尺寸") }}</span><span>{{dim(current.w,current.h)}} px</span></div>
    <div class="row spread"><span>{{imageSr?$t("输出尺寸"):$t("预计上限")}}</span><b :class="{error:result.overLimit}">{{dim(result.w,result.h)}} px</b></div>
   </div>
-  <small v-if="imageSr" :class="{error:result?.overLimit}">
-   {{ $t("{0}输出长边最多 7680 px，短边最多 4320 px，超限会报错。", [result?.overLimit?$t("当前图片超限，请降低倍率或缩小原图。"):'']) }} </small>
+  <small class="error" v-if="limit">{{limit}}</small>
+  <template v-else-if="plan&&resources">
+   <div class="row sr-resources">
+    <small :class="{warning:resources.lowMemory}">{{ $t("图像缓冲约 {0}（不含模型），可用内存 {1}",[needed(plan.memory),free(resources.ram)]) }}</small>
+    <small v-if="gpu" :class="{warning:resources.lowVram}">{{ $t("常规推理含模型约 {0}，当前空闲显存 {1}",[needed(plan.vram),free(resources.vram)]) }}</small>
+   </div>
+   <small v-if="resources.unknownLarge" class="warning">{{ $t("无法读取可用内存，ImageSR 补齐后的图像过大，请降低倍率或缩小原图") }}</small>
+   <small v-else-if="resources.lowMemory" class="warning">{{ $t("需另留 512 MiB，当前内存不足。请释放内存、降低倍率或缩小原图。") }}</small>
+   <small v-else-if="resources.lowVram" class="warning">{{ $t("运行时会复用本进程已占显存，仍不足时尝试分层加载。") }}</small>
+  </template>
+  <small v-else-if="imageSr&&workflowOpen">{{ $t("运行时按每张上游图片的实际尺寸检查输出和可用内存。") }}</small>
   <small class="warning" v-else-if="result&&result.requested>result.achieved">{{ $t("超过 7680 × 4320，正式尺寸按可用档位计算。") }}</small>
  </Group>
  <Group v-if="imageSr" :label="$t('生成细节')">

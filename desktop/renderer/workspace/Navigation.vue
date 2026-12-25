@@ -108,12 +108,9 @@ async function select(id:string){
   recordVisit(id)
   workflowOpen.value=id==='workflow'
   previewKey.value=tool.layout||tool.fileTool?id:''
-  if(tool.fileTool){inspectorHidden.value=false;stage.value='source'}
+  if(!singleMode.value)stage.value='source'
   if(tool.feature)feature.value=tool.feature
-  if(tool.target){
-    inspectorHidden.value=false
-    stage.value='draft'
-  }
+  if(tool.fileTool||tool.target)inspectorHidden.value=false
   await nextTick()
   if(id==='extract'){
     await choose('files')

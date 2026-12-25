@@ -3,7 +3,14 @@ const fs=require('node:fs')
 const path=require('node:path')
 const assert=require('node:assert/strict')
 const {suite}=require('./support.cjs')
-const {home,py,window:launch,done}=suite('settings')
+process.env.PF_TRACE_PREVIEWS='1'
+const {home,py,window:openWindow,done}=suite('settings')
+function launch(test){
+ return openWindow(async ctx=>{
+  await ctx.app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false))
+  await test(ctx)
+ })
+}
 const legacy=path.join(home,'旧版数据')
 const exported=path.join(home,'迁移报告.json')
 const put=(file,value)=>{
@@ -328,14 +335,23 @@ async function reopened({app,p,q,click,label,wait,dialogs,button}){
 }
 
 // 复用当前测试图的合法预览资源，模拟不同参数对应的说明，不启动模型。
-async function smartPreview({app,q,click,label,dialogs,wait,size}){
+async function smartPreview({app,q,click,label,dialogs,wait,size,button}){
  const source=path.join(home,'预览测试.png')
  py("from PIL import Image;import sys;Image.new('RGB',(100,100),'gray').save(sys.argv[1])",source)
- await click('原始素材')
+ await q('.session-state .ok').waitFor()
+ assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
+ assert.ok(await button('效果预览').isDisabled())
+ await app.evaluate(()=>{global.previewKinds=[]})
  await dialogs([source])
  await click('添加文件')
+ await wait(()=>document.querySelector('.file-row img.asset')?.naturalWidth===100)
+ await click('列表')
+ await wait(()=>document.querySelector('.path-list img.asset')?.naturalWidth===100)
  await q('.file-row .tile').dblclick()
  await wait(()=>document.querySelector('.paper img.asset')?.naturalWidth)
+ const requests=await app.evaluate(()=>global.previewKinds)
+ assert.ok(requests.length>=2&&requests.every(r=>r.purpose==='source'&&!r.matting))
+ console.log('✓ 模型已加载，批量导入、列表和双击查看仅请求原图')
  const url=await q('.paper img.asset').getAttribute('src')
  await app.evaluate(({ipcMain},id)=>{
    ipcMain.removeHandler('engine:preview.request')
@@ -347,7 +363,7 @@ async function smartPreview({app,q,click,label,dialogs,wait,size}){
  },url.split('/').at(-1))
  await size(1024,695)
  await wait(()=>innerWidth===1024)
- await click('效果预览')
+ await click('单张试调')
  await q('.preview-note').filter({hasText:'主体贴边，请复核'}).waitFor()
  await click('释放模型')
  await q('.session-state').filter({hasText:'请先加载抠图模型'}).waitFor()
@@ -359,6 +375,13 @@ async function smartPreview({app,q,click,label,dialogs,wait,size}){
  await label('智能抠图增强').uncheck()
  await q('.preview-note').waitFor({state:'hidden'})
  assert.ok(await label('保留主体内部区域').isChecked())
+ await click('返回总览')
+ await q('.path-list .file-row').waitFor()
+ assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
+ // 窄屏列表隐藏缩略图，切回宫格核对实际读取的内容。
+ await click('宫格')
+ await wait(()=>document.querySelector('.grid-preview img.asset')?.naturalWidth)
+ assert.equal(await app.evaluate(()=>global.previewKinds.at(-1).purpose),'source')
  console.log('✓ 窄屏单图预览显示逐图说明，关闭增强时清除说明并保留内部保护（模拟说明）')
 }
 

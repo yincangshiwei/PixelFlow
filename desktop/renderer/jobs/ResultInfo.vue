@@ -7,9 +7,8 @@ import {encodingSummary} from '../domain/encoding'
 import {smartMattingNote} from '../domain/matting'
 import {lastBatch,summary,running,detail,selectOverLimit} from './run'
 import {stage,feature,mode,compare} from '../workspace/editor'
-import {focused,focusedRow,completed,label} from '../workspace/gallery'
+import {focused,focusedRow,completed,label,viewDirectory as directory} from '../workspace/gallery'
 import {errors,overLimit,filter,query} from '../workspace/materials'
-import {directory} from '../workspace/mode'
 import {artifact,pageNumber,refreshVersion} from '../preview/request'
 import {copy,inform,message} from '../shared/browser'
 import {diagnostic,t} from '../i18n'
@@ -22,7 +21,7 @@ const oversized=computed(()=>lastBatch.value?.rows.filter(row=>overLimit.has(row
 </script>
 <template>
  <aside class="inspector pane result-info">
-  <header class="panel-head"><h2><ClipboardCheck/>{{ $t("处理结果") }}</h2><button @click="stage='draft'"><SlidersHorizontal/>{{ $t("返回调参") }}</button></header>
+  <header class="panel-head"><h2><ClipboardCheck/>{{ $t("处理结果") }}</h2><button @click="stage='source'"><SlidersHorizontal/>{{ $t("返回调参") }}</button></header>
   <div v-if="lastBatch&&summary.total" class="batch-notes">
    <section>
     <h2>{{ $t("批次 {0} · {1}", [lastBatch.id, $t(catalog[feature].name)]) }}</h2>

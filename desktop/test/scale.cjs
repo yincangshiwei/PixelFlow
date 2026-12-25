@@ -129,7 +129,7 @@ async function benchmark(count){
    await p.waitForFunction(n=>document.querySelector('.actions .ok')?.textContent==='成功 '+n,committed,{timeout:90000,polling:100})
    stats.restartMs=Date.now()-restart
    if(committed<count)assert.equal(await q('.actions button').filter({hasText:'续跑 '+(count-committed)}).count(),1)
-   await click('处理结果')
+   await click('效果预览')
    await q('.result-info').getByText('已提交文件').first().waitFor()
    await p.waitForFunction(()=>document.querySelector('.file-row img.asset')?.naturalWidth,null,{polling:100,timeout:30000})
    assert.equal(files().length,committed)
@@ -154,7 +154,7 @@ async function benchmark(count){
      await click('基础处理')
      await p.waitForFunction(n=>document.querySelector('.actions .ok')?.textContent==='成功 '+n,count,{polling:100,timeout:90000})
      stats.fullRestartMs=Date.now()-t
-     await click('处理结果')
+     await click('效果预览')
      await q('.file-row').first().locator('.file-open').press('End')
      await p.waitForFunction(n=>{
        const last=document.querySelector('.file-row.chosen')

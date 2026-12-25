@@ -10,6 +10,8 @@ py("import sys;from PIL import Image;Image.linear_gradient('L').resize((4096,230
 launch(async({p,app,dialogs,click,q,wait})=>{
  await dialogs([file])
  await click('添加文件')
+ await wait(()=>document.querySelector('.file-row img.asset')?.naturalWidth)
+ assert.ok(await app.evaluate(()=>global.previewKinds.length>0&&global.previewKinds.every(k=>k.purpose==='source')))
  await click('单图模式')
  await q('.file-row .tile').first().dblclick()
  await openTool(p,'图片叠加')

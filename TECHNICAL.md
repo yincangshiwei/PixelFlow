@@ -145,6 +145,8 @@ flowchart TD
 ## 模型环境与加速
 
 - [模型状态](desktop/renderer/workspace/runtimeSettings.ts)区分可配置和可执行。BEN3、BEN2、RMBG 2.0 分别检查解释器、依赖、权重和设备。[权重加载](core/matting/workers/pixelflow_checkpoint.py)使用用户指定的实际文件。[BEN3 Worker](core/matting/workers/ben3_worker.py)与 BEN2 共用单次和常驻进程协议，使用官方 `predict_masks` 进行单图或批量推理。[模型注册表](core/matting/model_registry.py)锁定 BEN3 代码提交、权重版本和 SHA-256，安装包不内嵌模型。
+- [首次加载](core/matting/inference.py)先检查隔离环境的解释器版本、位数和创建时的 Python 小版本。对已有就绪记录的环境，将注册表中的实际导入名传给[推理进程](core/matting/workers/pixelflow_device.py)，复用导入的模块加载权重。CPU 子进程隐藏显卡，自动和 CUDA 模式在检测到显卡时执行小规模张量运算。仅自动模式在运算验证失败后以独立 CPU 进程重试一次。依赖导入失败时清除对应缓存并完整复检，手动校验仍独立运行。
+- [加载计时](tools/acceptance/matting_load.py)复用 Windows Python 3.12、已校验的本机环境和权重。运行 `python -B tools/acceptance/matting_load.py --model ben3`，也可选 `ben2` 或用 `--device cpu` 只测内存加载。每轮新建引擎，分别记录首次和驻留时的 `runtime.matting` 请求耗时，再核对镜像变更与手动释放。结果保存在独立的 `build/acceptance/` 子目录。计时不含引擎启动、首图推理或文件输出，不清除系统文件缓存。
 - [环境维护](engine/adapters/maintenance.py)通过[子进程管理](engine/adapters/maintenance_process.py)执行维护任务。Windows 子进程加入 Job Object 后才接收指令。中断后根据[维护记录和备份](engine/adapters/maintenance_storage.py)恢复。
 - 新建节点采用当前偏好，载入预设、模板或复制节点时保留显式配置。预览、规划及执行前核对已启用能力，缺失时说明原因并定位[设置](docs/settings.md#开发环境)。ImageSR 与抠图共用设备偏好，自动模式允许回退 CPU，显式 CUDA 不得静默改用 CPU。下载与安装要可取消、可诊断，完成后复检环境和权重。
 - [透明缩放](core/image_processor.py)沿用 Pillow 采样方式。Windows x64 可选择 [Rust 像素库](native/README.md)做预乘和反预乘，加载自检失败时使用 NumPy。

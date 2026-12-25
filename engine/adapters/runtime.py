@@ -112,7 +112,7 @@ class Runtime:
                     "report":report, "torch_guide":TORCH_SETUP_GUIDE,
                     "job":{**self.job, "events":list(self._events)} if self.job else None}
 
-    def _sync(self):
+    def _sync(self, changed: set[str] | None = None):
         s = self.settings
         rt = self.profile.parent/"runtime_settings.json"
         atomic_json(rt, {**_read(rt),"python_path":s["python"],"pip_index_url":s["mirror"],"github_proxy":s["proxy"]})
@@ -126,15 +126,23 @@ class Runtime:
         })
         if self.isolated:
             from core.matting.model_manager import get_matting_manager
-            from core.matting.inference import clear_model_cache
+            from core.matting.inference import clear_model_cache, resident_matting_model
             from core.runtime.env_manager import get_runtime_manager
             from core.upscale import hardware_gate, upscale_settings, dlss5, imagesr
-            clear_model_cache()
+            # 维护任务不传 changed，仍完整释放。镜像、代理和放大选项与抠图会话无关。
+            reset_matting = changed is None or bool(changed & {"python", "model", "device"})
+            if changed and not reset_matting and changed.intersection(MATTING_MODELS):
+                # 预设和单图编辑可以使用非默认模型，按实际驻留的模型判断权重路径。
+                session, _ = resident_matting_model()
+                reset_matting = bool(session and session["model"] in changed)
+            if reset_matting:
+                clear_model_cache()
             imagesr.shutdown()
             dlss5.shutdown_upscale_sessions()
             for manager in (get_runtime_manager(),get_matting_manager()):
                 manager._settings = manager._load_settings()
-            get_runtime_manager().invalidate_caches(all_=True)
+            if reset_matting:
+                get_runtime_manager().invalidate_caches(all_=True)
             upscale_settings.reset_cache()
             hardware_gate.clear_cache()
 
@@ -175,14 +183,15 @@ class Runtime:
             return self.get()
         if "model" in patch:
             self._check_model(candidate["model"], candidate)
+        changed = {key for key in patch if previous[key] != candidate[key]}
         self.settings = candidate
         try:
-            self._sync()
+            self._sync(changed)
             atomic_json(self.profile,self.settings)
         except Exception as exc:
             self.settings = previous
             try:
-                self._sync()
+                self._sync(changed)
             except Exception as restore:
                 detail = describe_error(exc, path=self.profile, action="保存本机配置失败")
                 fallback = describe_error(restore, action="恢复原配置时也发生错误，请重启后核对设置")

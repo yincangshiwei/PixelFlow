@@ -110,7 +110,7 @@ function move(e:PointerEvent){
    </div>
    <div class="half" v-if="stage!=='source'">
     <Scene ref="effect" :item="current" :base="showBase" :interactive="!pan&&!results&&!singleBusy" @notice="notice=$event"/>
-    <small v-if="comparing">{{results?$t("处理结果"):$t("效果预览")}} · {{sizeLabel}}</small>
+    <small v-if="comparing">{{results?$t("处理结果"):editingSingle?$t("效果预览"):$t("单张试调")}} · {{sizeLabel}}</small>
    </div>
   </div>
  </div>

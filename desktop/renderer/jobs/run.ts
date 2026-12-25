@@ -52,7 +52,7 @@ export function selectOverLimit(){
  directory.value=''
  filter.value='overLimit'
  policy.selected=true
- stage.value='draft'
+ stage.value='source'
 }
 watch(feature,()=>{project();currentProgress.value=''},{flush:'sync'})
 let previousIssue=''
@@ -297,7 +297,13 @@ async function launch(action:()=>Promise<void>){
  running.value=true
  stopping.value=false
  allLogs()
- try{await action()}
+ try{
+   await action()
+   // 只有引擎确认启动后才展示本批。恢复历史、取消确认和启动失败保留原视图。
+   query.value=''
+   filter.value='all'
+   stage.value='results'
+ }
  catch(error){
    running.value=false
    const reason=message(error)

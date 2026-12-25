@@ -50,7 +50,7 @@ async function run(){
    assert.deepEqual(fs.readFileSync(input),sample)
    console.log('✓ 长路径导入、授权、输出清单及实际 PNG 写出，输入 '+input.length+' 字符，成片 '+target.length+' 字符')
 
-   await click('处理结果')
+   await click('效果预览')
    await wait(()=>document.querySelector('.file-row img.asset')?.naturalWidth===250)
    const info=await q('.result-info').innerText()
    assert.ok(info.includes(input)&&info.includes(target)&&!info.includes(prefix))

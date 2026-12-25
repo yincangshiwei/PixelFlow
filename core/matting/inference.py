@@ -32,7 +32,7 @@ from PIL import Image
 
 from core.matting.model_manager import get_matting_manager
 from core.matting.model_registry import get_model_info
-from core.matting.workers.pixelflow_device import error_looks_oom as _error_looks_oom
+from core.matting.workers.pixelflow_device import CudaProbeError, error_looks_oom as _error_looks_oom
 from core.runtime.env_manager import get_runtime_manager
 
 
@@ -171,13 +171,7 @@ def _probe_error_is_transient(detail: str) -> bool:
 
 
 def _ensure_model_env_ready(model_id: str) -> Path:
-    """
-    确认模型隔离环境可用，返回 venv python 路径。
-
-    批量抠图时每张图都会走这里：只在本进程首次使用该模型时做完整依赖
-    import 校验并缓存结果；后续仅确认 python.exe 仍在，避免反复加载 torch
-    导致超时/内存压力，从而误报「环境未就绪」。
-    """
+    """已校验的环境只预检解释器，依赖与设备在真正加载模型的进程中检查。"""
     rt = get_runtime_manager()
     py = rt.model_python(model_id)
     if py is None:
@@ -192,7 +186,17 @@ def _ensure_model_env_ready(model_id: str) -> Path:
         if model_id in _verified_model_envs:
             return py
 
-    # 优先用进程内/磁盘缓存，避免每张图 force import
+    quick = rt.get_model_env_status(model_id, quick=True)
+    if quick.ready:
+        status = rt.check_model_python(model_id, py)
+        if status.fail_kind == "probe":
+            status = rt.check_model_python(model_id, py, force=True)
+        if status.fail_kind:
+            raise MattingError(status.detail)
+        # 尚未导入依赖，必须等进程报告成功才能写入 _verified_model_envs。
+        return py
+
+    # 旧环境没有就绪记录，仍走完整诊断。
     st = rt.get_model_env_status(model_id, force=False)
     if not st.ready:
         st = rt.get_model_env_status(model_id, force=True)
@@ -203,12 +207,8 @@ def _ensure_model_env_ready(model_id: str) -> Path:
         return py
 
     # 探测瞬时失败，但 env_meta / 路径表明环境曾就绪 → 放行，由 worker 给出真实错误
-    if _probe_error_is_transient(st.detail) and rt.env_exists(model_id):
-        quick = rt.get_model_env_status(model_id, quick=True)
-        if quick.ready or not quick.missing_packages:
-            with _verified_lock:
-                _verified_model_envs.setdefault(model_id, "")
-            return py
+    if _probe_error_is_transient(st.detail) and rt.env_exists(model_id) and not quick.missing_packages:
+        return py
 
     miss = ", ".join(st.missing_packages) if st.missing_packages else st.detail
     raise MattingError(
@@ -228,38 +228,59 @@ def _worker_device(model_id: str, device: str) -> str:
     return "cpu"
 
 
+def _launch_on_device(model_id: str, device: str, launch):
+    """只在自动模式且 CUDA 验证明确失败时重启一次，隔离已出错的 CUDA 上下文。"""
+    selected = _worker_device(model_id, device)
+    try:
+        return launch(selected)
+    except CudaProbeError as exc:
+        if selected != "auto":
+            raise MattingError(f"抠图失败 ({model_id}): {exc}") from exc
+        # BEN2 还会自行查询显卡选择输入精度，需在导入 torch 前隐藏故障设备。
+        return launch("cpu")
+
+
 def _creationflags() -> int:
     if sys.platform == "win32":
         return getattr(subprocess, "CREATE_NO_WINDOW", 0)
     return 0
 
 
-def _worker_env() -> dict:
+def _worker_env(model_id: str, device: str) -> dict:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env.setdefault("PYTHONWARNINGS", "ignore")
     env.setdefault("NO_COLOR", "1")
+    env["PYTHONNOUSERSITE"] = "1"
+    if device == "cpu":
+        env["CUDA_VISIBLE_DEVICES"] = "-1"
+    with _verified_lock:
+        verified = model_id in _verified_model_envs
+    env["PF_MATTING_IMPORTS"] = "" if verified else ",".join(get_runtime_manager().model_imports(model_id))
     return env
 
 
-def _mark_import_failure(model_id: str, detail: str) -> None:
-    detail_l = str(detail).lower()
-    if any(
-        k in detail_l
-        for k in (
-            "modulenotfounderror",
-            "no module named",
-            "importerror",
-            "dll load failed",
-        )
-    ):
-        with _verified_lock:
-            _verified_model_envs.pop(model_id, None)
-        try:
-            get_runtime_manager().invalidate_caches(env=model_id)
-        except Exception:
-            pass
+def _is_import_failure(detail: str) -> bool:
+    lower = detail.lower()
+    return any(key in lower for key in ("modulenotfounderror", "no module named", "importerror", "dll load failed"))
+
+
+def _diagnose_worker_failure(model_id: str, detail: str) -> str:
+    if not _is_import_failure(detail):
+        return detail
+    with _verified_lock:
+        _verified_model_envs.pop(model_id, None)
+    try:
+        rt = get_runtime_manager()
+        rt.invalidate_caches(env=model_id)
+        status = rt.get_model_env_status(model_id, force=True)
+        if not status.ready and status.detail:
+            return f"{detail}\n{status.detail}"
+    except Exception:
+        # 诊断不可用时仍保留进程返回的原始错误。
+        pass
+    return detail
 
 
 def _session_key(
@@ -466,12 +487,15 @@ class _PersistentMattingWorker:
         self.last_used = 0.0
 
         py = _ensure_model_env_ready(self.model_id)
+        _launch_on_device(self.model_id, self.device, lambda dev: self._start(py, dev, ready_timeout))
+
+    def _start(self, py: Path, device: str, ready_timeout: float) -> None:
         script = _resolve_worker_script(self.model_id)
         cmd = [
             str(py),
             str(script),
             "--serve",
-            "--device", _worker_device(self.model_id, self.device),
+            "--device", device,
         ]
         if self.weights_dir:
             cmd.extend(["--weights-dir", self.weights_dir])
@@ -487,7 +511,7 @@ class _PersistentMattingWorker:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                env=_worker_env(),
+                env=_worker_env(self.model_id, device),
                 creationflags=_creationflags(),
                 bufsize=1,
             )
@@ -506,13 +530,15 @@ class _PersistentMattingWorker:
             self.close()
             raise
 
-        if not ready.get("ok"):
+        if not ready.get("ok") or ready.get("event") != "ready":
             err = ready.get("error") or "模型加载失败"
             self.close()
-            _mark_import_failure(self.model_id, str(err))
+            if ready.get("cuda_probe_failed") is True:
+                raise CudaProbeError(err)
+            err = _diagnose_worker_failure(self.model_id, str(err))
             raise MattingError(f"抠图失败 ({self.model_id}): {err}")
 
-        self._actual_device = str(ready.get("device") or self.device)
+        self._actual_device = str(ready.get("device") or device)
         self._record_memory(ready)
         self.last_used = time.monotonic()
         with _verified_lock:
@@ -569,12 +595,9 @@ class _PersistentMattingWorker:
             oom = resp.get("oom")
             if not isinstance(oom, bool):
                 oom = _error_looks_oom(str(err))
-            _mark_import_failure(self.model_id, str(err))
-            if any(
-                k in str(err).lower()
-                for k in ("modulenotfounderror", "no module named", "importerror")
-            ):
+            if _is_import_failure(str(err)):
                 self.close()
+                err = _diagnose_worker_failure(self.model_id, str(err))
             raise MattingError(
                 f"抠图失败 ({self.model_id}): {err}", oom=oom
             )
@@ -748,7 +771,6 @@ def _run_worker_oneshot(
         str(script),
         "--input", str(input_path),
         "--output", str(output_path),
-        "--device", _worker_device(model_id, device),
     ]
     if refine:
         cmd.append("--refine")
@@ -763,16 +785,23 @@ def _run_worker_oneshot(
     if weights_file:
         cmd.extend(["--weights-file", weights_file])
 
+    return _launch_on_device(model_id, device, lambda dev: _run_oneshot_process(
+        model_id, cmd, dev, output_path, timeout,
+    ))
+
+
+def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path: Path,
+                         timeout: int | None) -> dict:
     try:
         proc = subprocess.run(
-            cmd,
+            [*cmd, "--device", device],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            env=_worker_env(),
+            env=_worker_env(model_id, device),
             creationflags=_creationflags(),
         )
     except subprocess.TimeoutExpired as e:
@@ -796,7 +825,9 @@ def _run_worker_oneshot(
     if proc.returncode != 0:
         err = meta_out.get("error") if isinstance(meta_out, dict) else None
         detail = err or stderr or stdout or f"exit={proc.returncode}"
-        _mark_import_failure(model_id, str(detail))
+        if meta_out.get("cuda_probe_failed") is True:
+            raise CudaProbeError(detail)
+        detail = _diagnose_worker_failure(model_id, str(detail))
         raise MattingError(f"抠图失败 ({model_id}): {detail}")
 
     if not output_path.is_file():

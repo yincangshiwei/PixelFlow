@@ -39,7 +39,7 @@ const {panes,sizes,drag,reset,resetDock,outputCollapsed}=useSplit()
 document.title=product.TITLE
 watchEffect(()=>{document.documentElement.dataset.theme=dark.value?'dark':'light'})
 watch(dark,v=>persist('dark',v))
-watch(feature,()=>{layerIndex.value=0;stage.value='draft'},{flush:'sync'})
+watch(feature,()=>{layerIndex.value=0},{flush:'sync'})
 function selectShortcut(e:KeyboardEvent){
  if(e.defaultPrevented||e.isComposing||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=='a')return
  const target=e.target

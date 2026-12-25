@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stdout
 import json
 import sys
 import traceback
 
 
 if __package__:
-    from .pixelflow_device import device_meta as _device_meta, is_oom as _is_oom
+    from .pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, worker_error
 else:
-    from pixelflow_device import device_meta as _device_meta, is_oom as _is_oom
+    from pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, worker_error
 
 
 def _emit(obj: dict) -> None:
@@ -107,7 +108,8 @@ def run_worker(name, load_model, infer_one, infer_batch_masks, argv=None) -> int
     if not args.serve and (not args.input or not args.output):
         parser.error("单次模式需要 --input 与 --output；批量请使用 --serve")
     try:
-        model, device = load_model(args.weights_dir or None, args.weights_file or None, args.device)
+        with redirect_stdout(sys.stderr):
+            model, device = load_model(args.weights_dir or None, args.weights_file or None, args.device)
         if args.serve:
             return _serve(name, model, device, infer_one, infer_batch_masks)
         result = infer_one(model, args.input, args.output, args.refine, return_mask=args.return_mask,
@@ -116,7 +118,7 @@ def run_worker(name, load_model, infer_one, infer_batch_masks, argv=None) -> int
         return 0
     except Exception as exc:
         traceback.print_exc(file=sys.stderr)
-        error = {"ok": False, "error": str(exc), "oom": _is_oom(exc)}
+        error = worker_error(exc)
         if args.serve:
             error["event"] = "ready"
         _emit(error)

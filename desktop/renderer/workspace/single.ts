@@ -185,7 +185,9 @@ export function switchMode(single:boolean){
   assign(b.params,b.tool)
   for(const f of features)chosen[f]=b.profiles[f]
   inspectorHidden.value=b.hidden;previousMode.value=b.previous;mode.value=b.mode
-  query.value=b.query;filter.value=b.filter;stage.value=b.stage;compare.value=b.compare
+  query.value=b.query;filter.value=b.filter
+  // 切回批量时不能自动重启离开前的试调，尤其是已经换过素材时。
+  stage.value=b.stage==='results'?'results':'source';compare.value=b.stage==='results'&&b.compare
   folderView.value=b.tree;directory.value=b.folder;folderOnly.value=b.only;recursive.value=b.recursive;gridZoom.value=b.zoom
   active.value=items.value.find(i=>i.id===b.active)?.id||items.value[0]?.id||''
   previewKey.value=b.planned;activeShortcut.value=b.shortcut

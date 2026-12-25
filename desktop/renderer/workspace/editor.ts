@@ -163,7 +163,8 @@ export async function authorizeOutput(){
 }
 export const dark=ref(load('dark',false))
 export const mode=ref<'single'|'grid'|'list'>('grid')
-export const stage=ref<'source'|'draft'|'results'>('draft')
+// 批量浏览只读原图或已写出的成片。draft 仅用于主动试调和单图编辑。
+export const stage=ref<'source'|'draft'|'results'>('source')
 export const compare=ref(false)
 export const inspectorHidden=ref(false)
 export function formOK(){
@@ -171,7 +172,7 @@ export function formOK(){
   const form=document.getElementById('parameters') as HTMLFormElement|null
   if((stage.value==='results'||inspectorHidden.value)&&form&&!form.checkValidity()){
     inspectorHidden.value=false
-    if(!filePage.value)stage.value='draft'
+    if(stage.value==='results')stage.value='source'
     nextTick(()=>form.reportValidity())
     return false
   }

@@ -11,7 +11,7 @@ write(first,3800,1600)
 write(second,80,80)
 
 async function run(){
- await launch(async({p,q,dialogs,click,wait,label,size})=>{
+ await launch(async({p,q,dialogs,button,click,wait,label,size})=>{
    await openTool(p,'透明图处理')
    const scale=await p.evaluate(()=>devicePixelRatio)
    if(process.env.PF_TEST_SCALE)assert.equal(scale,Number(process.env.PF_TEST_SCALE))
@@ -28,7 +28,7 @@ async function run(){
      await q('.file-row').nth(index).click({button:'right'})
      await p.getByRole('menuitem',{name:'刷新原图'}).click()
    }
-   await click('原始素材')
+   assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
    await dialogs([first,second])
    await click('添加文件')
    await width(3800)
@@ -78,7 +78,7 @@ async function run(){
    console.log('✓ 单张换图、相同视口复用、原尺寸图块 Alpha')
 
    write(first,120,80)
-   await click('效果预览')
+   await click('单张试调')
    await q('.preview-error').filter({hasText:'原图已修改'}).click()
    await width(3000)
    await click('原始素材')
@@ -89,15 +89,26 @@ async function run(){
    await label('每页张数').press('Enter')
    await wait(()=>document.querySelectorAll('.file-row .asset').length===2&&
      [...document.querySelectorAll('.file-row .asset')].every(img=>img.naturalWidth))
-   const doc=await image.getAttribute('src')
+   const firstPage=async()=>{
+     await q('.file-row').first().dblclick()
+     await click('单张试调')
+     await wait(()=>document.querySelector('.half .paper img.asset')?.naturalWidth&&
+       Number(document.querySelector('.half .paper').dataset.width)>120)
+     assert.equal(await q('.current-name').innerText(),'01.png')
+     return image.getAttribute('src')
+   }
+   const doc=await firstPage()
+   await p.keyboard.press('Escape')
+   assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
    write(second,140,90)
    await refresh(1)
-   await wait(prev=>document.querySelector('.paper .asset')?.naturalWidth&&
-     document.querySelector('.paper .asset').src!==prev,doc)
+   await wait(()=>document.querySelector('.file-row[data-index="1"] .paper')?.dataset.width==='140')
+   assert.notEqual(await firstPage(),doc)
+   await click('返回总览')
    console.log('✓ 原图变更后刷新版本，重新加载同页成员预览')
 
    await openTool(p,'透明图处理')
-   await click('原始素材')
+   assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
    await width(120)
    await wait(()=>!document.querySelector('.actions .run').disabled)
    write(first,160,80)
@@ -105,7 +116,7 @@ async function run(){
    await width(160)
    await q('.actions .run').click()
    await wait(()=>document.querySelector('.actions .ok')?.textContent.includes('成功 2'))
-   await click('处理结果')
+   assert.equal(await button('效果预览').getAttribute('aria-pressed'),'true')
    await width(3000)
    await q('.file-row').first().dblclick()
    await click('与原图对比')

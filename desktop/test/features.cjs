@@ -57,6 +57,7 @@ async function exercise({p,q,click,label,button,wait,dialogs,size}){
     return area.querySelector('.run')&&area.querySelector('.ok')?.textContent==='成功 '+n&&
            (!m||area.innerText.includes('失败 '+m))
   },[count,failed])
+  assert.equal(await button('效果预览').getAttribute('aria-pressed'),'true')
   const files=fs.readdirSync(folder,{recursive:true}).map(file=>path.join(folder,file))
                .filter(f=>fs.statSync(f).isFile())
   assert.equal(files.length,count,files)
@@ -67,6 +68,7 @@ async function exercise({p,q,click,label,button,wait,dialogs,size}){
  const openPanel=async name=>{
   await openTool(p,name)
   await wait(()=>document.querySelector('.file-row'))
+  assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
  }
  await set('宽',640);await set('高',412)
@@ -117,8 +119,9 @@ async function exercise({p,q,click,label,button,wait,dialogs,size}){
  await click('输出清单')
  assert.match(await q('dialog[open]').innerText(),/未匹配到 B\.png/)
  await click('返回工作区')
- await click('效果预览')
  await q('.file-row').nth(1).dblclick()
+ assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
+ await click('单张试调')
  await wait(()=>document.querySelector('.preview-note')?.textContent.includes('未匹配到 B.png'))
  assert.equal(await q('.overlay-item').count(),1)
  const bounds=await q('.overlay-item').evaluate(node=>{
@@ -131,6 +134,7 @@ async function exercise({p,q,click,label,button,wait,dialogs,size}){
  await wait(()=>document.querySelectorAll('.overlay-item').length===2)
  assert.equal(await q('.preview-note').count(),0)
  await click('返回总览')
+ assert.equal(await button('原始素材').getAttribute('aria-pressed'),'true')
  const overlaid=await processBatch(overlayFolder)
  for(const file of overlaid){
   py('from PIL import Image;import sys;im=Image.open(sys.argv[1]);assert im.getpixel((4,8))[:3]==(230,41,83)',file)
@@ -152,8 +156,7 @@ async function exercise({p,q,click,label,button,wait,dialogs,size}){
  assert.equal(await label('定位方式').count(),0)
  await q('#output-options select').selectOption('PDF')
  assert.equal(await label('定位方式').count(),1)
- await click('效果预览')
- await q('.file-row').first().dblclick()
+ await click('单张试调')
  const pageReady=()=>wait(()=>document.querySelector('.picture[aria-busy=false] .motion-background')?.naturalWidth&&
    document.querySelector('.overlay-item img')?.naturalWidth)
  const pageFormat=q('#output-options select')

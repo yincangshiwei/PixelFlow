@@ -1,5 +1,6 @@
-"""在模型进程内读取当前 CUDA 设备的显存。主程序不加载 torch。"""
+"""在模型进程内验证推理设备和读取显存。主程序不加载 torch。"""
 
+import os
 import re
 
 _MIB = 1024 ** 2
@@ -14,6 +15,44 @@ def error_looks_oom(text: str) -> bool:
 
 def is_oom(exc: BaseException) -> bool:
     return error_looks_oom(f"{type(exc).__name__}: {exc}")
+
+
+class CudaProbeError(RuntimeError):
+    """仅在读权重前的设备验证失败时触发，供自动模式安全重试。"""
+
+
+def worker_error(exc: BaseException) -> dict:
+    detail = f"ImportError: {exc}" if isinstance(exc, ImportError) else str(exc)
+    message = {"ok": False, "error": detail, "oom": is_oom(exc)}
+    if isinstance(exc, CudaProbeError):
+        message["cuda_probe_failed"] = True
+    return message
+
+
+def prepare_device(device: str) -> str:
+    """在即将加载权重的进程中导入依赖，后续导入直接使用 Python 模块缓存。"""
+    for name in os.environ.get("PF_MATTING_IMPORTS", "").split(","):
+        if name:
+            try:
+                __import__(name)
+            except Exception as exc:
+                raise ImportError(f"导入 {name} 失败（{type(exc).__name__}）：{exc}") from exc
+    if device == "cpu":
+        return "cpu"
+
+    import torch
+
+    try:
+        if not torch.cuda.is_available():
+            if device == "auto":
+                return "cpu"
+            raise RuntimeError("请求 CUDA，但当前环境 torch.cuda 不可用")
+        # 和环境校验执行相同的微型算子。能枚举显卡不代表内核可用。
+        if (torch.ones(2, device="cuda") + 1).sum().item() != 4:
+            raise RuntimeError("CUDA 计算结果异常")
+    except Exception as exc:
+        raise CudaProbeError(f"CUDA 运算验证失败（{type(exc).__name__}）：{exc}") from exc
+    return "cuda"
 
 
 def device_meta(device: str, *, rmbg: bool = False) -> dict:

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square,FolderOpen,FileSearch} from '@lucide/vue'
+import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square,FolderOpen,FileSearch,SlidersHorizontal} from '@lucide/vue'
 import {fileMenu,fileBusy,manage,showFile} from '../workspace/fileActions'
 import {singleMode,editingSingle} from '../workspace/mode'
 import {full,type Item} from '../domain/catalog'
@@ -8,7 +8,7 @@ import {copy} from '../shared/browser'
 import {filePage} from '../workspace/navigation'
 import {active} from '../workspace/materials'
 import {mode,stage,compare,refreshSource} from '../workspace/editor'
-import {pick,inspect,results,focused as current,previousMode,selectVisible,target,completed,toggle,dropEntries,canSelect,isSelected} from '../workspace/gallery'
+import {pick,inspect,results,focused as current,previousMode,selectVisible,target,completed,toggle,dropEntries,canSelect,isSelected,tryCurrent} from '../workspace/gallery'
 import {running} from '../jobs/run'
 import ActionMenu from '../shared/ActionMenu.vue'
 const menu=ref<InstanceType<typeof ActionMenu>>()
@@ -29,8 +29,8 @@ const actions=computed(()=>{
  return [
   ...(singleMode.value?[]:[
   {label:single?'返回总览':'单张查看',icon:single?Grid2x2:Scan,run:()=>{if(single)mode.value=previousMode.value;else pick(it.id)}},
-  ...(filePage.value?[]:[{label:comparing?'结束对比':'与原图对比',icon:Columns2,disabled:results.value&&!completed(it),run:()=>{
-   if(stage.value==='source')stage.value='draft'
+  ...(filePage.value?[]:stage.value==='source'?[{label:'单张试调',icon:SlidersHorizontal,disabled:locked,run:tryCurrent}]:
+  [{label:comparing?'结束对比':'与原图对比',icon:Columns2,disabled:results.value&&!completed(it),run:()=>{
    pick(it.id);compare.value=!comparing
   }}]),
   {label:isChecked?'取消勾选此项':'勾选此项',icon:isChecked?Square:CheckSquare,divider:true,disabled:locked||!canSelect(it.id),run:()=>toggle(it.id)},

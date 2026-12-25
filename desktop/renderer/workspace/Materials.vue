@@ -4,12 +4,12 @@ import {diagnostic} from '../i18n'
 import {Eraser,FolderTree} from '@lucide/vue'
 import {singleMode,editingSingle,folderView,directory} from './mode'
 import {ref,computed} from 'vue'
-import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,ClipboardCheck,Eye,RotateCcw} from '@lucide/vue'
+import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,SlidersHorizontal,Eye,RotateCcw} from '@lucide/vue'
 import {full,statusText,dim} from '../domain/catalog'
 import Asset from '../preview/Asset.vue'
 import {items,checked,filter,query,statuses,errors,duplicates,overLimit,selected} from './materials'
 import {importing,importLocked,choose} from './imports'
-import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused} from './gallery'
+import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused,tryCurrent} from './gallery'
 import {mode,stage,compare,currentTarget} from './editor'
 import {running,selectFailed,summary} from '../jobs/run'
 import {popup,copy} from '../shared/browser'
@@ -45,9 +45,15 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
   <div v-if="singleMode||filePage" class="row"><Images/><b>{{$t("素材预览")}}</b><span class="count">{{items.length}}</span></div>
   <div v-else class="stage-tabs row" :aria-label="$t('查看内容')">
    <button :aria-pressed="stage==='source'" :aria-label="$t('原始素材')" @click="stage='source'"><Files/>{{ $t("原始素材") }} <small>{{items.length}}</small></button>
-   <button :aria-pressed="stage==='draft'" @click="stage='draft'"><Eye/>{{ $t("效果预览") }}</button>
-   <button :aria-pressed="results" :aria-label="$t('处理结果')" @click="stage='results'"><ClipboardCheck/>{{ $t("处理结果") }} <small>{{summary.done}}</small></button>
+   <button :aria-pressed="results" :aria-label="$t('效果预览')" :disabled="!summary.total"
+     :title="summary.total?$t('查看最近一批的成片和处理状态'):$t('运行后可查看成片')" @click="stage='results'">
+     <Eye/>{{ $t("效果预览") }} <small>{{summary.ok}}</small>
+   </button>
   </div>
+  <button v-if="!singleMode&&!filePage&&!results" class="trial" :aria-pressed="stage==='draft'" :disabled="running||!focused"
+    :title="stage==='draft'?$t('查看原图'):$t('用当前参数试调这张图，不写出文件')" @click="stage==='draft'?stage='source':tryCurrent()">
+    <SlidersHorizontal/>{{ $t('单张试调') }}
+  </button>
   <span class="flex"/>
   <fieldset class="row imports" :disabled="running||importing||clearing">
    <button :title="$t('选择图片、相机 RAW 或 HTML、DOCX、PDF 文档抽图')" @click="choose('files')"><FilePlus2/>{{ $t("添加文件") }}</button><button :title="$t('递归添加文件夹里的图片和文档内嵌图')" @click="choose('folders')"><FolderPlus/>{{ $t("文件夹") }}</button>

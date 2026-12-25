@@ -61,7 +61,7 @@ defineExpose({key})
    <img v-if="info?.motion&&!error" class="motion-background" :class="{concealed:!split||!canMove,white:info.format==='jpg'}"
     :src="'pf-preview://image/'+info.motion.background" alt="" draggable="false" @load="loaded.add(info!.motion!.background)">
    <span v-if="error" class="preview-error" :title="message(error)" @pointerdown.stop @click.stop="reload">{{ $t("{0} · 刷新", [message(error)]) }}</span>
-   <span v-else-if="!url" class="preview-loading">{{ modelHint||$t("处理中…") }}</span>
+   <span v-else-if="!url" class="preview-loading">{{ original||base?$t("加载图片中…"):results?$t("正在读取成片…"):modelHint||$t("正在生成预览…") }}</span>
    <span v-else-if="updating" class="preview-loading updating" role="status">{{ $t('预览更新中…') }}</span>
   </div>
   <template v-if="canMove">

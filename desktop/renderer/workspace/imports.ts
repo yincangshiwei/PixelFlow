@@ -6,7 +6,7 @@ import {workflowRunning} from '../workflow/session'
 import {log} from '../jobs/logs'
 import {inform,message,popup} from '../shared/browser'
 import {stage,recalculate} from './editor'
-import {plannedPage,fileBusy,filePage} from './navigation'
+import {plannedPage,fileBusy} from './navigation'
 import {importOrigin} from '../../engine-text.mts'
 import {diagnostic,t} from '../i18n'
 import {editingSingle,singleBusy} from './mode'
@@ -18,11 +18,10 @@ async function receive(get:()=>Promise<ImportResult>){
   importing.value=true
   try{
     const {entries,skipped,collection}=await get()
+    if(entries.length)stage.value='source'
     append(entries,collection)
     // 引擎在导入开始时作废旧计划，即便所有输入都重复或被跳过。
     if(!entries.length&&skipped.length)recalculate()
-    if(filePage.value)stage.value='source'
-    else if(entries.length&&stage.value==='results')stage.value='draft'
     if(entries.length||skipped.length){
       const added=entries.length,ignored=skipped.length
       const summary=()=>ignored?t('添加 {0} 张素材 · 跳过 {1} 项',[added,ignored]):t('添加 {0} 张素材',[added])

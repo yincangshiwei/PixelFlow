@@ -31,19 +31,17 @@ from pathlib import Path
 if __package__:
     from .ben_worker import _is_oom, _prepare_rgb, run_worker
     from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from .pixelflow_device import prepare_device
 else:  # 使用模型独立环境直接运行本脚本
     from ben_worker import _is_oom, _prepare_rgb, run_worker
     from pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from pixelflow_device import prepare_device
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
+    device = prepare_device(device)
     import torch
     from ben2 import BEN_Base
-
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    elif device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("请求 CUDA，但当前环境 torch.cuda 不可用")
 
     wdir = Path(weights_dir) if weights_dir else None
     wfile = require_checkpoint(weights_file) if weights_file else None

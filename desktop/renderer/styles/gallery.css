@@ -1,6 +1,5 @@
 .studio{container-type:size}
 .materials,.list-foot{flex:none;background:var(--bg)}
-.overview-note{padding:5px var(--pad);background:var(--active);color:var(--accent);font-size:12px}
 .gallery-hint{overflow:hidden;text-overflow:ellipsis}
 .view-bar,.list-head,.list-foot{padding:0 var(--pad);gap:12px;white-space:nowrap}
 .view-bar{height:54px;border-bottom:1px solid var(--border)}
@@ -141,7 +140,7 @@
  .stage-tabs button{font-size:12px;padding-inline:5px}
  .stage-tabs button>svg,.stage-tabs button small,.picked-count{display:none}
  .imports{gap:4px}
- .imports button{padding-inline:6px;font-size:12px}
+ .imports button,.view-bar .trial{padding-inline:6px;font-size:12px}
  .search{min-width:56px}
  .search input[type=search]{padding-inline:6px}
  .search svg{display:none}
@@ -158,7 +157,7 @@
 }
 @container(max-width:510px){
  .path-list .tile{display:none}
- .imports svg,.foot-origin svg,.list-head .flex{display:none}
+ .imports svg,.trial svg,.foot-origin svg,.list-head .flex{display:none}
  .grid-preview.small .name{gap:2px}
  .grid-preview.small .name b{font-size:12px}
  .grid-preview.small .item-info{padding-inline:5px}

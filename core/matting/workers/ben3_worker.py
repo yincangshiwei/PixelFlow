@@ -6,19 +6,16 @@ from pathlib import Path
 if __package__:
     from .ben_worker import _prepare_rgb, run_worker
     from .pixelflow_checkpoint import require_checkpoint
+    from .pixelflow_device import prepare_device
 else:
     from ben_worker import _prepare_rgb, run_worker
     from pixelflow_checkpoint import require_checkpoint
+    from pixelflow_device import prepare_device
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
-    import torch
+    device = prepare_device(device)
     from ben3 import BEN3
-
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    elif device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("请求 CUDA，但当前环境 torch.cuda 不可用")
 
     if weights_file:
         checkpoint = require_checkpoint(weights_file)

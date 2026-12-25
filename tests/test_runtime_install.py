@@ -111,13 +111,38 @@ def ones(n,device):
                                     torch_error="no kernel image")
         with patch.dict(inference._verified_model_envs, {}, clear=True), \
                 patch.object(inference, "get_runtime_manager") as manager:
-            manager.return_value.get_model_env_status.return_value = status
+            # 没有磁盘就绪记录的旧环境仍依赖完整诊断中的内核检查结果。
+            manager.return_value.get_model_env_status.side_effect = [env.ModelEnvStatus("ben2", "test"), status]
             inference._ensure_model_env_ready("ben2")
             self.assertEqual(inference._worker_device("ben2","auto"), "cpu")
             self.assertEqual(inference._worker_device("ben2","cpu"), "cpu")
             self.assertEqual(inference._worker_device("ben3","auto"), "auto")
             with self.assertRaisesRegex(inference.MattingError, "no kernel image"):
                 inference._worker_device("ben2","cuda")
+
+    def test_cached_environment_still_requires_compatible_python(self):
+        from core.matting import inference
+        venv = self.rt.model_venv_dir("ben3")
+        exe = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        exe.parent.mkdir(parents=True)
+        exe.touch()
+        (venv / "pyvenv.cfg").write_text("version_info = 3.12.16\n")
+        (venv.parent / "env_meta.json").write_text('{"ready":true,"missing":[]}')
+        self.assertIn("PIL", self.rt.model_imports("ben3"))
+        self.assertIn("ben3", self.rt.model_imports("ben3"))
+        with patch.dict(inference._verified_model_envs, clear=True), \
+                patch.object(inference, "get_runtime_manager", return_value=self.rt), \
+                patch.object(self.rt, "check_packages_in_python") as packages, \
+                patch.object(self.rt, "probe_torch_build") as torch, \
+                patch.object(env, "_probe_python") as probe:
+            probe.return_value = env.PythonInfo(str(exe), "3.11.6", 3, 11, True)
+            with self.assertRaisesRegex(inference.MattingError, "3.11"):
+                inference._ensure_model_env_ready("ben3")
+            probe.return_value = env.PythonInfo(str(exe), "3.12.16", 3, 12, True)
+            self.assertEqual(inference._ensure_model_env_ready("ben3"), exe)
+            self.assertNotIn("ben3", inference._verified_model_envs)
+            packages.assert_not_called()
+            torch.assert_not_called()
 
     def test_no_download_on_old_or_unknown_driver_or_failed_existing_kernel(self):
         with patch.object(self.rt, "probe_torch_build", return_value={}), patch.object(env, "_run") as run:

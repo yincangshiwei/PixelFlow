@@ -31,6 +31,7 @@ RMBG 2.0 抠图子进程入口 —— 在模型独立 uv 环境中运行。
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stdout
 import json
 import sys
 import traceback
@@ -38,10 +39,10 @@ from pathlib import Path
 
 if __package__:
     from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
-    from .pixelflow_device import device_meta, is_oom as _is_oom
+    from .pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, worker_error
 else:  # 使用模型独立环境直接运行本脚本
     from pixelflow_checkpoint import load_checkpoint, require_checkpoint
-    from pixelflow_device import device_meta, is_oom as _is_oom
+    from pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, worker_error
 
 # 与官方 README / BEN2 业务侧预缩放一致
 _INFER_SIZE = (1024, 1024)
@@ -50,13 +51,9 @@ _IMAGENET_STD = [0.229, 0.224, 0.225]
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
+    device = prepare_device(device)
     import torch
     from transformers import AutoModelForImageSegmentation
-
-    if device == "auto":
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-    elif device == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("请求 CUDA，但当前环境 torch.cuda 不可用")
 
     candidates: list[Path] = []
     wdir = Path(weights_dir) if weights_dir else None
@@ -287,14 +284,19 @@ def _infer_batch_masks(model, device: str, transform, items: list[dict]) -> dict
     }
 
 
-def _run_oneshot(args) -> int:
-    try:
+def _initialize(args):
+    with redirect_stdout(sys.stderr):
         model, device = _load_model(
             args.weights_dir or None,
             args.weights_file or None,
             args.device,
         )
-        transform = _build_transform()
+        return model, device, _build_transform()
+
+
+def _run_oneshot(args) -> int:
+    try:
+        model, device, transform = _initialize(args)
         meta = _infer_one(
             model,
             device,
@@ -310,25 +312,17 @@ def _run_oneshot(args) -> int:
     except Exception as e:
         print(f"RMBG2 worker error: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
-        err = {"ok": False, "error": str(e)}
-        if _is_oom(e):
-            err["oom"] = True
-        _emit(err)
+        _emit(worker_error(e))
         return 1
 
 
 def _run_serve(args) -> int:
     try:
-        model, device = _load_model(
-            args.weights_dir or None,
-            args.weights_file or None,
-            args.device,
-        )
-        transform = _build_transform()
+        model, device, transform = _initialize(args)
     except Exception as e:
         print(f"RMBG2 worker error: {e}", file=sys.stderr)
         traceback.print_exc(file=sys.stderr)
-        _emit({"ok": False, "event": "ready", "error": str(e)})
+        _emit({**worker_error(e), "event": "ready"})
         return 1
 
     ready = {"ok": True, "event": "ready"}

@@ -4,7 +4,7 @@ import {computed,nextTick,ref,watch} from 'vue'
 import {type Layer,clone} from '../domain/catalog'
 import {newLayer} from '../domain/layers'
 import {items,current} from '../workspace/materials'
-import {layerIndex,stage} from '../workspace/editor'
+import {layerIndex} from '../workspace/editor'
 import {registerLayerMenu} from '../workspace/layerSelection'
 import {running} from '../jobs/run'
 import ActionMenu from '../shared/ActionMenu.vue'
@@ -33,7 +33,6 @@ function add(type:Layer['type']){
  }
  props.layers.push(l)
  layerIndex.value=props.layers.length-1
- stage.value='draft'
  reveal()
 }
 function duplicate(){

@@ -96,6 +96,11 @@ test('工具搜索优先匹配当前译名、中文原名和快捷入口的参�
   assert.equal(searchTools('Batch rename',en)[0].id,'sequence')
 })
 
+test('加载和释放抠图模型的关键词定位 AI 抠图',()=>{
+  for(const query of ['加载模型','释放模型','load model','release model','BEN3 CUDA'])
+    assert.equal(searchTools(query,en)[0]?.id,'matting',query)
+})
+
 test('工具搜索保留编号、多关键词、无空格和自定义语言包匹配',()=>{
   assert.deepEqual(searchTools('a03',en).map(tool=>tool.id),['crop','resize'])
   assert.equal(searchTools('智能抠图增强 主体定位',en)[0].id,'matting')

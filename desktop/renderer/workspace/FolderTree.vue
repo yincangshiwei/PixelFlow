@@ -2,7 +2,8 @@
 import {computed,ref} from 'vue'
 import {Folder,FolderOpen,FolderPlus,ChevronRight,ChevronDown,Files,FolderSearch} from '@lucide/vue'
 import {tree,created,leaf,within,folderCounts as counts,type Folder as Node} from './folders'
-import {directory,folderOnly,recursive,singleMode} from './mode'
+import {folderOnly,recursive,singleMode} from './mode'
+import {viewDirectory as directory,results} from './gallery'
 import {items,checked} from './materials'
 import {running} from '../jobs/run'
 import {policy} from './editor'
@@ -23,7 +24,7 @@ const roots=computed(()=>{
 })
 function visit(path:string){
  directory.value=path
- if(!running.value&&!singleMode.value&&!policy.selected)folderOnly.value=!!path
+ if(!results.value&&!running.value&&!singleMode.value&&!policy.selected)folderOnly.value=!!path
 }
 function check(path:string,yes:boolean){
  if(running.value||singleMode.value)return

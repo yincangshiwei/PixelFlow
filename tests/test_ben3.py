@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -65,7 +65,10 @@ class Ben3Test(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,"CUDA"):
                 ben3_worker._load_model(str(self.root),None,"cuda")
             torch.cuda.is_available.return_value = True
+            torch.ones.return_value = MagicMock()
+            torch.ones.return_value.__add__.return_value.sum.return_value.item.return_value = 4
             ben3_worker._load_model(str(self.root),None,"auto")
+            torch.ones.assert_called_once_with(2, device="cuda")
             model.BEN3.assert_called_with(str(safe),device="cuda")
 
     def test_download_only_pinned_safetensors_domestic_first(self):

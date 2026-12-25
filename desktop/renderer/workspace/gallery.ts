@@ -6,13 +6,20 @@ import {mode,stage,compare,planned} from './editor'
 import {log} from '../jobs/logs'
 import {confirmAction,load,persist,popup} from '../shared/browser'
 import {t} from '../i18n'
-import {singleMode,hasDraft,directory,singleBusy} from './mode'
+import {singleMode,hasDraft,directory,folderView,singleBusy} from './mode'
 import {within} from './folders'
 
 export const results=computed(()=>stage.value==='results')
 export const resultRows=computed(()=>lastBatch.value?.rows??[])
 export const resultIndex=computed(()=>new Map(resultRows.value.map(row=>[row.item.id,row])))
 export const collection=computed(()=>results.value?resultRows.value.map(row=>row.item):items.value)
+// 原图目录还决定下一次运行的范围。看成片时独立筛选，避免隐藏跨目录勾选和合并文档。
+const resultDirectory=ref('')
+export const viewDirectory=computed({
+ get:()=>results.value?resultDirectory.value:directory.value,
+ set:path=>{if(results.value)resultDirectory.value=path;else directory.value=path}
+})
+watch([folderView,items,()=>results.value&&lastBatch.value?.job_id],()=>{resultDirectory.value=''})
 // 只将基础处理的多份成片映射回原图。文档即使只含一张图，也不能据此操作原图。
 function sourceOf(id:string){
  if(lastBatch.value?.feature!=='basic_process')return id
@@ -24,9 +31,9 @@ export const canSelect=(id:string)=>sourceIds.value.has(selectionId(id))
 export const isSelected=(id:string)=>checked.value.has(selectionId(id))
 // “已勾选”视图里暂留刚取消的行，防止双击的第二下落到下一张图。
 const heldRow=ref('')
-export const visible=computed(()=>!directory.value&&filter.value==='all'&&!query.value.trim()?collection.value:
+export const visible=computed(()=>!viewDirectory.value&&filter.value==='all'&&!query.value.trim()?collection.value:
  collection.value.filter(it=>{
-   if(!within(it))return false
+   if(!within(it,viewDirectory.value))return false
    const id=selectionId(it.id)
    return id===heldRow.value||matches(it,results.value?output(it):'',id)
  }))
@@ -72,6 +79,11 @@ export const pathOf=(it:Item)=>results.value&&completed(it)?output(it):full(it)
 export function pick(id:string){
  active.value=id
  mode.value='single'
+}
+export function tryCurrent(){
+ if(singleMode.value||running.value||results.value||!focused.value)return
+ mode.value='single'
+ stage.value='draft'
 }
 export function inspect(it:Item){active.value=it.id;popup.value='details'}
 let anchor=''
@@ -139,12 +151,18 @@ export async function dropEntries(ids:string[],action?:'移除所选'|'清空工
  const count=ids.length
  log('info',()=>t('已移出 {0} 张素材',[count]));popup.value=''
 }
-watch(mode,m=>{if(m!=='single'){previousMode.value=m;compare.value=false}})
+watch(mode,m=>{
+ if(m==='single')return
+ previousMode.value=m
+ compare.value=false
+ if(stage.value==='draft')stage.value='source'
+},{flush:'sync'})
 watch(stage,(s,previous)=>{
- if(s==='source')compare.value=false
+ compare.value=false
  if(previous==='results')active.value=sourceOf(active.value)
 },{flush:'sync'})
 watch(visible,list=>{
+ if(!list.length&&!singleMode.value&&stage.value==='draft')stage.value='source'
  if(list.length&&!list.some(x=>x.id===active.value)){
    const source=selectionId(active.value)
    active.value=(results.value&&list.find(row=>sourceOf(row.id)===source)||list[0]).id

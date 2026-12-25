@@ -8,6 +8,7 @@ import {acceptImages} from '../domain/importFormats'
 import {ratioOf,rounded} from '../domain/layers'
 import {useDrafts} from './formContext'
 import {current} from '../workspace/materials'
+import {singleMode} from '../workspace/mode'
 import {workingImage} from '../workspace/single'
 import {canvasOrigin} from '../workspace/layerSelection'
 import {layerAssets,assetFor,loadLayerFile,fonts,selectFile} from '../workspace/layerAssets'
@@ -137,7 +138,7 @@ watch([ratio,()=>l.width,()=>l.keepRatio],()=>{
     <Field compact label="X" :decimal="doc||l.layoutMode==='percent'" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.x"/>
     <Field compact label="Y" :decimal="doc||l.layoutMode==='percent'" :unit="$t(l.layoutMode==='percent'?'%':unit)" v-model="l.y"/>
    </div>
-   <small :title="anchored?$t('偏移与边距单位为 ')+unit:$t('点击左侧九宫格切换锚定')">{{ $t("单张预览可拖动 · 方向键 {0} · Shift 加速", [doc?'0.01 cm':'1 px']) }}</small>
+   <small :title="anchored?$t('偏移与边距单位为 ')+unit:$t('点击左侧九宫格切换锚定')">{{ singleMode?$t("单张预览可拖动 · 方向键 {0} · Shift 加速", ['1 px']):$t("单张试调可拖动 · 方向键 {0} · Shift 加速", [doc?'0.01 cm':'1 px']) }}</small>
   </div>
  </div>
 </div>

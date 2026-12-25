@@ -46,11 +46,13 @@ export const operationError=computed(()=>failure.value?.()??'')
 const api=window.pixelHost.engine
 const reloadModel=ref(0)
 let sessionRevision=0
-function invalidateSession(){
+function invalidateSession(reload=true){
  sessionRevision++
  resident.value=null
- mattingFailure.value=''
- reloadModel.value++
+ if(reload){
+   mattingFailure.value=''
+   reloadModel.value++
+ }
 }
 export async function readResources(){
  const seq=sessionRevision
@@ -89,7 +91,8 @@ export function useMattingSession(processing:{value:boolean}){
      &&feature.value==='transparent_image'&&p.enable_matting&&isModel(p.matting_model)?p.matting_model:undefined
  })
  const requested=ref(false)
- watch([activeModel,reloadModel,()=>activeModel.value&&mattingProblem(activeModel.value)],([id])=>{
+ watch([activeModel,reloadModel,()=>activeModel.value&&runtime[activeModel.value],
+   ()=>activeModel.value&&mattingProblem(activeModel.value)],([id])=>{
    mattingFailure.value=''
    requested.value=!!id
  },{immediate:true})
@@ -176,9 +179,18 @@ export async function configure(patch:Partial<RuntimeOptions>,note:string|(()=>s
  try{
    failure.value=undefined
    if(reset)await drainPreviews()
+   // 表单的 v-model 可能已更新，用引擎上次确认的值判断哪些设置真的变了。
+   const previous=system.value?.settings
    const data=await api['runtime.update']({patch})
    load(data)
-   if(reset){invalidateSession();recalculate()}
+   if(reset){
+     const next=data.settings,id=resident.value?.model
+     if(!previous||previous.python!==next.python||previous.model!==next.model||previous.device!==next.device)
+       invalidateSession()
+     // 权重变化由上方当前工具的监听器按需加载，其他工具无需跟着重试。
+     else if(id&&previous[id]!==next[id])invalidateSession(false)
+     recalculate()
+   }
    const format=typeof note==='function'?note:()=>t(note)
    if(note){log('info',format);inform(format())}
    return true

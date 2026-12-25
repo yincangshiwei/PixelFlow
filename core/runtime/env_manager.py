@@ -2075,6 +2075,10 @@ class RuntimeManager:
             return _normalize_check_names(list(meta.env_check_packages))
         return _normalize_check_names(list(meta.env_packages))
 
+    def model_imports(self, model_id: str) -> list[str]:
+        """把注册表中的安装名称转换成隔离进程实际导入的模块名。"""
+        return [_import_name_for(name) for name in self.resolve_required_packages(model_id)]
+
     def check_packages_in_python(
         self,
         python_exe: str | Path,
@@ -2147,6 +2151,27 @@ sys.stdout.flush()
             err = "; ".join(parts)
         return missing, present, err
 
+    def check_model_python(self, model_id: str, py: Path, *, force: bool = False) -> ModelEnvStatus:
+        """启动推理和完整校验共享解释器检查，此处不导入任何模型库。"""
+        st = ModelEnvStatus(model_id, str(self.model_env_dir(model_id)), python_path=str(py))
+        info = _probe_python(py, use_cache=not force)
+        if not info:
+            st.detail = "环境内 Python 无法运行，请复检解释器路径或启动超时"
+            st.fail_kind = "probe"
+            return st
+        st.python_version = info.version
+        abi = _venv_abi(self.model_venv_dir(model_id))
+        if abi and info.version_tuple != abi:
+            st.fail_kind = "python"
+            st.detail = (f"创建环境时使用 Python {abi[0]}.{abi[1]}，当前实际运行 {info.version}。"
+                         "请点击创建 / 修复环境，重新关联原小版本以复用已安装的依赖。")
+        elif not self._version_ok(info, self.DEFAULT_PY_MIN, self.DEFAULT_PY_MAX):
+            st.fail_kind = "python"
+            st.detail = (f"模型环境实际运行 Python {info.version} "
+                         f"({'64' if info.is_64bit else '32'} 位)，需要 3.10–3.12（64 位）。"
+                         "请检查重装系统后基础解释器的路径和版本，再创建 / 修复环境。")
+        return st
+
     def get_model_env_status(
         self,
         model_id: str,
@@ -2203,24 +2228,9 @@ sys.stdout.flush()
             self._env_status_cache[cache_key] = st
             return st
 
-        info = _probe_python(py, use_cache=not force)
-        if not info:
-            st.detail = "环境内 Python 无法运行，请复检解释器路径或启动超时"
-            st.fail_kind = "probe"
+        st = self.check_model_python(model_id, py, force=force)
+        if st.fail_kind:
             self._env_status_cache.pop(cache_key, None)
-            return st
-        st.python_version = info.version
-        abi = _venv_abi(self.model_venv_dir(model_id))
-        if abi and info.version_tuple != abi:
-            st.fail_kind = "python"
-            st.detail = (f"创建环境时使用 Python {abi[0]}.{abi[1]}，当前实际运行 {info.version}。"
-                         "请点击创建 / 修复环境，重新关联原小版本以复用已安装的依赖。")
-            return st
-        if not self._version_ok(info, self.DEFAULT_PY_MIN, self.DEFAULT_PY_MAX):
-            st.fail_kind = "python"
-            st.detail = (f"模型环境实际运行 Python {info.version} "
-                         f"({'64' if info.is_64bit else '32'} 位)，需要 3.10–3.12（64 位）。"
-                         "请检查重装系统后基础解释器的路径和版本，再创建 / 修复环境。")
             return st
 
         if not pkgs:

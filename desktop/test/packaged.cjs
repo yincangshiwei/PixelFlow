@@ -101,7 +101,7 @@ async function verify(reopen){
    }
    if(model)await model.configure(app,page,reopen)
    if(reopen){
-     await click('处理结果')
+     await click('效果预览')
      await wait(()=>document.querySelector('.paper img.asset')?.naturalWidth)
      assert.match(await page.locator('.result-info').innerText(),/已提交文件/)
    }else{
@@ -132,7 +132,7 @@ async function verify(reopen){
      assert.ok(fs.existsSync(output))
      if(model)model.verify(py,profile,output)
      else assert.equal(py("from PIL import Image;import sys; im=Image.open(sys.argv[1]);im.load(); print(im.size)",output).trim(),'(3000, 3000)')
-     await click('处理结果')
+     await click('效果预览')
      await wait(()=>document.querySelector('.paper img.asset')?.naturalWidth)
    }
    if(!model){

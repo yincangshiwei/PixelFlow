@@ -10,7 +10,7 @@ import {plannedPage,filePage} from './navigation'
 import {changingRuntime,background,drainPreviews,previewPaused} from '../preview/pending'
 import {resident,mattingBusy,mattingFailure,mattingPhase} from './mattingSession'
 export {mattingBlocked} from './mattingSession'
-import type {RuntimeOptions,RuntimeState,Maintenance,ResidentModel,ResourceSnapshot} from '../../../contracts/responses.mts'
+import type {RuntimeOptions,RuntimeState,Maintenance,ResidentModel,ResourceSnapshot,HardwareSnapshot} from '../../../contracts/responses.mts'
 import type {Requests} from '../../../contracts/requests.mts'
 const modelScope={source:'ModelScope',url:'https://www.modelscope.cn/models/',weight:'model.safetensors'}
 export const models={
@@ -38,6 +38,7 @@ export const runtime=reactive<RuntimeOptions>({
 })
 export const system=shallowRef<RuntimeState>()
 export const resourceSnapshot=shallowRef<ResourceSnapshot>()
+export const hardware=shallowRef<HardwareSnapshot|null>()
 export const settingsPage=ref<'workspace'|'agent'|'diagnostics'|Page>('workspace')
 export const viewedModel=ref<ModelId>('ben3')
 export const operation=ref<Maintenance>()
@@ -109,8 +110,12 @@ export function useMattingSession(processing:{value:boolean}){
    const seq=sessionRevision
    try{
      const data=await api['runtime.visibility']({hidden})
+     hardware.value=data.hardware??null
      observeSession(data.session,seq)
-   }catch(error){log('warn',t('读取模型状态失败'),message(error))}
+   }catch(error){
+     hardware.value??=null
+     log('warn',t('读取模型状态失败'),message(error))
+   }
    finally{background.value=document.hidden}
  }
  onMounted(()=>{

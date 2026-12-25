@@ -66,7 +66,7 @@ function open(id:string){
     return
   }
   popup.value=''
-  if(id!=='batchAcceleration')workflowOpen.value=false
+  if(id!=='batchAcceleration'&&id!=='deviceInfo')workflowOpen.value=false
   if(id==='folderView'){
     if(editingSingle.value)leaveEdit()
     previewKey.value=''

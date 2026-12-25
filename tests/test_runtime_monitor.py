@@ -10,6 +10,32 @@ from test_engine_features import LocalCase
 
 
 class MonitorCase(LocalCase):
+    def test_visibility_includes_cached_hardware_even_when_initially_hidden(self):
+        with patch.object(runtime_monitor, "hardware_info", wraps=runtime_monitor.hardware_info) as probe, \
+             patch.object(inference, "ensure_matting_session_ready") as ensure, \
+             patch.object(runtime_monitor, "_Nvidia") as driver, \
+             patch("subprocess.Popen") as spawn:
+            driver.return_value.read.return_value = None
+            probe.assert_not_called()
+            info = self.call("runtime.visibility", hidden=True)["hardware"]
+            self.assertEqual(set(info), {"os_name", "os_version", "cpu_name", "cpu_physical_cores",
+                                         "cpu_logical_cores", "memory_total_mib", "gpus"})
+            self.assertEqual(self.call("runtime.visibility", hidden=False)["hardware"], info)
+            self.assertNotIn("hardware", self.call("runtime.monitor"))
+            self.engine.monitor.close()
+            probe.assert_called_once_with()
+            ensure.assert_not_called()
+            spawn.assert_not_called()
+
+    def test_failed_hardware_read_does_not_discard_the_resident_session(self):
+        session = {"model": "ben3", "device": "cpu"}
+        with patch.object(runtime_monitor, "hardware_info", side_effect=OSError("private")) as probe, \
+             patch.object(inference, "resident_matting_model", return_value=(session, runtime_monitor.time.monotonic())):
+            for hidden in (True, False):
+                self.assertEqual(self.call("runtime.visibility", hidden=hidden),
+                                 {"hardware": None, "session": session})
+            probe.assert_called_once_with()
+
     def test_idle_preference_keeps_session_and_plan(self):
         plan = self.plan("transparent_image", {})
         self.assertEqual(self.call("runtime.get")["settings"]["mattingIdle"], "10")

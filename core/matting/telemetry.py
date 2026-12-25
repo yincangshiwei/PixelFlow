@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import os
 import re
+import struct
 import sys
 import time
 from functools import cache
@@ -88,7 +89,7 @@ def _windows_gpus():
 
 @cache
 def _kernel():
-    kernel = ctypes.WinDLL("kernel32", winmode=0x800)
+    kernel = ctypes.WinDLL("kernel32", winmode=0x800, use_last_error=True)
     kernel.OpenProcess.restype = ctypes.c_void_p
     return kernel
 
@@ -132,11 +133,47 @@ def _system_times():
 
 def _cpu_name():
     if os.name == "nt":
-        return _label(_get_cpu_name())
+        name = _label(_get_cpu_name())
+        return None if name == "未知" else name
     with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as stream:
         for line in stream:
             if line.startswith("model name"):
                 return _label(line.partition(":")[2])
+
+
+def _core_counts(data):
+    # SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX 的每条 RelationProcessorCore 对应一个核心。
+    # PROCESSOR_RELATIONSHIP 的两个标记和 20 字节保留区后是 GroupCount 与 GROUP_AFFINITY。
+    header = struct.Struct("<II22xH")
+    affinity = struct.Struct("<QH6x" if ctypes.sizeof(ctypes.c_size_t) == 8 else "<IH6x")
+    offset = physical = logical = 0
+    while offset < len(data):
+        relation, size, groups = header.unpack_from(data, offset)
+        if (relation != 0 or not groups or size < header.size + groups * affinity.size
+                or offset + size > len(data)):
+            raise ValueError("处理器拓扑记录无效")
+        for i in range(groups):
+            mask, _ = affinity.unpack_from(data, offset + header.size + i * affinity.size)
+            if not mask:
+                raise ValueError("处理器核心缺少逻辑线程")
+            logical += mask.bit_count()
+        physical += 1
+        offset += size
+    return physical or None, logical or None
+
+
+def _windows_cores():
+    query = _kernel().GetLogicalProcessorInformationEx
+    length = ctypes.c_uint32()
+    # RelationProcessorCore = 0。热插拔时系统可能在两次查询间增加所需空间。
+    buffer = None
+    for _ in range(3):
+        if query(0, buffer, ctypes.byref(length)):
+            return _core_counts(buffer.raw[:length.value])
+        if ctypes.get_last_error() != 122 or not length.value:  # ERROR_INSUFFICIENT_BUFFER
+            break
+        buffer = ctypes.create_string_buffer(length.value)
+    return None, None
 
 
 def hardware_info() -> dict:
@@ -144,12 +181,15 @@ def hardware_info() -> dict:
     if os.name == "nt":
         system = "Windows"
         version = _read(lambda: ".".join(map(str, sys.getwindowsversion().platform_version)))
+        physical, logical = _read(_windows_cores, default=(None, None))
     else:
         system, version = sys.platform, _read(lambda: os.uname().release)
+        physical, logical = None, None
     memory = _read(_memory)
     return {
         "os_name": system, "os_version": version,
-        "cpu_name": _read(_cpu_name), "cpu_logical_cores": _read(os.cpu_count),
+        "cpu_name": _read(_cpu_name), "cpu_physical_cores": physical,
+        "cpu_logical_cores": logical or _read(os.cpu_count),
         "memory_total_mib": _mib(memory[0]) if memory else None,
         "gpus": _read(_windows_gpus, default=[]) if os.name == "nt" else [],
     }

@@ -49,6 +49,11 @@ type MaintenanceRow={id:string,action:string,model:string,stage:string,seq:numbe
 export type Maintenance=MaintenanceRow & {events?:(MaintenanceRow & {time:string})[],log_error?:string}
 export type RuntimeOptions={python:string,mirror:string,proxy:string,model:'ben3'|'ben2'|'rmbg2',device:'auto'|'cuda'|'cpu',ben3:string,ben2:string,rmbg2:string,enginePath:string,placeholder:boolean,skipGpu:boolean,batchAcceleration:'off'|'standard'|'high',mattingIdle:'10'|'30'|'hidden'|'off'}
 export type ResidentModel={model:RuntimeOptions['model'],device:string}
+export type HardwareSnapshot={
+  cpu_name:string|null,cpu_physical_cores:number|null,cpu_logical_cores:number|null,
+  memory_total_mib:number|null,os_name:string|null,os_version:string|null,
+  gpus:Array<{name:string,driver_version:string|null,vram_mib:number|null}>
+}
 export type MemoryUsage={used:number,total:number}
 export type ResourceSnapshot={cpu:number|null,memory:MemoryUsage|null,gpu:(MemoryUsage & {name:string})|null,session:ResidentModel|null}
 export type ModelEnvironment={exists:boolean,ready:boolean,env_dir:string,python:string,default_dir:string,weight:string,torch:string,cuda:boolean,detail:string,packages:string[],install_specs:string[]}
@@ -120,7 +125,7 @@ export interface Responses {
   'runtime.get': RuntimeState
   'runtime.matting': {session:ResidentModel|null,error:string}
   'runtime.monitor': ResourceSnapshot
-  'runtime.visibility': {session:ResidentModel|null}
+  'runtime.visibility': {session:ResidentModel|null,hardware:HardwareSnapshot|null}
   'runtime.update': RuntimeState
   'runtime.start': Maintenance
   'runtime.cancel': {cancelling:boolean}

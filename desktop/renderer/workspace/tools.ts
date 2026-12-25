@@ -5,24 +5,26 @@ import {
   Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
   MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
   AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
-  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files,Bot,ScrollText
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files,Bot,ScrollText,Cpu
 } from '@lucide/vue'
 import {catalog,singleFeatures,type Feature} from '../domain/catalog.ts'
 
 export const groups=['基础处理','文件管理','图片制作','智能工具','文档工具','工作流'] as const
 type Category=typeof groups[number]
 export type Tool={
-  id:string, name:string, description:string, group:Category|'顶栏', icon:Component, keywords?:string,
+  id:string, name:string, description:string, group:Category|'顶栏'|'状态栏', icon:Component, keywords?:string,
   task?:string, fileTool?:boolean, feature?:Feature, target?:string, layout?:'files'|'inspect'|'compose'|'image'|'flow', examples?:string[]
 }
 
-// 搜索直接打开顶栏菜单，不新增工具、固定项或工作流节点。
+// 搜索直接打开工作区入口，不新增工具、固定项或工作流节点。
 // Names/descriptions remain stable source keys; renderers and search resolve them through JSON language packs.
 export const batchSettings:Tool={
   id:'batchAcceleration',name:'批量加速',group:'顶栏',icon:Zap,
   description:'打开顶栏闪电菜单，选择加速档位',keywords:'自动批量加速 标准加速 高级加速 批次 并行 并发 batch CPU 内存 显存'
 }
 export const workspaceLinks:Tool[]=[
+  {id:'deviceInfo',name:'设备信息',group:'状态栏',icon:Cpu,
+    description:'查看并复制本机硬件和抠图推理设备',keywords:'处理器 核心 线程 显卡驱动 内存 显存 CPU GPU 硬件配置 hardware'},
   batchSettings,
   {id:'agentSettings',name:'AI Agent',group:'顶栏',icon:Bot,
     description:'打开 AI Agent 设置，复制工作流接入与更新指令',keywords:'D06 MCP CLI HTTP API Skill 自动化 安装 配置 更新 固定入口 版本检查'},
@@ -122,7 +124,7 @@ const batch=directory(tools,workspaceLinks)
 // 单图只收录能直接作用于当前图的工具。文档抽图是素材导入操作，只放在总览。
 const singleItems=available.filter(t=>t.feature&&singleFeatures.includes(t.feature)&&t.id!=='sequence')
   .map(t=>t.id==='basic_process'?{...t,description:'方向、裁剪、尺寸、格式、压缩和 DPI',keywords:'格式 大小'}:t)
-const singleLinks=workspaceLinks.filter(t=>t.id==='folderView'||t.id==='diagnosticSettings')
+const singleLinks=workspaceLinks.filter(t=>t.id==='folderView'||t.id==='diagnosticSettings'||t.id==='deviceInfo')
 const browse=directory([...singleItems,batch.pages.extract],singleLinks)
 const edit=directory(singleItems,singleLinks)
 export const pages=batch.pages

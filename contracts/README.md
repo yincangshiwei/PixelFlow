@@ -36,6 +36,7 @@ try {
     node test/selection.cjs
     node test/features.cjs
     node test/settings.cjs
+    node test/device-info.cjs
     node test/preview.cjs
     node test/file-tools.cjs
     node test/file-presets.cjs
@@ -149,7 +150,8 @@ try {
 | `workflow.agentPlan / workflow.agentStart` | 仅主进程使用。输入路径经确认后隔离导入，`output_dir` 限定非覆盖成品范围。使用独立的预检计划，不修改桌面素材或画布计划。执行、历史与取消复用工作流。外部协议见 [Agent 接入](../docs/agent.md) |
 | `runtime.get / update / start / cancel` | 探测、校验和维护本机环境。用 `runtime.update` 的 `patch.batchAcceleration` 修改本机档位。`off` 逐项执行，`standard`（默认）按步骤分批处理，`high` 在相同的抠图资源上限内并行执行下一批推理和上一批后处理，其他批量任务可使用更多 CPU 和内存。旧配置 `autoBatch=false` 沿用关闭。运行中禁止修改。单独切换不重载模型，不改变预设与任务指纹。维护期间由服务限制冲突操作 |
 | `runtime.matting` | 传 model 与 action（load 或 release），在预览队列中加载或释放常驻模型。返回实际会话 session（无则为 null）及 error。客户端等加载成功后发起抠图预览或普通处理。用 `runtime.update` 的 `patch.mattingIdle` 保存释放策略，字符串 10、30 代表空闲分钟数，hidden 代表隐藏且任务结束后释放，off 关闭自动释放 |
-| `runtime.monitor / visibility` | 工作台显示时低频查询系统 CPU 百分比、内存及首张 NVIDIA 显卡显存（已用与总字节数），未知为 null。显存由后台线程读取，返回最近一次完成的采样。启动和窗口可见性变化时传 hidden，隐藏期间停止查询。两条命令均返回常驻抠图会话 |
+| `runtime.monitor` | 工作台显示时低频查询系统 CPU 百分比、内存及首张 NVIDIA 显卡显存（已用与总字节数），未知为 null。显存由后台线程读取，返回最近一次完成的采样。附带当前常驻抠图会话 `session`，不重复探测静态设备信息 |
+| `runtime.visibility` | 启动和窗口可见性变化时传 `hidden`，隐藏期间停止资源轮询。即使首次启动时隐藏，也返回当前抠图会话 `session` 和静态设备信息 `hardware`。每个引擎首次查询后缓存 [HardwareSnapshot](responses.mts)，包含系统版本、处理器名称、物理核心数和逻辑线程数、总内存及 Windows 当前显示适配器的名称、驱动版本和显存。容量以 MiB 计。无法读取的字段为 null，未识别到适配器时为 []，整体探测失败时 `hardware` 为 null。设备列表不代表本次推理使用的设备 |
 
 ### 素材范围
 

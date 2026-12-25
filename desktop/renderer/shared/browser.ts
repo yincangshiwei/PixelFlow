@@ -23,7 +23,7 @@ export function download(name:string,text:string){
   void window.pixelHost.saveText(name,text).then(saved=>{if(saved)inform(t('已保存 ')+name)}).catch(e=>inform(message(e)))
 }
 export async function copy(text:string) {
-  try{await window.pixelHost.copy(text);inform('已复制')}catch(e){inform(message(e))}
+  try{await window.pixelHost.copy(text);inform(t('已复制'))}catch(e){inform(message(e))}
 }
 export function load<T>(name:string,fallback:T):T {
   try{return JSON.parse(localStorage.getItem('pf.desktop.v1.'+name)||'null')??fallback}

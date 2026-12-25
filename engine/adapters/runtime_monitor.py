@@ -5,9 +5,11 @@ import ctypes
 import os
 import threading
 import time
+from functools import cached_property
 
 from core.diagnostics import describe_error
 from core.matting import inference
+from core.matting.telemetry import hardware_info
 from .resources import _times
 from .transparent import prepare_matting_device
 
@@ -105,12 +107,20 @@ class RuntimeMonitor:
             self._thread.start()
         self._wake.set()
 
+    @cached_property
+    def _hardware(self):
+        # 启动时窗口可能仍隐藏。静态信息随引擎缓存，不依赖显存监控或模型会话。
+        try:
+            return hardware_info()
+        except Exception:
+            return None
+
     def visibility(self, hidden):
         self._hidden = hidden
         self._ticks = _times()
         self._gpu = None
         self._signal()
-        return {"session": inference.resident_matting_model()[0]}
+        return {"session": inference.resident_matting_model()[0], "hardware": self._hardware}
 
     def snapshot(self):
         now = _times()

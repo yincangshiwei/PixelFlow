@@ -134,6 +134,15 @@ test('工具搜索保留编号、多关键词、无空格和自定义语言包�
   assert.equal(searchTools('图片压缩',fr)[0].id,'compress')
 })
 
+test('硬件信息定位到状态栏，在单图和批量模式中均可使用',()=>{
+  for(const scope of [toolDirectory(false,false),toolDirectory(true,false),toolDirectory(true,true)]){
+    for(const query of ['设备信息','CPU 线程','显卡驱动','硬件配置','device info','GPU driver']){
+      assert.equal(searchTools(query,en,scope)[0]?.id,'deviceInfo',query)
+    }
+    assert.equal(scope.pages.deviceInfo,undefined)
+  }
+})
+
 test('诊断与日志在单图和批量模式下均能从工具搜索定位，不计入处理工具',()=>{
   for(const scope of [toolDirectory(false,false),toolDirectory(true,false),toolDirectory(true,true)]){
     const link=scope.links.find(t=>t.id==='diagnosticSettings')

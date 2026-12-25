@@ -1,7 +1,9 @@
 """资源诊断只读系统计数，模拟不同显卡、权限不足和模型进程退出。"""
 from contextlib import nullcontext
+import ctypes
 import json
 import os
+import struct
 import sys
 import time
 from types import SimpleNamespace
@@ -12,6 +14,19 @@ from core.matting import telemetry
 
 
 class MattingTelemetryTests(unittest.TestCase):
+    def test_windows_core_topology_counts_threads_not_pairs(self):
+        def core(mask, group=0, extra=0):
+            affinity = struct.pack("<QH6x" if ctypes.sizeof(ctypes.c_size_t) == 8 else "<IH6x", mask, group)
+            return struct.pack("<II22xH", 0, 32 + len(affinity) + extra, 1) + affinity + bytes(extra)
+
+        # 同一处理器包含单双线程核心，第二组的线程掩码从最低位重新开始。
+        data = core(0b11, extra=8) + core(0b100) + core(0b1, 1)
+        self.assertEqual(telemetry._core_counts(data), (3, 4))
+        self.assertEqual(telemetry._core_counts(core(1) + core(2)), (2, 2))
+        for bad in (data[:-1], core(0), bytes(48), core(1) + bytes(1)):
+            with self.assertRaises((ValueError, struct.error)):
+                telemetry._core_counts(bad)
+
     def test_interval_cpu_and_memory_units(self):
         mib = 2**20
         proc = telemetry._Process(10, 1.25, 2 * mib, 3 * mib, mib, 45)
@@ -53,7 +68,8 @@ class MattingTelemetryTests(unittest.TestCase):
 
     def test_windows_gpus_without_external_programs_or_identifiers(self):
         base = "\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Video\\"
-        paths = ["{intel-id}\\0000", "{intel-id}\\0001", "{amd-id}\\0000", "{unreadable}\\0000"]
+        paths = ["{intel-id}\\0000", "{intel-id}\\0001", "{amd-id}\\0000", "{unreadable}\\0000",
+                 "{second-id}\\0000"]
         data = {
             "intel-id": {"DriverDesc": " Intel(R) UHD Graphics ", "DriverVersion": "1.2.3.4",
                          "HardwareInformation.MemorySize": (128 * 2**20).to_bytes(4, "little")},
@@ -61,6 +77,7 @@ class MattingTelemetryTests(unittest.TestCase):
                        "HardwareInformation.MemorySize": 0xffffffff,
                        "HardwareInformation.qwMemorySize": 16 * 2**30},
         }
+        data["second-id"] = data["amd-id"]  # 同型号的两张卡仍各自列出。
 
         def open_key(root, path):
             if path.startswith("HARDWARE"):
@@ -78,6 +95,7 @@ class MattingTelemetryTests(unittest.TestCase):
         with patch.dict(sys.modules, {"winreg": registry}):
             self.assertEqual(telemetry._windows_gpus(), [
                 {"name": "Intel(R) UHD Graphics", "driver_version": "1.2.3.4", "vram_mib": 128},
+                {"name": "AMD Radeon RX", "driver_version": None, "vram_mib": 16384},
                 {"name": "AMD Radeon RX", "driver_version": None, "vram_mib": 16384},
             ])
         for value in (r"C:\private\user", r"PCI\VEN_1234&DEV_4321", "VEN_1234"):
@@ -102,10 +120,15 @@ class MattingTelemetryTests(unittest.TestCase):
     def test_failed_probe_can_recover_at_next_read(self):
         gpu = {"name": "Intel UHD", "driver_version": None, "vram_mib": None}
         with patch.object(telemetry, "_windows_gpus", side_effect=[OSError(), [gpu]]), \
+                patch.object(telemetry, "_windows_cores", side_effect=[OSError(), (6, 8)]), \
+                patch.object(telemetry.os, "cpu_count", return_value=4), \
                 patch.object(telemetry, "_memory", side_effect=[OSError(), (1024**3, 0)]):
             failed = telemetry.hardware_info()
             recovered = telemetry.hardware_info()
         self.assertEqual(failed["gpus"], [])
+        self.assertIsNone(failed["cpu_physical_cores"])
+        self.assertEqual(failed["cpu_logical_cores"], 4)
+        self.assertEqual((recovered["cpu_physical_cores"], recovered["cpu_logical_cores"]), (6, 8))
         self.assertIsNone(failed["memory_total_mib"])
         self.assertEqual(recovered["gpus"], [gpu])
         self.assertEqual(recovered["memory_total_mib"], 1024)
@@ -120,6 +143,9 @@ class MattingTelemetryTests(unittest.TestCase):
             second = sampler.sample()
             spawn.assert_not_called()
         self.assertGreater(info["cpu_logical_cores"], 0)
+        if os.name == "nt":
+            self.assertGreater(info["cpu_physical_cores"], 0)
+            self.assertLessEqual(info["cpu_physical_cores"], info["cpu_logical_cores"])
         self.assertGreater(info["memory_total_mib"], 0)
         self.assertGreater(second["interval_s"], 0)
         self.assertGreaterEqual(second["process_cpu_s"], first["process_cpu_s"])

@@ -60,8 +60,8 @@ function reset(){
 }
 function open(id:string){
   if(!currentTools.value.links.some(tool=>tool.id===id))return emit('select',id)
-  if(id==='agentSettings'){
-    settingsPage.value='agent'
+  if(id==='agentSettings'||id==='diagnosticSettings'){
+    settingsPage.value=id==='agentSettings'?'agent':'diagnostics'
     popup.value='settings'
     return
   }

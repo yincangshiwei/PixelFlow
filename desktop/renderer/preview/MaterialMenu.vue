@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
-import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square,FolderOpen,FileSearch,SlidersHorizontal} from '@lucide/vue'
+import {CheckSquare,Copy,FolderCheck,Info,Scan,Trash2,Grid2x2,Columns2,Square,FolderOpen,FileSearch,SlidersHorizontal,ListMinus} from '@lucide/vue'
+import {resultIndex,hidePreviews} from '../workspace/resultPreviews'
 import {fileMenu,fileBusy,manage,showFile} from '../workspace/fileActions'
 import {singleMode,editingSingle} from '../workspace/mode'
 import {full,type Item} from '../domain/catalog'
@@ -43,7 +44,10 @@ const actions=computed(()=>{
   ...(results.value?[{label:'在文件夹中显示成片',icon:FolderOpen,disabled:!path||!completed(it),run:()=>showFile(path)}]:[]),
   {label:'复制源路径',icon:Copy,run:()=>copy(full(it))},
   ...(singleMode.value||filePage.value?[]:[{label:results.value?'复制本批目标路径':'复制预计输出路径',icon:Copy,disabled:!path,run:()=>copy(path)}]),
-  ...(results.value||editingSingle.value?[]:fileMenu([it])),
+  ...(results.value?[{label:'移出预览',icon:ListMinus,divider:true,disabled:locked,run:()=>{
+   const row=resultIndex.value.get(it.id)
+   if(row)return hidePreviews([row.order],'移出预览')
+  }}]:editingSingle.value?[]:fileMenu([it])),
   ...(results.value?[]:[{label:'移出此项',icon:Trash2,danger:true,divider:true,disabled:locked,run:()=>dropEntries([it.id])}])
  ]
 })

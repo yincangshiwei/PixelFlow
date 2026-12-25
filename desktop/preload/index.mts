@@ -19,6 +19,7 @@ window.addEventListener('paste',event=>{
 },true)
 
 const host:Host={
+  diagnostics:(action,enabled)=>ipcRenderer.invoke('diagnostics:manage',action,enabled),
   agentSettings:enabled=>ipcRenderer.invoke('agent:settings',enabled),
   onAgentTemplate:listener=>subscribe<import('../agent.mts').AgentRequest>('agent:template',request=>{
     let reply:import('../agent.mts').AgentReply

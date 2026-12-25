@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {diagnostic} from '../i18n'
-import {ref,watch,onBeforeUnmount} from 'vue'
+import {ref,watch,onBeforeUnmount,shallowReactive} from 'vue'
 import {openFloating} from './floating'
 import {enterEdit} from '../workspace/single'
 import {singleMode,unsaved,savedImages} from '../workspace/mode'
@@ -10,6 +10,7 @@ import {useVirtualGallery} from './virtualGallery'
 import {Check,Ellipsis,AlertCircle,LoaderCircle,Clock3,Pause,ImageOff} from '@lucide/vue'
 import MaterialMenu from './MaterialMenu.vue'
 import {full,dim} from '../domain/catalog'
+import {displayPath} from '../domain/displayPath'
 import {mode} from '../workspace/editor'
 import {active,statuses,isDupe,errors} from '../workspace/materials'
 import {gridZoom,density,results,visible,label,pick,toggle,showImage,nameOf,dirOf,target,pathOf,canSelect,isSelected} from '../workspace/gallery'
@@ -18,6 +19,11 @@ import {wheelScale,zoomAt} from './zoom'
 import Scene from './Scene.vue'
 defineProps<{original:boolean}>()
 const menu=ref<InstanceType<typeof MaterialMenu>>()
+const readErrors=shallowReactive(new Map<string,string>())
+function reportError(id:string,text:string){
+ if(text)readErrors.set(id,text)
+ else readErrors.delete(id)
+}
 const gallery=ref<HTMLElement>()
 const {rows,range,virtual,scroll,reveal,showActive,setAnchor}=useVirtualGallery(gallery)
 watch(density,size=>{if(size!=='custom')showActive()},{flush:'post'})
@@ -99,20 +105,21 @@ function wheel(event:WheelEvent){
            @keydown.enter.prevent="openItem(it)" @keydown.left.prevent="navigate(range.start+index-1)" @keydown.right.prevent="navigate(range.start+index+1)"
            @keydown.home.prevent="navigate(0)" @keydown.end.prevent="navigate(visible.length-1)">
     <span class="tile">
-     <Scene v-if="showImage(it)" :item="it" :original="original"/>
+     <Scene v-if="showImage(it)" :item="it" :original="original" thumbnail @read-error="reportError(it.id,$event)"/>
      <span v-else class="no-preview"><ImageOff/><span>{{statuses[it.id]==='error'?$t("未生成结果"):$t(label(it))}}</span></span>
     </span>
     <span class="item-info">
      <span class="name"><b>{{mode==='list'?it.name:nameOf(it)}}</b><small v-if="isDupe(it)&&(!results||mode==='list')">{{ $t("同名") }}</small></span>
-     <span class="directory">{{mode==='list'?it.dir:dirOf(it)}}</span>
+     <span class="directory" :title="mode==='list'?it.dir:dirOf(it)">{{displayPath(mode==='list'?it.dir:dirOf(it))}}</span>
      <span v-if="errors[it.id]||it.problem" class="error reason-text" :title="diagnostic(errors[it.id]||it.problem)">{{diagnostic(errors[it.id]||it.problem)}}</span>
+     <span v-else-if="mode==='list'&&readErrors.has(it.id)" class="error reason-text" :title="readErrors.get(it.id)">{{readErrors.get(it.id)}}</span>
      <span v-else-if="it.previewWarning" class="reason-text">{{diagnostic(it.previewWarning)}}</span>
     </span>
    </button>
    <template v-if="mode==='list'">
     <span class="resolution">{{it.w?dim(it.w,it.h):'—'}}</span>
     <span v-if="singleMode" class="target-path">{{it.outputName||'—'}}</span>
-    <span v-else class="target-path" :title="target(it)">{{target(it)||$t("不在处理范围")}}</span>
+    <span v-else class="target-path" :title="target(it)">{{displayPath(target(it),true)||$t("不在处理范围")}}</span>
    </template>
    <span v-if="singleMode&&(mode==='list'||unsaved.has(it.id)||savedImages.has(it.id))" class="status" :class="unsaved.has(it.id)?'warning':'ok'">
      {{unsaved.has(it.id)?$t('未保存'):savedImages.has(it.id)?$t('已保存'):'—'}}

@@ -52,8 +52,8 @@ export const duplicates=computed(()=>{
   return dupe
 })
 export const isDupe=(it:Item)=>duplicates.value.has(it.name.toLowerCase())
-export const matches=(x:Item,extra='',selectionId=x.id)=>(full(x)+' '+(x.origin||'')+' '+extra).toLowerCase().includes(query.value.trim().toLowerCase())&&(
-  filter.value==='all'||(filter.value==='overLimit'?overLimit.has(x.id):filter.value==='dupe'?isDupe(x):filter.value==='selected'?checked.value.has(selectionId):(statuses[x.id]||'waiting')===filter.value)
+export const matches=(x:Item,extra='',selectionId=x.id,selection=checked.value)=>(full(x)+' '+(x.origin||'')+' '+extra).toLowerCase().includes(query.value.trim().toLowerCase())&&(
+  filter.value==='all'||(filter.value==='overLimit'?overLimit.has(x.id):filter.value==='dupe'?isDupe(x):filter.value==='selected'?selection.has(selectionId):(statuses[x.id]||'waiting')===filter.value)
 )
 export function reveal(id:string){
   directory.value=''

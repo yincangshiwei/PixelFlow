@@ -1,6 +1,7 @@
 """进程组合入口。请求按到达顺序处理，逐图执行由 Batches 独立推进。"""
 import hashlib
 import logging
+import re
 from collections import OrderedDict
 from dataclasses import asdict
 from functools import partial
@@ -29,13 +30,31 @@ from engine.application.workflows import Workflows
 from engine.application.output_plan import OutputPolicy
 from engine.domain.batch import Plan
 from .paging import ResponsePages, fit_page
-from .protocol import MAX_BYTES, VERSION, encode, request_id, validate
+from .protocol import MAX_BYTES, SPEC, VERSION, encode, request_id, validate
 
 PREVIEW_METHODS = ("preview.request", "result.open", "workflow.open", "runtime.matting")
 MATERIAL_CHANGES = ("import.add", "import.references", "import.clear", "import.remove", "import.refresh")
 
 
-def failure(key, code, message):
+_ID = re.compile(r"[\w.:-]{1,128}")
+_CONTEXT = ("feature_id", "entry_id", "job_id", "session_id", "run_id", "node_id", "node", "plan_id")
+
+
+def failure(key, code, message, request=None):
+    if isinstance(message, Exception) and code != "cancelled":
+        # 同时覆盖预览排队前的校验失败。只提取已知方法和短标识，不序列化原请求。
+        method = request.get("method") if isinstance(request, dict) else None
+        if not isinstance(method, str) or method not in SPEC["methods"]:
+            method = "-"
+        params = request.get("params") if isinstance(request, dict) else None
+        ids = {"request_id": key}
+        if isinstance(params, dict):
+            ids.update((name, params.get(name)) for name in _CONTEXT)
+        context = " ".join(f"{name}={value}" for name, value in ids.items()
+                           if isinstance(value, str) and _ID.fullmatch(value))
+        level = logging.ERROR if code == "internal_error" else logging.DEBUG
+        logging.getLogger(__name__).log(level, "请求失败 method=%s %s code=%s",
+                                        method, context, code, exc_info=message)
     return {"protocol_version": VERSION, "request_id": key,
             "error": {"code": code, "message": describe_error(message)}}
 
@@ -134,14 +153,13 @@ class Engine:
                     self._receipts.popitem(last=False)
             return reply
         except (ValueError, RecursionError) as exc:
-            return failure(key, "invalid_request", exc)
+            return failure(key, "invalid_request", exc, message)
         except InterruptedError as exc:
-            return failure(key, "cancelled" if method in PREVIEW_METHODS else "io_error", exc)
+            return failure(key, "cancelled" if method in PREVIEW_METHODS else "io_error", exc, message)
         except OSError as exc:
-            return failure(key, "io_error", exc)
+            return failure(key, "io_error", exc, message)
         except Exception as exc:
-            logging.exception("处理请求失败")
-            return failure(key, "internal_error", exc)
+            return failure(key, "internal_error", exc, message)
         finally:
             if not scheduled and preview is not None:
                 self.previews.forget(preview)

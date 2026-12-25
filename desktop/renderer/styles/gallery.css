@@ -3,6 +3,18 @@
 .gallery-hint{overflow:hidden;text-overflow:ellipsis}
 .view-bar,.list-head,.list-foot{padding:0 var(--pad);gap:12px;white-space:nowrap}
 .view-bar{height:54px;border-bottom:1px solid var(--border)}
+.preview-actions{gap:4px}
+.preview-actions button{padding-inline:8px}
+@container(max-width:1000px){
+ .preview-actions button{width:30px;padding:0}
+ .preview-actions button span{display:none}
+}
+@container(max-width:660px){
+ .preview-actions{gap:2px}
+ .preview-actions button{width:25px}
+ .view-bar:has(.preview-actions) .imports button{font-size:0;gap:0;padding-inline:6px}
+ .view-bar:has(.preview-actions) .imports button svg{display:block}
+}
 .stage-tabs{height:100%;gap:16px}
 .stage-tabs button{position:relative;border:none;background:transparent;color:var(--muted);height:100%;font-size:14px;padding-inline:6px;border-radius:0;gap:7px}
 .stage-tabs button[aria-pressed=true]:not(:disabled){background:none;color:var(--accent);font-weight:650}
@@ -20,7 +32,8 @@
 .search svg{position:absolute;left:9px;top:calc(50% - 8px);color:var(--muted)}
 .search input[type=search]{width:100%;padding-left:30px;background:var(--soft)}
 .list-foot{order:3;border-top:1px solid var(--border);height:35px;font-size:12px;gap:15px;color:var(--muted)}
-.foot-origin{display:flex;align-items:center;gap:6px}
+.foot-origin{display:block;overflow:hidden;text-overflow:ellipsis}
+.foot-origin svg{vertical-align:middle;margin-right:6px}
 .list-foot button:disabled{background:none;border-color:transparent}
 .list-foot button.clear-workspace{flex:none;width:26px;height:26px}
 .list-foot button.clear-workspace:hover:enabled{color:var(--danger);background:var(--danger-bg)}
@@ -99,6 +112,7 @@
 .virtual .item-info{min-width:0;overflow:hidden}
 .virtual .name{flex-wrap:nowrap}
 .virtual .name b,.virtual .directory,.virtual .reason-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.virtual .directory:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}
 .virtual .name small{flex:none}
 .virtual .target-path{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .result-info .panel-head{border-bottom:1px solid var(--border)}

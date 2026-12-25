@@ -2,31 +2,43 @@
 from __future__ import annotations
 
 import errno
+import logging
 import re
 
 
-_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]*://)[^/\s?#]+@")
+_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]{0,31}://)[^/\s?#]+@")
 _COOKIE = re.compile(r"""(?i)(\b(?:set-)?cookie["']?\s*:\s*["']?)[^\r\n"']+""")
 _SECRET = re.compile(
     r"""(?ix)
-    (\b(?:[a-z0-9_-]*?(?:token|password|passwd|api[_-]?key|secret|credential|signature)
+    # 只从完整键名起点尝试，避免在连字符分隔的长串内反复扫描后缀。
+    ((?<![a-z0-9_-])(?:[a-z0-9_-]*?(?:token|password|passwd|api[_-]?key|secret|credential|signature)
     |sig|key|auth|auth_key|access_key_id|awsaccesskeyid|ossaccesskeyid|authorization|proxy-authorization|cookie|set-cookie)
-    ["']?\s*[:=]\s*["']?(?:(?:basic|bearer)\s+)?)
-    [^\s&"'<>;,}\]]+
+    ["']?\s*[:=]\s*(?:(?:basic|bearer)\s+)?)
+    (?:"[^"\\\r\n]*(?:\\[^\r\n][^"\\\r\n]*)*"?
+      |'[^'\\\r\n]*(?:\\[^\r\n][^'\\\r\n]*)*'?
+      |[^\s&"'<>;,}\]]+)
     """
 )
 _BEARER = re.compile(r"(?i)\b(Bearer\s+)[\w.~+/=-]+")
 _TOKEN = re.compile(r"\b(?:hf_|gh[pousr]_|github_pat_)[a-zA-Z0-9_]{12,}")
+_INLINE_DATA = re.compile(r'''(?i)data:[\w.+/-]+(?:;[\w.=-]+)*;base64,[a-z0-9+/=_-]+''')
 _OMITTED = "\n… 中间部分已省略 …\n"
+
+
+def _mask_secret(match):
+    first = match.string[match.end(1)]
+    quote = first if first in ("'", '"') else ""
+    return match[1] + quote + "***" + quote
 
 
 def safe_text(value, limit=16384) -> str:
     """先隐藏地址、请求头和参数内的凭据，再按需保留错误首尾。"""
     text = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value)
+    text = _INLINE_DATA.sub("[内嵌数据已省略]", text)
     if "://" in text:
         text = _USERINFO.sub(r"\1***@", text)
     text = _COOKIE.sub(r"\1***", text)
-    text = _SECRET.sub(r"\1***", text)
+    text = _SECRET.sub(_mask_secret, text)
     text = _BEARER.sub(r"\1***", text)
     text = _TOKEN.sub("***", text)
     if limit is None or len(text) <= limit:
@@ -35,6 +47,33 @@ def safe_text(value, limit=16384) -> str:
         return text[:max(limit, 0)]
     size = limit - len(_OMITTED)
     return text[:size // 2] + _OMITTED + text[-(size - size // 2):]
+
+
+def stderr_lines(stream):
+    """持续排空模型管道。跳过超长行的后续分片，避免把截断的凭据当成独立文本。"""
+    skipping = False
+    try:
+        while raw := stream.readline(8192):
+            line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw
+            if skipping:
+                skipping = not line.endswith("\n")
+            elif len(raw) == 8192 and not line.endswith("\n"):
+                skipping = True
+                yield "[过长的模型输出已省略]"
+            elif line.strip():
+                yield line.rstrip()
+    except (OSError, ValueError, TypeError):
+        # 取消或关闭进程时，管道可能已被关闭。
+        return
+
+
+def model_failure(model, stage, error, *, device="-", exit_code=None, stderr=""):
+    """仅在失败或回退时记录标准错误尾部。不要传入命令行、stdin、stdout 或图像。"""
+    logger = logging.getLogger("engine.models")
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug("model=%s stage=%s device=%s exit=%s error=%s%s",
+                     model, stage, device, exit_code if exit_code is not None else "-",
+                     safe_text(error, 4096), "\nstderr:\n" + safe_text(stderr, 32768) if stderr else "")
 
 
 _ERRORS = (

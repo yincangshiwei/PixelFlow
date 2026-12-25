@@ -53,8 +53,10 @@ if(process.env.PF_TRACE_PREVIEWS){
  const {ipcMain}=require('electron')
  const handle=ipcMain.handle.bind(ipcMain)
  global.previewKinds=[]
+ global.thumbnailRequests=[]
  ipcMain.handle=(channel,listener)=>handle(channel,channel!=='engine:preview.request'?listener:(event,args,...rest)=>{
   global.previewKinds.push({purpose:args.purpose,feature:args.feature_id,matting:!!args.options?.enable_matting})
+  if(args.purpose==='source')global.thumbnailRequests.push({id:args.entry_id,edge:args.viewport.max_size})
   return listener(event,args,...rest)
  })
 }

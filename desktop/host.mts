@@ -15,6 +15,10 @@ export const commands = [
 export type Command = typeof commands[number]
 type Api = {[K in Command]:(params:Requests[K])=>Promise<Responses[K]>}
 export type Pick = 'files'|'folders'
+export type DiagnosticAction='status'|'open'|'verbose'|'export'|'clear'
+export type DiagnosticStatus={
+  directory:string,verbose:boolean,archives:number,archiveBytes:number,exported?:string,cleared?:number
+}
 export type ImportResult = Responses['import.add']
 export type FileRequest=Requests['file.manage']
 export type FileResult={index:number,done?:Responses['file.manage'],error?:string}
@@ -22,6 +26,7 @@ export type FileReply={rows:FileResult[],collection?:import('../contracts/respon
 export type FileToolRequest=({action:'analyze'}&Requests['files.analyze'])|
   ({action:'execute'}&Requests['files.execute'])|({action:'undo'}&Requests['files.undo'])
 export type Host = {
+  diagnostics(action:DiagnosticAction,enabled?:boolean):Promise<DiagnosticStatus>
   fileTool(request:FileToolRequest):Promise<import('../contracts/responses.mts').FileToolResult|null>
   cancelFileTool():Promise<void>
   onFileProgress(listener:(progress:{done:number,total:number})=>void):()=>void

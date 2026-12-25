@@ -3,6 +3,9 @@ import {ref,onMounted,onBeforeUnmount} from 'vue'
 import {FolderInput} from '@lucide/vue'
 import {importLocked,importing,receiveTransfer} from './imports'
 const hovering=ref(false)
+function hasFiles(data:DataTransfer|null):data is DataTransfer{
+ return !!data&&(data.types.includes('Files')||data.files.length>0||Array.from(data.items).some(item=>item.kind==='file'))
+}
 function paste(e:ClipboardEvent){
  if(importLocked()||!e.clipboardData||e.defaultPrevented)return
  if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input:not([type=radio],[type=checkbox]),textarea,dialog')))return
@@ -10,28 +13,32 @@ function paste(e:ClipboardEvent){
  receiveTransfer(e.clipboardData,true)
 }
 function drag(e:DragEvent){
- if(!e.dataTransfer?.types.includes('Files'))return
+ if(!hasFiles(e.dataTransfer))return
  e.preventDefault()
  hovering.value=!importLocked()
- e.dataTransfer.dropEffect=hovering.value?'copy':'none'
+ // 有些拖放来源只允许引用。导入不能向来源端报告已移动文件。
+ const allowed=e.dataTransfer.effectAllowed
+ e.dataTransfer.dropEffect=!hovering.value?'none':allowed==='link'||allowed==='linkMove'?'link':'copy'
 }
 function leave(e:DragEvent){
  if(!e.relatedTarget)hovering.value=false
 }
 function drop(e:DragEvent){
  hovering.value=false
- if(!e.dataTransfer?.types.includes('Files'))return
+ if(!hasFiles(e.dataTransfer))return
  e.preventDefault()
  if(!importLocked())receiveTransfer(e.dataTransfer)
 }
 onMounted(()=>{
  window.addEventListener('paste',paste)
+ window.addEventListener('dragenter',drag)
  window.addEventListener('dragover',drag)
  window.addEventListener('dragleave',leave)
  window.addEventListener('drop',drop)
 })
 onBeforeUnmount(()=>{
  window.removeEventListener('paste',paste)
+ window.removeEventListener('dragenter',drag)
  window.removeEventListener('dragover',drag)
  window.removeEventListener('dragleave',leave)
  window.removeEventListener('drop',drop)

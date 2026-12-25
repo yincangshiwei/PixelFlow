@@ -5,7 +5,7 @@ import {
   Smartphone,Sun,TextCursorInput,CopyCheck,Folders,ClipboardCheck,FileSpreadsheet,
   MapPinOff,GalleryHorizontalEnd,Grid2x2,IdCard,Film,QrCode,Component as Shapes,
   AppWindow,ScanText,ScanFace,Focus,BadgeCheck,FolderSearch,Contact,FileStack,FileSearch,
-  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files,Bot
+  ScanBarcode,ScanQrCode,Split,Filter,Group,FolderTree,FolderSync,ChartColumn,Zap,Files,Bot,ScrollText
 } from '@lucide/vue'
 import {catalog,singleFeatures,type Feature} from '../domain/catalog.ts'
 
@@ -26,12 +26,14 @@ export const workspaceLinks:Tool[]=[
   batchSettings,
   {id:'agentSettings',name:'AI Agent',group:'顶栏',icon:Bot,
     description:'打开 AI Agent 设置，复制工作流接入与更新指令',keywords:'D06 MCP CLI HTTP API Skill 自动化 安装 配置 更新 固定入口 版本检查'},
+  {id:'diagnosticSettings',name:'诊断与日志',group:'顶栏',icon:ScrollText,
+    description:'打开日志目录，切换详细调试或导出诊断包',keywords:'崩溃 错误堆栈 后台日志 调试日志 排查 清理历史备份 debug exception stack trace crash logs ZIP verbose'},
   {id:'singleMode',name:'单图模式',group:'顶栏',icon:FileImage,
     description:'单击看图，双击编辑',keywords:'钉住 置顶 另存为 原名另存 撤销 切换工具 临时预览 预览默认效果 取消调整 放弃调整 应用并切换 single pin viewer save as preview'},
   {id:'batchMode',name:'批量模式',group:'顶栏',icon:Files,
-    description:'勾选素材，统一处理',keywords:'原始素材 单张试调 效果预览 处理结果 批次 批量操作 清空工作区 处理日志 完成提醒 batch mode try preview results actions clear workspace processing log completion notification'},
+    description:'勾选素材，统一处理',keywords:'原始素材 单张试调 效果预览 刷新预览 移除所选预览 清空预览 恢复全部预览 处理结果 批次 批量操作 清空工作区 处理日志 完成提醒 batch mode try preview results actions clear workspace refresh remove restore previews processing log completion notification'},
   {id:'folderView',name:'按文件夹浏览',group:'文件管理',icon:FolderTree,
-    description:'按目录查看素材，右键管理原文件',keywords:'打开目录 文件夹 树 重命名 移动 复制 回收站 folder rename move trash'}
+    description:'按目录查看素材，右键管理原文件',keywords:'打开目录 选择文件夹 拖入文件夹 子目录 素材路径 树 重命名 移动 复制 回收站 folder rename move trash'}
 ]
 function page(id:Feature,group:Category,icon:Component,description:string,keywords:string):Tool{
   return {id,name:catalog[id].name,feature:id,group,icon,description,keywords}
@@ -120,7 +122,7 @@ const batch=directory(tools,workspaceLinks)
 // 单图只收录能直接作用于当前图的工具。文档抽图是素材导入操作，只放在总览。
 const singleItems=available.filter(t=>t.feature&&singleFeatures.includes(t.feature)&&t.id!=='sequence')
   .map(t=>t.id==='basic_process'?{...t,description:'方向、裁剪、尺寸、格式、压缩和 DPI',keywords:'格式 大小'}:t)
-const singleLinks=workspaceLinks.filter(t=>t.id==='folderView')
+const singleLinks=workspaceLinks.filter(t=>t.id==='folderView'||t.id==='diagnosticSettings')
 const browse=directory([...singleItems,batch.pages.extract],singleLinks)
 const edit=directory(singleItems,singleLinks)
 export const pages=batch.pages

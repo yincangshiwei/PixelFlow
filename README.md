@@ -31,7 +31,9 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 ## 使用 Windows x64 版
 
-当前维护的 Electron 桌面版为 **2.0.0-rc.4**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
+当前维护的 Electron 桌面版为 **2.0.0-rc.5**。下载时请核对 [Releases](https://github.com/yincangshiwei/PixelFlow/releases) 上的版本号。若所需版本尚未发布，可以[从源码启动](#开发环境)或[自行打包](#打包与分发)。
+
+处理失败时，可在 **设置 → [诊断与日志](docs/settings.md#诊断与日志)** 打开后台日志目录，按请求编号追踪错误，或导出本地诊断包。
 
 运行下载的程序前，可用可信仓库中的[离线核验工具](tools/release/README.md#离线核验)检查 Windows 安装包或 ZIP。作者签名版启动时也会核对发行文件。进入 **关于 → 版本信息** 可查看发行标识及完整许可协议。自行构建标准版无需作者私钥。
 
@@ -125,7 +127,7 @@ Windows 默认生成本地构建。按[许可协议](LICENSE)分享时请附上�
 
 ## 版本更新配置
 
-1. 应用版本号只需修改 [config.py](config.py) 的 `APP_VERSION`，例如 `APP_VERSION = "2.0.0-rc.4"`。界面、工作流引擎与发行包共用该版本号。
+1. 应用版本号只需修改 [config.py](config.py) 的 `APP_VERSION`，例如 `APP_VERSION = "2.0.0-rc.5"`。界面、工作流引擎与发行包共用该版本号。
 2. 在 [resources/CHANGELOG.md](resources/CHANGELOG.md) 手动填写更新内容。沿用二级标题写日期、三级标题写版本的结构。
 3. 正常[打包](#打包与分发)即可。仅构建桌面端时运行 `npm.cmd --prefix desktop run build`。两种方式都会自动同步 [package.json](desktop/package.json) 和 [package-lock.json](desktop/package-lock.json) 的项目版本，无需运行 `npm version`。提交版本变更时一并提交同步后的两个文件。
 4. 构建后在 **关于 → 版本信息** 和 **版本日志** 核对版本、署名及更新内容。完成[回归测试](contracts/README.md#复测)与[安装包验收](tools/release/README.md#验收)后再分发。

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import {onMounted,onBeforeUnmount} from 'vue'
+import {defineAsyncComponent,onMounted,onBeforeUnmount} from 'vue'
 import {fileBusy,manage,operation} from './fileActions'
 import {popup} from '../shared/browser'
 import {focused,results,visible} from './gallery'
-import FileDialog from './FileDialog.vue'
+const FileDialog=defineAsyncComponent(()=>import('./FileDialog.vue'))
 
 function shortcut(event:KeyboardEvent){
  if(event.defaultPrevented||event.isComposing||event.repeat||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey||

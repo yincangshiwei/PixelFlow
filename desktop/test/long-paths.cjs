@@ -20,13 +20,26 @@ const sample=Buffer.from(py("from PIL import Image; import io,base64; b=io.Bytes
 fs.writeFileSync(input,sample)
 
 async function run(){
- await launch(async({app,q,wait,click,label,dialogs})=>{
+ await launch(async({app,p,q,wait,click,label,dialogs})=>{
    await click('透明图处理')
    await click('原始素材')
    await dialogs([input])
    await click('添加文件')
    await wait(()=>document.querySelector('.file-row img.asset')?.naturalWidth===83)
-   assert.equal(await q('.directory').textContent(),path.dirname(input))
+   const shortened=(dir)=>{
+    const root=path.parse(dir).root,parts=dir.slice(root.length).split(path.sep)
+    return path.join(root,parts[0],'…',...parts.slice(-2))
+   }
+   assert.equal(await q('.directory').textContent(),shortened(path.dirname(input)))
+   assert.equal(await q('.directory').getAttribute('title'),path.dirname(input))
+   await click('列表')
+   await label('搜索文件名或目录').fill('第1层')
+   assert.equal(await q('.directory').textContent(),shortened(path.dirname(input)))
+   await q('.file-row').click({button:'right'})
+   await p.getByRole('menuitem',{name:'素材详情'}).click()
+   assert.ok((await q('dialog[open]').innerText()).includes(input))
+   await p.keyboard.press('Escape')
+   await label('搜索文件名或目录').fill('')
    for(const [name,value] of [['宽','250'],['高','150']]){
      await label(name).fill(value)
      await label(name).press('Enter')
@@ -37,6 +50,9 @@ async function run(){
    await click('确认路径')
    assert.equal(await app.evaluate(()=>global.testWarnings.at(-1).detail),out)
    await wait(target=>document.querySelector('#output-target')?.title===target,target)
+   assert.equal(await q('.target-path').getAttribute('title'),target)
+   assert.equal(await q('.target-path').textContent(),path.join(shortened(path.dirname(target)),path.basename(target)))
+   await click('宫格')
    await click('输出清单')
    const cells=q('tbody tr td')
    assert.equal(await cells.nth(1).textContent(),input)

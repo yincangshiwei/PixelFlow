@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import traceback
 from contextlib import contextmanager, nullcontext
 from functools import wraps
 from pathlib import Path
@@ -296,6 +297,7 @@ def run():
                 if offload:
                     result["offload"] = True
         except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
             result = {"error": f"{type(exc).__name__}: {exc}"[-1600:]}
             if preference in ("auto", "cuda") and device != "cpu" and not offload and _cuda_oom(exc):
                 result["oom"] = True

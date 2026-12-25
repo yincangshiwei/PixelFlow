@@ -6,7 +6,9 @@ import {agentGuidance,agentVersion,skillVersion,type AgentReply} from '../agent.
 import {agentEntry} from './agent-entry.mts'
 import {AgentServer} from './agent-server.mts'
 import {AgentWorkflows} from './agent-workflows.mts'
-import {describeError,safeText} from '../diagnostics.mts'
+import {describeError,errorStack,safeText} from '../diagnostics.mts'
+import {DiagnosticStore} from './diagnostic-store.mts'
+import {diagnosticActions,observeDesktop} from './diagnostic-events.mts'
 import {applicationRoot} from './storage.mts'
 import {t,setNativeLanguage,HostIssueError} from './native-i18n.mts'
 import {chooseLocale} from '../locale.mts'
@@ -92,8 +94,10 @@ try{
 }
 // Windows 托盘通知可能直接显示应用标识，使用与托盘一致的产品名。
 if(process.platform==='win32')app.setAppUserModelId(product.NAME)
+let startupLog:DiagnosticStore|undefined
 if(!app.requestSingleInstanceLock())app.quit()
 else app.whenReady().then(open).catch(error=>{
+  startupLog?.write('desktop','ERROR','startup '+errorStack(error))
   dialog.showErrorBox(t('{0} 启动失败',[product.NAME]),describeError(error,localRoot||profile))
   app.quit()
 })
@@ -111,13 +115,15 @@ async function open(){
     }
   }
   const data=localRoot?join(localRoot,'workspace',product.NAME):join(app.getPath('userData'),'workspace')
+  const log=startupLog=new DiagnosticStore(data)
+  observeDesktop(log,product)
   const languageDirectory=join(data,'locales')
   const systemLanguage=()=>app.getPreferredSystemLanguages()[0]||app.getSystemLocale()||'zh-CN'
   let languageCatalog=await readLanguages(languageDirectory,systemLanguage())
   let nativeLocale=chooseLocale(languageCatalog.packs.map(pack=>pack.locale),undefined,languageCatalog.systemLocale)
   setNativeLanguage(languageCatalog.packs.find(pack=>pack.locale===nativeLocale))
   const enginePath=executable()
-  const engine=await EngineClient.connect(enginePath,data,app.isPackaged,localRoot)
+  const engine=await EngineClient.connect(enginePath,data,app.isPackaged,localRoot,log)
   const resources=registerResources(data)
   const grants=new Grants()
   grants.grant(app.getPath('desktop'),'output')
@@ -135,6 +141,7 @@ async function open(){
   }else win.setMenu(null)
   if(!app.commandLine.hasSwitch('no-startup-window'))win.once('ready-to-show',()=>win.show())
   const web=win.webContents
+  const diagnostics=diagnosticActions(win,log,product)
   // 高 DPI 的笔记本可用桌面可能小于工作台布局。按内容区域适配，预览 1:1
   // 仍通过渲染进程的 devicePixelRatio 对齐屏幕物理像素。
   function fitWorkspace(){
@@ -179,6 +186,10 @@ async function open(){
   const jobs=eventBatch(events=>send('event:job',events))
   const flows=eventBatch(events=>send('event:workflow',events))
   engine.onJobEvent(event=>{
+    const failed=event.type==='failed'||event.type==='interrupted'
+    if(failed||event.type==='started'||event.type==='finished')
+      log.write('desktop',failed?'WARN':'INFO','batch '+event.type+' session_id='+event.session_id+
+        ' job_id='+event.job_id+' feature='+event.feature_id+' entry_id='+event.entry_id)
     if(event.type==='started')active={session_id:event.session_id,job_id:event.job_id}
     if(event.type==='finished'&&event.job_id===active?.job_id)active=undefined
     if(event.type==='started'||event.type==='finished')tray.refresh()
@@ -190,6 +201,10 @@ async function open(){
     completed.batch(event)
   })
   engine.onWorkflow(event=>{
+    const failed=event.type==='failed'||event.type==='blocked'
+    if(failed||event.type==='started'||event.type==='finished')
+      log.write('desktop',failed?'WARN':'INFO','workflow '+event.type+' run_id='+event.run_id+
+        ' attempt='+event.attempt+' node_id='+event.node_id)
     if(event.type==='started')workflow={run_id:event.run_id,attempt:event.attempt}
     if(event.type==='finished'&&workflow?.run_id===event.run_id&&workflow.attempt===event.attempt)workflow=undefined
     if(event.type==='started'||event.type==='finished')tray.refresh()
@@ -240,6 +255,7 @@ async function open(){
         if(maintenance)await checkMaintenance(deadline-Date.now())
       }
       if(busy()&&!await confirm(t('任务还在收尾'),t('留在窗口可等待安全退出。强制退出后需核对中断记录。'),'强制退出'))return
+      await diagnostics.settle()
       await stopEngine(engine)
       closed=true
       tray.destroy()
@@ -265,10 +281,12 @@ async function open(){
         // 切换模型或设置时丢弃旧预览是正常操作，保留取消类型，避免 Electron 记录为处理器异常。
         if(key==='engine:preview.request'&&error instanceof Error&&'code' in error&&error.code==='cancelled')
           return {pfIssue:'cancelled',action:'preview'}
+        log.write('desktop','ERROR','ipc '+key+' '+errorStack(error))
         throw Error(describeError(error))
       }
     })
   }
+  bind('diagnostics:manage',diagnostics.run)
   let draftIds=new Set<string>(),draftPaths=new Set<string>()
   function protectDrafts(paths:string[]){
     if(!draftPaths.size)return
@@ -286,7 +304,7 @@ async function open(){
   const agent=new AgentServer(entry.directory,agentFlows.handle.bind(agentFlows),entry.activate)
   app.once('will-quit',()=>{
     agentFlows.clear()
-    try{agent.stop()}catch(error){console.error(describeError(error))}
+    try{agent.stop()}catch(error){log.write('desktop','ERROR','agent stop '+errorStack(error));console.error(describeError(error))}
   })
   bind('agent:reply',(reply:AgentReply)=>agentFlows.reply(reply))
   bind('agent:settings',async(enabled?:boolean)=>{
@@ -650,5 +668,5 @@ async function open(){
     return result
   })
   await win.loadFile(page)
-  try{await agent.restore()}catch(error){console.error('PixelFlow Agent',describeError(error))}
+  try{await agent.restore()}catch(error){log.write('desktop','ERROR','agent restore '+errorStack(error));console.error('PixelFlow Agent',describeError(error))}
 }

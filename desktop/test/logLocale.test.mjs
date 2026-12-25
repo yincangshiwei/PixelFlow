@@ -4,7 +4,7 @@ import {translate} from '../locale.mts'
 import en from '../locales/en.json' with {type:'json'}
 import zh from '../locales/zh-CN.json' with {type:'json'}
 import {diagnosticTemplates,nestedParameters} from '../engine-templates.mts'
-import {engineText,eventFields,importOrigin,nodeTitle,resultFields,stepSummary,workflowInput} from '../engine-text.mts'
+import {elapsedSuffix,engineText,eventFields,importOrigin,nodeTitle,resultFields,stepSummary,workflowInput} from '../engine-text.mts'
 import {eventName,historyLabel,historyPage,historyRow,readHistoryPage} from '../history-text.mts'
 
 const text=pack=>(key,params,context)=>translate(pack,key,params,context)
@@ -151,6 +151,26 @@ test('历史记录的标题、详情和搜索使用相同译文，回退原文�
  }
  assert.deepEqual(historyPage({rows:[raw],cursor:'abc:32'},'absent',t),{rows:[],cursor:'abc:32'})
  assert.equal(historyRow(raw,text({messages:{'原格式':'Originale'}})).detail.includes('Originale'),true)
+})
+
+test('处理耗时以秒展示，保留毫秒精度和原始记录，按两种格式都能检索历史',()=>{
+ const samples=[[0,'0'],[1,'0.001'],[30,'0.03'],[999,'0.999'],[1000,'1'],[1250,'1.25'],[60501,'60.501']]
+ for(const [elapsed_ms,seconds] of samples){
+   const payload=Object.freeze({elapsed_ms,path:'C:\\100 ms\\原图.png'})
+   assert.equal(elapsedSuffix(payload),' · '+seconds+' s')
+   assert.deepEqual(eventFields(payload,t),{elapsed_s:Number(seconds),path:payload.path})
+ }
+ for(const elapsed_ms of [undefined,null,-1,NaN,'1000'])assert.equal(elapsedSuffix({elapsed_ms}),'')
+ for(const translate of [text(zh),t])for(const type of ['succeeded','failed','finished']){
+   const raw=event(type,{elapsed_ms:1234})
+   const row=historyRow(raw,translate)
+   assert.equal(row.text,eventName(type,translate)+' · 1.234 s')
+   assert.deepEqual(JSON.parse(row.detail).payload,{elapsed_s:1.234})
+   assert.equal(row.original,raw.detail)
+   for(const term of ['1.234 s','elapsed_ms']){
+     assert.deepEqual(historyPage({rows:[raw],cursor:null},term,translate).rows,[row])
+   }
+ }
 })
 
 test('维护、损坏行和异常记录保留排查信息，凭据不会进入复制或导出文本',()=>{

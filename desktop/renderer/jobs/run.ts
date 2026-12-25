@@ -10,7 +10,7 @@ import {log,allLogs,type LogText} from './logs'
 import {confirmAction,inform,popup,message} from '../shared/browser'
 import type {Job,JobEvent} from '../../../contracts/responses.mts'
 import {diagnostic,t} from '../i18n'
-import {eventFields,resultFields} from '../../engine-text.mts'
+import {elapsedSuffix,eventFields,resultFields} from '../../engine-text.mts'
 import {eventName} from '../../history-text.mts'
 import {wasCancelled} from '../../host-issue.mts'
 
@@ -167,7 +167,7 @@ function apply(event:JobEvent,replay=false){
    log(level,text,detail,source||key||undefined,job,f,undefined,event.time)
  const b=saved[f]
  if(!b||b.session_id!==event.session_id||(!replay&&b.job_id!==event.job_id)){
-   write('info',()=>t('历史任务 · {0}',[eventName(event.type,t)]),()=>JSON.stringify(eventFields(p,t)));return
+   write('info',()=>t('历史任务 · {0}',[eventName(event.type,t)])+elapsedSuffix(p),()=>JSON.stringify(eventFields(p,t)));return
  }
  if(event.type==='started'){
    const action=p.mode==='start'?'开始处理':p.mode==='resume'?'续跑未完成':'重试失败'
@@ -178,7 +178,7 @@ function apply(event:JobEvent,replay=false){
    const text=({completed:'已完成',failed:'有失败项',cancelled:'已取消'} as Record<string,string>)[String(p.status)]||'已结束'
    const n=p.round as Record<string,number>
    write(p.status==='completed'?'ok':p.status==='failed'?'error':'warn',
-     ()=>t('{0} · 本轮成功 {1}，失败 {2}，未完成 {3}',[t(text),n.success,n.failed,n.unfinished])+' · '+p.elapsed_ms+' ms',
+     ()=>t('{0} · 本轮成功 {1}，失败 {2}，未完成 {3}',[t(text),n.success,n.failed,n.unfinished])+elapsedSuffix(p),
      ()=>JSON.stringify(eventFields(p,t)))
    if(!replay){
      running.value=stopping.value=false
@@ -208,13 +208,13 @@ function apply(event:JobEvent,replay=false){
      target.path=String(p.path);target.extra=String(p.matting_path||'')
      target.item.resultSize=[Number(p.width),Number(p.height)]
      update(b,key,'ok')
-     write('ok',prefix+' → '+target.path.split(/[\\/]/).at(-1)+' · '+p.elapsed_ms+' ms',
+     write('ok',prefix+' → '+target.path.split(/[\\/]/).at(-1)+elapsedSuffix(p),
        savedDetail(b,target,path))
      for(const warning of target.result.warnings??[])write('warn',()=>diagnostic(warning),path)
      if(!replay&&p.source===p.path&&typeof p.output_version==='string')acceptWrittenSource(target.path,p.output_version)
    }else if(event.type==='failed'){
      update(b,key,'error',String(p.reason))
-     write('error',()=>prefix+' · '+diagnostic(p.reason),path)
+     write('error',()=>prefix+' · '+diagnostic(p.reason)+elapsedSuffix(p),path)
    }else if(event.type==='interrupted'){
      update(b,key,'stopped');write('warn',()=>t('{0} · 已中断',[prefix]),path)
    }

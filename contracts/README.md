@@ -28,6 +28,11 @@ npm.cmd --prefix desktop test
 Push-Location -LiteralPath desktop
 try {
     node test/desktop.cjs
+    node test/import-folders.cjs
+    node test/thumbnail-scroll.cjs
+    node test/result-previews.cjs
+    node test/log-i18n.cjs
+    npm.cmd run test:diagnostics
     node test/selection.cjs
     node test/features.cjs
     node test/settings.cjs
@@ -163,6 +168,8 @@ try {
 - `session.snapshot` 传 `session_id`、`job_id`、`limit` 和从 0 开始的 `offset`。每页包含同一计划的参数、策略、分页目标和对应状态。用 `next_offset` 读取下一页，缺省时结束。不能按固定页长推算偏移。恢复失败时界面记录问题，继续读取其他批次。
 
 ### 预览资源
+
+桌面[缩略图缓存](../desktop/renderer/preview/thumbnails.ts)只在当前窗口保留已解码的宫格和列表图片，按最近使用顺序淘汰，上限为 256 张或 25,165,824 像素。来源、文件版本和尺寸参与匹配，成片还需匹配批次、轮次和输出路径。过期前 5 秒停止复用，重进效果预览、手动刷新或恢复移出项时重新核对。清空和移出预览仅在本机记录本轮隐藏的序号，不改变引擎批次或文件。
 
 预览返回 `resource_id`、`expires_at`、当前请求的 `revision`、原始和预览尺寸等。主进程登记后可通过 `pf-preview://image/<resource_id>` 读取。相同内容的新请求可以复用同一 PNG，界面按 revision 丢弃迟到应答。文件缺失或版本变化时重新生成缓存，原图或实际成片版本不匹配时要求核对文件。
 

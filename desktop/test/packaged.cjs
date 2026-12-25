@@ -50,6 +50,7 @@ async function verify(reopen){
    const wait=fn=>page.waitForFunction(fn,null,{timeout:model?120000:25000})
    const state=await app.evaluate(({app,BrowserWindow,dialog},args)=>{
      const [win]=BrowserWindow.getAllWindows()
+     win.webContents.setBackgroundThrottling(false)
      const paths=[...args]
      dialog.showOpenDialog=async()=>({filePaths:[paths.shift()],canceled:false})
      dialog.showMessageBox=async()=>({response:0})
@@ -66,6 +67,20 @@ async function verify(reopen){
      {launchAndConnect:connected-t,firstWindow:windowFound-t,navigation:renderer.navigationStart-t,
        domAfterNavigation:renderer.domReady,readyAfterNavigation:renderer.now})
    assert.equal(await page.evaluate(()=>typeof window.require),'undefined')
+   const diagnostics=await page.evaluate(()=>window.pixelHost.diagnostics('status'))
+   assert.equal(diagnostics.directory,path.join(profile,'workspace','logs'))
+   assert.equal(diagnostics.verbose,false)
+   const startup=fs.readFileSync(path.join(diagnostics.directory,'desktop.log'),'utf8')
+   assert.ok(startup.includes('start '+product.NAME+' '+product.VERSION+' '))
+   assert.ok(startup.includes('packaged=true'))
+   if(!reopen&&!model){
+     const bundle=path.join(home,'成包诊断.zip')
+     await app.evaluate(({dialog},filePath)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath})},bundle)
+     const exported=await page.evaluate(()=>window.pixelHost.diagnostics('export'))
+     assert.equal(exported.exported,bundle)
+     py("import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; m=json.loads(z.read('summary.json'))['metadata']; assert m['version']==sys.argv[2] and m['packaged']=='true' and b'packaged=true' in z.read('desktop.log')",bundle,product.VERSION)
+     console.log('✓ 成包日志目录及诊断包回读')
+   }
    assert.equal(await page.locator('.app-status a').getAttribute('href'),product.COPYRIGHT_URL)
    assert.equal(await page.locator('.app-status a').innerText(),'@'+product.COPYRIGHT)
    if(!model){
@@ -92,7 +107,8 @@ async function verify(reopen){
        const library=page.locator('dialog.tool-library')
        await library.getByRole('searchbox').fill('A01')
        await library.locator('[data-tool="rename"]').click()
-       await page.locator('main.planned .file-example').waitFor()
+       await page.getByRole('button',{name:'预览新文件名',exact:true}).waitFor()
+       assert.ok(await page.getByRole('button',{name:'另存副本',exact:true}).isDisabled())
        assert.equal(await page.locator('.actions .run').count(),0)
      }
      await openTool(page,'透明图处理')

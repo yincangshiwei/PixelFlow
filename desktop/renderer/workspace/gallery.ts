@@ -1,4 +1,4 @@
-import {computed,ref,watch} from 'vue'
+import {computed,ref,shallowRef,watch} from 'vue'
 import {type Item,statusText,full} from '../domain/catalog'
 import {running,lastBatch} from '../jobs/run'
 import {active,items,itemById,matches,statuses,checked,remove,query,filter,sourceIds} from './materials'
@@ -8,10 +8,10 @@ import {confirmAction,load,persist,popup} from '../shared/browser'
 import {t} from '../i18n'
 import {singleMode,hasDraft,directory,folderView,singleBusy} from './mode'
 import {within} from './folders'
+import {resultIndex,resultRows,hiddenCount,restorePreviews} from './resultPreviews'
 
 export const results=computed(()=>stage.value==='results')
-export const resultRows=computed(()=>lastBatch.value?.rows??[])
-export const resultIndex=computed(()=>new Map(resultRows.value.map(row=>[row.item.id,row])))
+export {resultIndex,resultRows}
 export const collection=computed(()=>results.value?resultRows.value.map(row=>row.item):items.value)
 // 原图目录还决定下一次运行的范围。看成片时独立筛选，避免隐藏跨目录勾选和合并文档。
 const resultDirectory=ref('')
@@ -26,33 +26,58 @@ function sourceOf(id:string){
  const inputs=resultIndex.value.get(id)?.inputs
  return inputs?.length===1?inputs[0]:id
 }
-const selectionId=(id:string)=>results.value?sourceOf(id):id
-export const canSelect=(id:string)=>sourceIds.value.has(selectionId(id))
-export const isSelected=(id:string)=>checked.value.has(selectionId(id))
+// 仍在工作区的多规格成片沿用原图联动。历史结果和合并文档单独勾选，
+// 不能将它们的编号写进下一批的素材范围。
+const standalone=shallowRef<ReadonlySet<string>>(new Set())
+watch(()=>lastBatch.value?.job_id,()=>{standalone.value=new Set()})
+function selectionId(id:string){
+ if(!results.value)return id
+ const source=sourceOf(id)
+ return sourceIds.value.has(source)?source:id
+}
+const selection=computed<ReadonlySet<string>>({
+ get:()=>results.value&&standalone.value.size?new Set([...checked.value,...standalone.value]):checked.value,
+ set:ids=>{
+   if(!results.value){checked.value=ids;return}
+   const sources=new Set<string>(),other=new Set<string>()
+   for(const id of ids)(sourceIds.value.has(id)?sources:other).add(id)
+   if(sources.size!==checked.value.size||[...sources].some(id=>!checked.value.has(id)))checked.value=sources
+   standalone.value=other
+ }
+})
+export const canSelect=(id:string)=>results.value?resultIndex.value.has(id):sourceIds.value.has(id)
+export const isSelected=(id:string)=>selection.value.has(selectionId(id))
+export const selectedPreviews=computed(()=>resultRows.value.filter(row=>isSelected(row.item.id)))
+export const selectedCount=computed(()=>results.value?
+ new Set(selectedPreviews.value.map(row=>selectionId(row.item.id))).size:checked.value.size)
+export function uncheckAll(){
+ if(!results.value){checked.value=new Set();return}
+ const next=new Set(selection.value)
+ for(const row of selectedPreviews.value)next.delete(selectionId(row.item.id))
+ selection.value=next
+}
 // “已勾选”视图里暂留刚取消的行，防止双击的第二下落到下一张图。
 const heldRow=ref('')
 export const visible=computed(()=>!viewDirectory.value&&filter.value==='all'&&!query.value.trim()?collection.value:
  collection.value.filter(it=>{
    if(!within(it,viewDirectory.value))return false
    const id=selectionId(it.id)
-   return id===heldRow.value||matches(it,results.value?output(it):'',id)
+   return id===heldRow.value||matches(it,results.value?output(it):'',id,selection.value)
  }))
-// 历史结果或合并后的文档可能没有对应的当前源图，仍可双击查看。
 export const selectable=computed(()=>{
  if(!results.value)return visible.value
  // 按首次出现的次序去重，反选和 Shift 连选都只处理每张原图一次。
  const sources=new Map<string,Item>()
  for(const row of visible.value){
-   const id=sourceOf(row.id)
+   const id=selectionId(row.id)
    if(sources.has(id))continue
-   const item=itemById(id)
-   if(item)sources.set(id,item)
+   sources.set(id,itemById(id)??row)
  }
  return [...sources.values()]
 })
-export const all=computed(()=>!!selectable.value.length&&(checked.value.size===items.value.length||
- selectable.value.every(x=>checked.value.has(x.id))))
-export const some=computed(()=>!!checked.value.size&&!all.value&&selectable.value.some(x=>checked.value.has(x.id)))
+export const all=computed(()=>!!selectable.value.length&&(!results.value&&checked.value.size===items.value.length||
+ selectable.value.every(x=>selection.value.has(x.id))))
+export const some=computed(()=>!!selection.value.size&&!all.value&&selectable.value.some(x=>selection.value.has(x.id)))
 export const focused=computed(()=>visible.value.find(x=>x.id===active.value))
 export const focusedRow=computed(()=>resultIndex.value.get(active.value))
 export const previousMode=ref<'grid'|'list'>('grid')
@@ -92,20 +117,20 @@ function releaseRow(){
  clearTimeout(holdTimer)
  heldRow.value=''
 }
-watch([query,filter,stage,mode,items,checked],releaseRow,{flush:'sync'})
-watch([query,filter,stage,items],()=>{anchor=''})
+watch([query,filter,stage,mode,items,selection],releaseRow,{flush:'sync'})
+watch([query,filter,stage,items,hiddenCount],()=>{anchor=''})
 function setRows(rows:Item[],value:boolean|'invert'){
- const next=new Set(checked.value)
+ const next=new Set(selection.value)
  for(const {id} of rows){
    if(value==='invert'?!next.has(id):value)next.add(id)
    else next.delete(id)
  }
- checked.value=next
+ selection.value=next
 }
 export function selectAll(){
  if(singleMode.value||running.value||!selectable.value.length)return
  anchor=''
- if(selectable.value.length===items.value.length)checked.value=all.value?new Set():sourceIds.value
+ if(!results.value&&selectable.value.length===items.value.length)checked.value=all.value?new Set():sourceIds.value
  else setRows(selectable.value,!all.value)
 }
 export function selectVisible(value:boolean|'invert',directory?:string){
@@ -115,8 +140,8 @@ export function selectVisible(value:boolean|'invert',directory?:string){
 }
 export function toggle(rowId:string,shift=false,photo=false){
  const id=selectionId(rowId)
- if(singleMode.value||running.value||!sourceIds.value.has(id))return
- const previous=checked.value,priorAnchor=anchor
+ if(singleMode.value||running.value||!canSelect(rowId))return
+ const previous=selection.value,priorAnchor=anchor
  const rows=selectable.value
  const start=shift&&anchor?rows.findIndex(it=>it.id===anchor):-1
  const end=rows.findIndex(it=>it.id===id)
@@ -127,17 +152,30 @@ export function toggle(rowId:string,shift=false,photo=false){
    anchor=id
    setRows([rows[end]],!previous.has(id))
  }
- if(photo&&filter.value==='selected'&&!checked.value.has(id)){
+ if(photo&&filter.value==='selected'&&!selection.value.has(id)){
    heldRow.value=id
    holdTimer=window.setTimeout(releaseRow,500)
  }
- const applied=checked.value
+ const applied=selection.value
  // 浏览器在 dblclick 前会先分发两个 click。只撤销本次首击，不覆盖后来的操作。
  return ()=>{
-   if(!running.value&&checked.value===applied){checked.value=previous;anchor=priorAnchor}
+   if(!running.value&&selection.value===applied){selection.value=previous;anchor=priorAnchor}
  }
 }
 export function clearFilter(){query.value='';filter.value='all'}
+export function showAllPreviews(){
+ restorePreviews()
+ resultDirectory.value=''
+ clearFilter()
+}
+watch(hiddenCount,n=>{
+ if(!results.value||!n)return
+ if(!visible.value.length){
+   resultDirectory.value=''
+   clearFilter()
+   if(!resultRows.value.length)mode.value=previousMode.value
+ }
+})
 export async function dropEntries(ids:string[],action?:'移除所选'|'清空工作区'){
  if(running.value||singleBusy.value||!ids.length)return
  const drafts=ids.some(hasDraft)

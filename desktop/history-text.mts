@@ -1,6 +1,6 @@
 // Shared by the archive UI, clipboard and streaming export. The journal remains read-only.
 import type {HistoryRecord,Responses} from '../contracts/responses.mts'
-import {engineText,eventFields,isFields,nodeTitle,stepSummary,workflowInput,type Text} from './engine-text.mts'
+import {elapsedSuffix,engineText,eventFields,isFields,nodeTitle,stepSummary,workflowInput,type Text} from './engine-text.mts'
 import {safeText} from './diagnostics.mts'
 
 export type HistoryRow=HistoryRecord & {original?:string}
@@ -51,7 +51,7 @@ function eventTitle(type:string,p:Record<string,unknown>,original:string,t:Text)
     const status=String(p.status)
     hint=status==='completed'?t('已完成'):status==='cancelled'?t('已取消'):status==='failed'?t('失败'):status
   }
-  return [title,hint,...warnings.map(w=>engineText(w,t))].filter(Boolean).join(' · ')
+  return [title,hint,...warnings.map(w=>engineText(w,t))].filter(Boolean).join(' · ')+elapsedSuffix(p)
 }
 
 export function historyRow(row:HistoryRecord,t:Text):HistoryRow{

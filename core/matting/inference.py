@@ -30,6 +30,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from core.diagnostics import model_failure, stderr_lines
 from core.matting.model_manager import get_matting_manager
 from core.matting.model_registry import get_model_info
 from core.matting.workers.pixelflow_device import CudaProbeError, error_looks_oom as _error_looks_oom
@@ -412,20 +413,16 @@ class _PersistentMattingWorker:
     @property
     def alive(self) -> bool:
         return self._proc is not None and self._proc.poll() is None
-    def _drain_stderr(self) -> None:
-        proc = self._proc
-        if proc is None or proc.stderr is None:
-            return
-        try:
-            for line in proc.stderr:
-                text = (line or "").rstrip()
-                if not text:
-                    continue
-                self._stderr_tail.append(text)
-                if len(self._stderr_tail) > 40:
-                    self._stderr_tail = self._stderr_tail[-40:]
-        except Exception:
-            pass
+
+    @staticmethod
+    def _drain_stderr(stream, tail: list[str]) -> None:
+        for text in stderr_lines(stream):
+            tail.append(text)
+            del tail[:-80]
+
+    def _report(self, stage, error, code=None):
+        model_failure(self.model_id, stage, error, device=self._actual_device,
+                      exit_code=code, stderr="\n".join(self._stderr_tail))
 
     def _readline_with_timeout(self, timeout: float) -> str:
         proc = self._proc
@@ -485,12 +482,14 @@ class _PersistentMattingWorker:
     def start(self, ready_timeout: float = _SERVE_READY_TIMEOUT) -> None:
         if self.alive:
             return
+        self.close()
         self.last_used = 0.0
 
         py = _ensure_model_env_ready(self.model_id)
         _launch_on_device(self.model_id, self.device, lambda dev: self._start(py, dev, ready_timeout))
 
     def _start(self, py: Path, device: str, ready_timeout: float) -> None:
+        self._actual_device = device
         script = _resolve_worker_script(self.model_id)
         cmd = [
             str(py),
@@ -517,23 +516,25 @@ class _PersistentMattingWorker:
                 bufsize=1,
             )
         except Exception as e:
+            model_failure(self.model_id, "start", e, device=device)
             raise MattingError(f"启动抠图常驻进程失败: {e}") from e
 
         self._stderr_tail = []
         self._stderr_thread = threading.Thread(
-            target=self._drain_stderr, name=f"matting-stderr-{self.model_id}", daemon=True
+            target=self._drain_stderr, args=(self._proc.stderr, self._stderr_tail),
+            name=f"matting-stderr-{self.model_id}", daemon=True
         )
         self._stderr_thread.start()
 
         try:
             ready = self._read_json_line(ready_timeout)
-        except Exception:
-            self.close()
+        except Exception as exc:
+            self.close(stage="start", error=exc)
             raise
 
         if not ready.get("ok") or ready.get("event") != "ready":
             err = ready.get("error") or "模型加载失败"
-            self.close()
+            self.close(stage="start", error=err)
             if ready.get("cuda_probe_failed") is True:
                 raise CudaProbeError(err)
             err = _diagnose_worker_failure(self.model_id, str(err))
@@ -582,13 +583,13 @@ class _PersistentMattingWorker:
             self._proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
             self._proc.stdin.flush()
         except Exception as e:
-            self.close()
+            self.close(stage="send", error=e)
             raise MattingError(f"向抠图进程发送请求失败: {e}") from e
 
         try:
             resp = self._read_json_line(timeout)
-        except MattingError:
-            self.close()
+        except MattingError as exc:
+            self.close(stage=req["cmd"], error=exc)
             raise
 
         if not resp.get("ok"):
@@ -597,8 +598,10 @@ class _PersistentMattingWorker:
             if not isinstance(oom, bool):
                 oom = _error_looks_oom(str(err))
             if _is_import_failure(str(err)):
-                self.close()
+                self.close(stage=req["cmd"], error=err)
                 err = _diagnose_worker_failure(self.model_id, str(err))
+            else:
+                self._report(req["cmd"], err)
             raise MattingError(
                 f"抠图失败 ({self.model_id}): {err}", oom=oom
             )
@@ -690,13 +693,14 @@ class _PersistentMattingWorker:
                 resp["device"] = self._actual_device
             return resp
 
-    def close(self) -> None:
+    def close(self, *, stage="exit", error=None) -> None:
         proc = self._proc
         self._proc = None
         if proc is None:
             return
+        code = proc.poll()
         try:
-            if proc.poll() is None and proc.stdin:
+            if code is None and proc.stdin:
                 try:
                     proc.stdin.write(
                         json.dumps({"cmd": "shutdown"}, ensure_ascii=False) + "\n"
@@ -714,12 +718,16 @@ class _PersistentMattingWorker:
                     proc.kill()
             except Exception:
                 pass
+            if self._stderr_thread is not None and self._stderr_thread.is_alive():
+                self._stderr_thread.join(timeout=.25)
             for stream in (proc.stdin, proc.stdout, proc.stderr):
                 try:
                     if stream:
                         stream.close()
                 except Exception:
                     pass
+            if error is not None or code:
+                self._report(stage, error or "进程意外退出", code if code is not None else proc.poll())
 
 
 def _get_or_create_session(
@@ -806,8 +814,10 @@ def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path
             creationflags=_creationflags(),
         )
     except subprocess.TimeoutExpired as e:
+        model_failure(model_id, "oneshot", "timeout", device=device, stderr=e.stderr)
         raise MattingError(f"抠图超时（>{timeout}s）") from e
     except Exception as e:
+        model_failure(model_id, "oneshot", e, device=device)
         raise MattingError(f"启动抠图子进程失败: {e}") from e
 
     stdout = (proc.stdout or "").strip()
@@ -825,6 +835,8 @@ def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path
 
     if proc.returncode != 0:
         err = meta_out.get("error") if isinstance(meta_out, dict) else None
+        model_failure(model_id, "oneshot", err or "进程意外退出",
+                      device=device, exit_code=proc.returncode, stderr=stderr)
         detail = err or stderr or stdout or f"exit={proc.returncode}"
         if meta_out.get("cuda_probe_failed") is True:
             raise CudaProbeError(detail)
@@ -832,6 +844,7 @@ def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path
         raise MattingError(f"抠图失败 ({model_id}): {detail}")
 
     if not output_path.is_file():
+        model_failure(model_id, "oneshot", "未生成输出文件", device=device, stderr=stderr)
         raise MattingError("抠图子进程未生成输出文件")
 
     with _verified_lock:

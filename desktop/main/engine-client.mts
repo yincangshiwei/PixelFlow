@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import { maxBytes, protocolVersion, type Requests } from '../../contracts/requests.mts'
 import type { JobEvent, Responses, WorkflowEvent } from '../../contracts/responses.mts'
-import {describeError,safeText} from '../diagnostics.mts'
+import {describeError,errorStack,safeText} from '../diagnostics.mts'
+import type {DiagnosticStore} from './diagnostic-store.mts'
 import {waitForPreviews} from '../preview-wait.mts'
 
 type Pending = { resolve(value: unknown): void, reject(error: Error): void }
@@ -19,11 +20,13 @@ export class EngineClient {
   private readonly listeners = new Set<Listener>()
   private readonly workflowListeners = new Set<(event: WorkflowEvent) => void>()
   private readonly exited: Promise<void>
+  private readonly log?:DiagnosticStore
+  private closing=false
   private stopped = false
   problem = ''
 
-  static async connect(python: string, dataDir: string, frozen=false, resourceRoot?:string) {
-    const client = new EngineClient(python, dataDir, frozen,resourceRoot)
+  static async connect(python: string, dataDir: string, frozen=false, resourceRoot?:string,log?:DiagnosticStore) {
+    const client = new EngineClient(python, dataDir, frozen,resourceRoot,log)
     const timeout = setTimeout(() => {
       // 此时还没有下发任务。仅回收未完成握手的子进程。
       client.fail(Error('引擎启动超时'))
@@ -42,8 +45,9 @@ export class EngineClient {
     }
   }
 
-  private constructor(python: string, dataDir: string, frozen:boolean,resourceRoot?:string) {
+  private constructor(python: string, dataDir: string, frozen:boolean,resourceRoot?:string,log?:DiagnosticStore) {
     if (!isAbsolute(python) || !isAbsolute(dataDir)) throw Error('请使用绝对路径')
+    this.log=log
     const child = this.child = spawn(python, [...(frozen?[]:['-X','utf8','-m','engine']), '--data-dir', dataDir,
       ...(resourceRoot?['--resource-root',resourceRoot]:[])], {
       cwd: frozen ? resolve(python, '..') : resolve(import.meta.dirname, '../..'), windowsHide: true, shell: false,
@@ -51,12 +55,30 @@ export class EngineClient {
     this.exited = new Promise(done => child.once('close', () => done()))
     child.once('error', error => this.fail(error))
     child.stdin.on('error', error => this.fail(error))
-    let diagnostics=''
-    child.stderr.setEncoding('utf8').on('data',(chunk:string)=>{
-      diagnostics=(diagnostics+chunk).slice(-32768)
-    })
+    // 按行拼接再脱敏，避免凭据拆在两个 stderr 数据块之间。超长行整行舍弃。
+    let diagnostics='',partial='',overflow=false
+    const stderr=(chunk:string)=>{
+      const lines=chunk.split('\n')
+      let block=''
+      for(let i=0;i<lines.length;i++){
+        if(!overflow){
+          partial+=lines[i]
+          if(partial.length>32768){partial='[oversized stderr line omitted]';overflow=true}
+        }
+        if(i===lines.length-1)break
+        block+=partial+'\n'
+        partial='';overflow=false
+      }
+      if(!block)return
+      const clean=safeText(block)
+      diagnostics=(diagnostics+clean).slice(-32768)
+      if(log?.verbose)log.write('desktop','DEBUG','engine stderr '+clean.trimEnd())
+    }
+    child.stderr.setEncoding('utf8').on('data',stderr)
     child.once('close',(code,signal)=>{
-      const tail=safeText(diagnostics).trim().slice(-12000)
+      if(partial)stderr('\n')
+      const tail=diagnostics.trim().slice(-12000)
+      if(!this.closing||code!==0)log?.write('crash','ERROR','engine exitCode='+code+' signal='+signal+'\n'+tail)
       this.fail(Error('引擎退出，运行中的任务需核对日志和文件（退出码 '+(code??signal)+'）'+(tail?'\n'+tail:'')))
     })
     let rest = Buffer.alloc(0)
@@ -95,13 +117,26 @@ export class EngineClient {
     if (this.pending.has(requestId)) throw Error('该请求仍在处理')
     const line = JSON.stringify({protocol_version: protocolVersion, request_id: requestId, method, params})
     if (Buffer.byteLength(line) > maxBytes) throw Error('请求过长，请分批处理')
+    const start=performance.now()
+    const trace='method='+method+' request_id='+requestId
+    const duration=()=>((performance.now()-start)/1000).toFixed(3)+'s'
+    if(this.log?.verbose)this.log.write('desktop','DEBUG','request '+trace)
     const result = new Promise<Responses[K]>((resolve, reject) => {
       this.pending.set(requestId, {resolve: data => resolve(data as Responses[K]), reject})
       this.child.stdin.write(line + '\n')
     })
-    if (!['preview.request','result.open','workflow.open','runtime.matting'].includes(method)) return result
-    this.previews.add(result)
-    try { return await result } finally { this.previews.delete(result) }
+    const preview=['preview.request','result.open','workflow.open','runtime.matting'].includes(method)
+    if(preview)this.previews.add(result)
+    try{
+      const data=await result
+      if(this.log?.verbose)this.log.write('desktop','DEBUG','success '+trace+' '+duration())
+      return data
+    }catch(error){
+      const code=(error as NodeJS.ErrnoException).code
+      this.log?.write('desktop',code==='cancelled'?'DEBUG':'ERROR',
+        'failure '+trace+' '+duration()+' code='+(code||'unknown')+' '+errorStack(error))
+      throw error
+    }finally{if(preview)this.previews.delete(result)}
   }
 
   onJobEvent(listener: Listener) {
@@ -123,7 +158,7 @@ export class EngineClient {
          ||event.node_id!==null&&typeof event.node_id!=='string'||typeof event.type!=='string'
          ||typeof event.time!=='string'||!isObject(event.payload))throw Error()
       for(const listener of this.workflowListeners){
-        try{listener(event as WorkflowEvent)}catch(e){console.error('工作流事件订阅失败',e)}
+        try{listener(event as WorkflowEvent)}catch(e){this.log?.write('desktop','ERROR','workflow.event '+errorStack(e));console.error('工作流事件订阅失败',e)}
       }
       return
     }
@@ -134,7 +169,7 @@ export class EngineClient {
           || typeof event.seq !== 'number' || !Number.isSafeInteger(event.seq) || event.seq < 1
           || typeof event.type !== 'string' || !isObject(event.payload)) throw Error()
       for (const listener of this.listeners) {
-        try { listener(event as JobEvent) } catch (error) { console.error('事件订阅失败', error) }
+        try { listener(event as JobEvent) } catch (error) { this.log?.write('desktop','ERROR','job.event '+errorStack(error));console.error('事件订阅失败', error) }
       }
       return
     }
@@ -150,6 +185,7 @@ export class EngineClient {
   }
 
   private fail(reason: Error) {
+    if(!this.stopped)this.log?.write('desktop','ERROR','engine '+errorStack(reason))
     if(!this.problem)this.problem=describeError(reason)
     this.stopped = true
     for (const request of this.pending.values()) request.reject(Error(this.problem))
@@ -163,6 +199,7 @@ export class EngineClient {
   terminate() { this.child.kill() }
 
   close() {
+    this.closing=true
     this.stopped = true
     if (!this.child.stdin.writableEnded) this.child.stdin.end()
     return this.exited

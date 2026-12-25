@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {computed,watch,ref} from 'vue'
-import {PanelsTopLeft,Terminal,ScanLine,Maximize2,RotateCcw,Bot} from '@lucide/vue'
+import {computed,defineAsyncComponent,watch,ref} from 'vue'
+import {PanelsTopLeft,Terminal,ScanLine,Maximize2,RotateCcw,Bot,ScrollText} from '@lucide/vue'
 import Modal from '../shared/Modal.vue'
 import {notice,popup,copy,load,persist,inform,message} from '../shared/browser'
 import {openMaintenanceLogs} from '../jobs/logs'
@@ -21,6 +21,7 @@ import {cancelOperation,system,operation,runtime,settingsPage,viewedModel,operat
 import './runtimeSettings.css'
 import {diagnostic,language,languages,languageProblem,selectLanguage,reloadLanguages,openLanguages} from '../i18n'
 
+const DiagnosticsSettings=defineAsyncComponent(()=>import('./DiagnosticsSettings.vue'))
 const emit=defineEmits<{reset:[]}>()
 const closeToTray=ref(load<boolean>('closeToTray',true)!==false)
 async function setTray(enabled:boolean){
@@ -35,13 +36,14 @@ const sections={
  dev:{name:'开发环境',icon:Terminal},
  matting:{name:'抠图模型配置',icon:ScanLine},
  upscale:{name:'高清放大引擎',icon:Maximize2},
- agent:{name:'AI Agent',icon:Bot}
+ agent:{name:'AI Agent',icon:Bot},
+ diagnostics:{name:'诊断与日志',icon:ScrollText}
 }
 const processing=computed(()=>running.value||workflowRunning.value||singleBusy.value)
 useMattingSession(processing)
 watch(()=>runtime.model,id=>{if(!singleMode.value)setMattingModel(drafts.transparent_image,id)})
 watch([settingsPage,popup,previewPending,mattingPhase],([tab,dialog,pending])=>{
- if(dialog==='settings'&&tab!=='workspace'&&tab!=='agent'&&!pending&&!mattingBusy.value&&!processing.value&&!system.value?.report.uv&&!operation.value)
+ if(dialog==='settings'&&['dev','matting','upscale'].includes(tab)&&!pending&&!mattingBusy.value&&!processing.value&&!system.value?.report.uv&&!operation.value)
    void startOperation('detect')
 })
 watch(popup,()=>{
@@ -85,6 +87,7 @@ watch(settingsPage,()=>{if(popup.value==='settings')notice.value=''})
   <p class="settings-note">{{ $t("工作区设置保存在本机，预设与任务日志按功能独立保存。") }}</p>
   </template>
   <AgentSettings v-else-if="settingsPage==='agent'"/>
+  <DiagnosticsSettings v-else-if="settingsPage==='diagnostics'"/>
   <template v-else>
    <div class="row spread runtime-banner">
     <p><b>{{ $t("本机环境") }}</b>　{{system?.system}} · {{diagnostic(system?.report.gpu)||$t("尚未检测 GPU")}}</p>

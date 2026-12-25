@@ -23,7 +23,7 @@ const embedded=i=>'<img src="data:image/png;base64,'+fs.readFileSync(file(i)).to
 fs.writeFileSync(html,embedded(7))
 
 async function run(){
- await launch(async({app,p,q,click,wait})=>{
+ await launch(async({app,p,q,click,wait,dialogs})=>{
   if(!await app.evaluate(()=>global.inputStation===process.env.PF_INPUT_STATION))throw Error('窗口站不匹配')
   const workspace=path.join(await app.evaluate(({app})=>app.getPath('userData')),'workspace')
   assert.ok(workspace.startsWith(home+path.sep))
@@ -77,7 +77,12 @@ async function run(){
   })
   await wait(()=>document.querySelectorAll('.file-row').length===8)
   console.log('✓ 拖入真实路径的同名文件和文档，整批去重')
-  for(const [name,target,count] of [['添加文件',file(8),9],['文件夹',path.dirname(file(9)),10]]){
+  for(const [name,target,count] of [['添加文件',file(8),9],['文件夹',path.dirname(file(9)),10],['选择文件夹',src,10]]){
+    if(name==='选择文件夹'){
+      await dialogs(1)
+      await click('清空工作区')
+      await wait(()=>!document.querySelector('.file-row'))
+    }
     const pid=await app.evaluate(()=>{global.nativePick=true;return process.pid})
     await click(name)
     try{input('--choose',{pid,root:home,path:target})}

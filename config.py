@@ -8,7 +8,7 @@ from pathlib import Path
 # ─── 应用基本信息 ───
 APP_NAME = "PixelFlow"
 APP_TITLE = "PixelFlow - 图像处理工作台"
-APP_VERSION = "2.0.0-rc.4"
+APP_VERSION = "2.0.0-rc.5"
 APP_DESCRIPTION = "图像处理工作台"
 APP_PUBLISHER = "PixelFlow"
 

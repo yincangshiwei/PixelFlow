@@ -37,7 +37,7 @@ def serve(source: BinaryIO, sink: BinaryIO, data_dir: Path):
             _, params = validate(request)
             task = engine.previews.register(params.get("slot"), params.get("revision", 0))
         except (ValueError, RecursionError) as exc:
-            publish(failure(key, "invalid_request", exc))
+            publish(failure(key, "invalid_request", exc, request))
             return
         except InterruptedError as exc:
             publish(failure(key, "cancelled", exc))
@@ -66,7 +66,7 @@ def serve(source: BinaryIO, sink: BinaryIO, data_dir: Path):
                     raise ValueError("请求超过单行长度上限")
                 request = decode(raw)
             except (ValueError, RecursionError) as exc:
-                publish(failure(None, "invalid_message", str(exc)))
+                publish(failure(None, "invalid_message", exc))
                 continue
             if request.get("method") in PREVIEW_METHODS:
                 schedule(request)

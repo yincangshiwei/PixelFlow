@@ -1,5 +1,6 @@
 """维护命令仅在专用子进程执行，入口只允许已注册的动作和模型。"""
 import json
+import logging
 from dataclasses import asdict
 
 import sys
@@ -111,5 +112,6 @@ def run_task(action, model, sink):
         else:
             progress("done", 100, "操作完成，状态已复检")
     except Exception as exc:
+        logging.getLogger(__name__).debug("维护失败 action=%s model=%s", action, model, exc_info=True)
         progress("error", -1, describe_error(exc))
         raise SystemExit(1) from exc

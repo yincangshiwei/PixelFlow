@@ -4,31 +4,47 @@ import os
 import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from queue import Empty, Queue
 from tempfile import TemporaryDirectory
 
 from PIL import Image
 
+from core.diagnostics import model_failure, stderr_lines
 from .imagesr_plan import check_output
 
 _lock = threading.RLock()
 _process = _identity = _idle = None
+_stderr_tail = _stderr_thread = None
 
 
-def shutdown():
-    global _process, _identity, _idle
+def _drain_stderr(stream, tail):
+    try:
+        tail.extend(stderr_lines(stream))
+    finally:
+        stream.close()
+
+
+def shutdown(*, error=None, stage="infer"):
+    global _process, _identity, _idle, _stderr_tail, _stderr_thread
     with _lock:
         if _idle:
             _idle.cancel()
             _idle = None
         if _process:
-            if _process.poll() is None:
+            code = _process.poll()
+            if code is None:
                 _process.kill()
             _process.wait()
             _process.stdin.close()
             _process.stdout.close()
-            _process = _identity = None
+            if _stderr_thread is not None and _stderr_thread.is_alive():
+                _stderr_thread.join(timeout=.25)
+            if error is not None or code:
+                model_failure("ImageSR", stage, error or "进程意外退出", device=_identity[1],
+                              exit_code=code, stderr="\n".join(list(_stderr_tail)))
+            _process = _identity = _stderr_thread = _stderr_tail = None
 
 
 def _expire():
@@ -61,6 +77,11 @@ def _request(child, task, cancelled, timeout):
         except Empty:
             continue
     if not line:
+        # Windows 关闭 stdout 早于进程句柄就绪。短暂等待，保留真实崩溃码。
+        try:
+            child.wait(timeout=.25)
+        except subprocess.TimeoutExpired:
+            pass
         raise RuntimeError("ImageSR 进程意外退出，请复检环境、可用内存和显存")
     return json.loads(line)
 
@@ -74,7 +95,7 @@ def _timeout(size, device):
 
 
 def _infer(python, weights, identity, task, cancelled):
-    global _process, _identity, _idle
+    global _process, _identity, _idle, _stderr_tail, _stderr_thread
     preference = identity["device"]
     if preference not in ("auto", "cpu", "cuda"):
         raise ValueError("ImageSR 推理设备无效")
@@ -96,22 +117,27 @@ def _infer(python, weights, identity, task, cancelled):
                     _process = subprocess.Popen(
                         [str(python), "-I", "-B", "-X", "utf8", str(worker), str(weights), device],
                         cwd=Path(python).parent,
-                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        encoding="utf-8", errors="replace",
                         creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),
                         env={**os.environ, "HF_HUB_OFFLINE":"1", "HF_HUB_DISABLE_PROGRESS_BARS":"1",
                              "TRANSFORMERS_OFFLINE":"1", "HF_HUB_DISABLE_TELEMETRY":"1"})
                     _identity = (identity, device)
+                    _stderr_tail = deque(maxlen=80)
+                    _stderr_thread = threading.Thread(target=_drain_stderr, args=(_process.stderr, _stderr_tail),
+                                                      name="imagesr-stderr", daemon=True)
+                    _stderr_thread.start()
                 data = _request(_process, task, cancelled, _timeout(task["size"], device))
                 if "error" not in data:
                     break
                 if device in ("auto", "cuda") and data.get("oom") is True:
                     # 整个 CUDA 进程退出后再试分层加载，避免保留失败任务占用的显存。
-                    shutdown()
+                    shutdown(error=data["error"], stage="fallback-offload")
                     device = "offload"
                     continue
                 if (preference == "auto" and identity["cpu"] and device != "cpu"
                         and data.get("fallback_cpu") is True):
-                    shutdown()
+                    shutdown(error=data["error"], stage="fallback-cpu")
                     device = "cpu"
                     continue
                 raise RuntimeError("ImageSR 推理失败 · "+data["error"])
@@ -119,8 +145,13 @@ def _infer(python, weights, identity, task, cancelled):
                 data["warning"] = "ImageSR 已使用系统内存分层加载权重，由 GPU 计算"
             elif preference == "auto" and data.get("device") == "CPU" and (device == "cpu" or identity["cuda"]):
                 data["warning"] = "ImageSR 的 CUDA 不可用或显存不足，已使用 CPU 和系统内存完成处理"
-        except Exception:
+        except InterruptedError:
             shutdown()
+            raise
+        except Exception as exc:
+            if _process is None:
+                model_failure("ImageSR", "start", exc, device=device)
+            shutdown(error=exc)
             raise
         _idle = threading.Timer(90, _expire)
         _idle.daemon = True

@@ -119,7 +119,7 @@ test('工具搜索保留编号、多关键词、无空格和自定义语言包�
   assert.deepEqual(searchTools('a03',en).map(tool=>tool.id),['crop','resize'])
   assert.equal(searchTools('智能抠图增强 主体定位',en)[0].id,'matting')
   assert.equal(searchTools('原名另存',en)[0].id,'singleMode')
-  for(const keyword of ['批量操作','清空工作区','处理日志','完成提醒','clear workspace'])
+  for(const keyword of ['批量操作','清空工作区','刷新预览','清空预览','移除所选预览','恢复全部预览','处理日志','完成提醒','clear workspace'])
     assert.equal(searchTools(keyword,en)[0].id,'batchMode')
   // “processing” 和 “log” 也可以分别命中批量处理报告的名称和关键词。
   assert.ok(searchTools('processing log',en).some(tool=>tool.id==='batchMode'))
@@ -127,6 +127,17 @@ test('工具搜索保留编号、多关键词、无空格和自定义语言包�
   const fr=source=>source==='图片压缩'?'Compression des images':source
   assert.equal(searchTools('compression des images',fr)[0].id,'compress')
   assert.equal(searchTools('图片压缩',fr)[0].id,'compress')
+})
+
+test('诊断与日志在单图和批量模式下均能从工具搜索定位，不计入处理工具',()=>{
+  for(const scope of [toolDirectory(false,false),toolDirectory(true,false),toolDirectory(true,true)]){
+    const link=scope.links.find(t=>t.id==='diagnosticSettings')
+    assert.ok(link)
+    assert.equal(scope.pages[link.id],undefined)
+    for(const query of ['后台日志','诊断与日志','详细调试','导出诊断包','debug logs','stack trace','verbose']){
+      assert.equal(searchTools(query,en,scope)[0],link,query)
+    }
+  }
 })
 
 test('D06 仅跳转至 AI Agent 设置，不加入工具、常用项或工作流节点',()=>{

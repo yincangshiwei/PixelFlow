@@ -4,10 +4,38 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EngineClient } from '../main/engine-client.mts'
+import { DiagnosticStore } from '../main/diagnostic-store.mts'
 import { waitForPreviews } from '../preview-wait.mts'
 import { defaults, features } from '../renderer/domain/catalog.ts'
 
 const python = process.env.PF_PYTHON
+test('真实引擎退出时记录退出码和脱敏的 stderr，正常关闭不产生崩溃记录', {timeout:30_000}, async t=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'PixelFlow 引擎日志-')))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const store=new DiagnosticStore(root)
+  const logs=store.status().directory
+  const crash=join(logs,'crash.log')
+  const normal=await EngineClient.connect(python,root,false,undefined,store)
+  await normal.close()
+  await assert.rejects(readFile(crash),{code:'ENOENT'})
+  store.setVerbose(true)
+  const client=await EngineClient.connect(python,root,false,undefined,store)
+  try{
+    // 按两个数据块注入同一行，避免操作系统合并写入导致测试失去覆盖。
+    client.child.stderr.emit('data','marker token=PF_')
+    client.child.stderr.emit('data','HIDDEN'+'\n'+'x'.repeat(33000)+'PF_HIDDEN\nlast marker')
+  }finally{
+    client.terminate()
+    await client.ended
+  }
+  const text=await readFile(crash,'utf8')
+  assert.match(text,/engine exitCode=/)
+  for(const record of [text,client.problem,await readFile(join(logs,'desktop.log'),'utf8')]){
+    assert.match(record,/marker token=\*+/)
+    assert.match(record,/last marker/)
+    assert.doesNotMatch(record,/PF_|HIDDEN/)
+  }
+})
 test('切换环境等待旧预览结束，失联的预览不会阻塞后续操作', async()=>{
   const pending=new Set([new Promise(()=>{})])
   await assert.rejects(waitForPreviews(pending,10),/预览仍在计算/)

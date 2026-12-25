@@ -152,6 +152,15 @@ export function engineText(value:unknown,t:Text):string{
 type Fields=Record<string,unknown>
 export const isFields=(value:unknown):value is Fields=>!!value&&typeof value==='object'&&!Array.isArray(value)
 
+// 仅转换日志的展示副本。旧记录可能缺少耗时，不能当成 0 秒。
+function elapsedSeconds({elapsed_ms:ms}:Fields){
+  return typeof ms==='number'&&Number.isSafeInteger(ms)&&ms>=0?ms/1000:undefined
+}
+export function elapsedSuffix(payload:Fields){
+  const seconds=elapsedSeconds(payload)
+  return seconds===undefined?'':' · '+seconds+' s'
+}
+
 export function resultFields(data:Fields,t:Text):Fields{
   const out={...data}
   for(const field of ['warning','color_conversion','matting_keep_error','matting_smart_note','mode_converted',
@@ -178,6 +187,11 @@ export function resultFields(data:Fields,t:Text):Fields{
 
 export function eventFields(payload:Fields,t:Text):Fields{
   const out={...payload}
+  const seconds=elapsedSeconds(payload)
+  if(seconds!==undefined){
+    delete out.elapsed_ms
+    out.elapsed_s=seconds
+  }
   for(const field of ['reason','log_error','message'])if(typeof payload[field]==='string')out[field]=engineText(payload[field],t)
   if(typeof payload.node_label==='string')out.node_label=nodeTitle(payload.node_label,t)
   if(typeof payload.detail==='string')out.detail=stepSummary(payload.detail,t)

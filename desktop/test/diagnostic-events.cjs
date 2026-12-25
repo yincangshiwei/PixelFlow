@@ -1,0 +1,55 @@
+// 只在隔离工作区发送无效请求和模拟事件，验证日志能否跨进程定位同一次失败。
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const path=require('node:path')
+const {setTimeout:pause}=require('node:timers/promises')
+const {suite}=require('./support.cjs')
+const {home,py,window:launch,done}=suite('diagnostic-events')
+
+async function run(){
+ await launch(async({app,p,dialogs,errors})=>{
+  const {directory,verbose}=await p.evaluate(()=>window.pixelHost.diagnostics('status'))
+  assert.ok(directory.startsWith(home+path.sep))
+  assert.equal(verbose,false)
+  const read=file=>fs.readFileSync(path.join(directory,file+'.log'),'utf8')
+  await assert.rejects(p.evaluate(()=>window.pixelHost.diagnostics('verbose','false')),/参数无效/)
+  await assert.rejects(p.evaluate(()=>window.pixelHost.diagnostics('invalid')),/参数无效/)
+  await assert.rejects(p.evaluate(()=>window.pixelHost.engine['import.refresh']({entry_ids:33})))
+  const desktop=read('desktop')
+  const id=desktop.match(/failure method=import\.refresh request_id=([0-9a-f-]+)/)?.[1]
+  assert.ok(id,desktop.slice(-600))
+  assert.ok(read('debug').includes('method=import.refresh request_id='+id))
+  assert.match(read('debug'),/Traceback \(most recent call last\)/)
+  assert.doesNotMatch(desktop,/DEBUG request/)
+  await p.evaluate(async()=>{
+    await window.pixelHost.diagnostics('verbose',true)
+    await window.pixelHost.engine['feature.list']({})
+    await window.pixelHost.diagnostics('verbose',false)
+    window.dispatchEvent(new ErrorEvent('error',{error:new Error('PF_WINDOW token=PF_HIDDEN')}))
+    window.dispatchEvent(new PromiseRejectionEvent('unhandledrejection',{
+      promise:Promise.resolve(),reason:new Error('PF_PROMISE password="private PF_HIDDEN"')}))
+  })
+  assert.match(read('desktop'),/DEBUG success method=feature\.list request_id=\S+ \d+\.\d{3}s/)
+  await app.evaluate(({app})=>{
+    process.emit('uncaughtExceptionMonitor',Error('PF_MONITOR password=PF_HIDDEN'),'uncaughtException')
+    app.emit('child-process-gone',{}, {type:'Utility',reason:'crashed',exitCode:17})
+  })
+  for(let i=0;i<50&&errors.length<2;i++)await pause(100)
+  assert.equal(errors.length,2)
+  assert.match(errors[0],/PF_WINDOW/)
+  assert.match(errors[1],/PF_PROMISE/)
+  assert.doesNotMatch(errors.join(' '),/PF_HIDDEN/)
+  errors.length=0
+  assert.match(read('renderer'),/window\.error .*PF_WINDOW/)
+  assert.match(read('renderer'),/unhandledrejection .*PF_PROMISE/)
+  assert.match(read('crash'),/uncaughtException .*PF_MONITOR/)
+  assert.match(read('crash'),/process=Utility reason=crashed exitCode=17/)
+  const zip=path.join(home,'events.zip')
+  await dialogs(zip)
+  assert.equal((await p.evaluate(()=>window.pixelHost.diagnostics('export'))).exported,zip)
+  py("import zipfile,sys,json; z=zipfile.ZipFile(sys.argv[1]); assert not z.testzip(); assert all(b'PF_HIDDEN' not in z.read(n) for n in z.namelist()); assert all(sys.argv[2].encode() in z.read(n+'.log') for n in ['desktop','debug']); assert {'renderer.log','crash.log'} <= set(z.namelist()); assert json.loads(z.read('summary.json'))['metadata']['version']==sys.argv[3]",zip,id,require('../package.json').version)
+  console.log('✓ 引擎失败请求关联、默认与详细记录、前端异常堆栈、模拟崩溃、ZIP 脱敏和版本')
+ })
+ done()
+}
+run().catch(error=>{console.error(error);process.exitCode=1})

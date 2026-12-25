@@ -27,7 +27,7 @@ async function receive(get:()=>Promise<ImportResult>){
       const summary=()=>ignored?t('添加 {0} 张素材 · 跳过 {1} 项',[added,ignored]):t('添加 {0} 张素材',[added])
       const origins=entries.flatMap(({origin,path})=>origin?[{origin,path}]:[])
       log(ignored?'warn':'info',summary,()=>[...origins.map(e=>importOrigin(e.origin,t)+' → '+e.path),...skipped.map(s=>
-        importOrigin(s.path,t)+' · '+(s.reason==='已导入'?t(s.reason,[],'duplicate'):diagnostic(s.reason)))].join('\n'))
+        (s.path?importOrigin(s.path,t)+' · ':'')+(s.reason==='已导入'?t(s.reason,[],'duplicate'):diagnostic(s.reason)))].join('\n'))
       if(duplicates.value.size)log('warn',()=>t('存在同名图片，请核对清单'),[...duplicates.value].join('、'))
       inform(summary())
     }
@@ -42,6 +42,23 @@ export function picked(e:Event){
   if(files.length)return receive(()=>window.pixelHost.importFiles(files))
 }
 export function receiveTransfer(data:DataTransfer,paste=false){
-  const files=Array.from(data.files).filter(f=>window.pixelHost.filePath(f))
-  return receive(()=>paste?window.pixelHost.pasteFiles(files):window.pixelHost.importFiles(files))
+  if(paste)return receive(()=>window.pixelHost.pasteFiles(Array.from(data.files).filter(file=>window.pixelHost.filePath(file))))
+  return receive(async()=>{
+    // drop 结束后 DataTransfer 会失效。先从两种列表取出本机文件和目录，
+    // 再将目录本身交给引擎，保留导入根目录、相对路径和链接目标检查。
+    const items=Array.from(data.items).filter(item=>item.kind==='file').map(item=>item.getAsFile())
+    const unreadable='无法读取拖入的本机路径，请使用“添加文件”或“文件夹”'
+    const files=new Map<string,File>()
+    const skipped:ImportResult['skipped']=[]
+    for(const file of [...items,...data.files]){
+      const path=file&&window.pixelHost.filePath(file)
+      if(path&&file)files.set(path,file)
+      else skipped.push({path:file?.name||'',reason:unreadable})
+    }
+    if(!files.size)throw Error(unreadable)
+    // 同一条目常同时出现于 items 和 files，也可能只有其中一个列表能提供路径。
+    const missing=Math.max(0,Math.max(items.length,data.files.length)-files.size)
+    const result=await window.pixelHost.importFiles([...files.values()])
+    return missing?{...result,skipped:[...result.skipped,...skipped.slice(0,missing)]}:result
+  })
 }

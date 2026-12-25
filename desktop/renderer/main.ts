@@ -1,4 +1,5 @@
 import {createApp} from 'vue'
+import {observeRenderer,reportError} from './diagnosticEvents'
 import App from './App.vue'
 import './styles/base.css'
 import './styles/workspace.css'
@@ -20,12 +21,13 @@ import {t,reloadLanguages} from './i18n'
 import {handleAgentTemplate} from './workflow/agentTemplates'
 
 const app=createApp(App)
+observeRenderer(app)
 window.pixelHost.onAgentTemplate(({action,args,desktop})=>handleAgentTemplate(action,args,desktop))
 app.config.globalProperties.$t=t
 async function boot(){
  await reloadLanguages(true)
  app.mount('#app')
  try{await initialize();await readRuntime();await readPresets();await restoreBatches();ready.value=true}
- catch(e){fault.value=message(e)}
+ catch(e){reportError('initialize',e);fault.value=message(e)}
 }
 void boot()

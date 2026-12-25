@@ -32,8 +32,11 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from typing import Optional
+
+from core.diagnostics import model_failure, stderr_lines
 
 # ── 协议常量 ──
 VIDEO_MAGIC = 0x34563544
@@ -132,17 +135,29 @@ def _read_exact_into(stream, buf: bytearray, size: int) -> None:
 
 
 def _drain_stderr(stream, sink: list[str], lock: threading.Lock) -> None:
-    try:
-        for raw in iter(stream.readline, b""):
-            line = raw.decode("utf-8", "replace").rstrip()
-            if not line:
-                continue
-            with lock:
-                sink.append(line)
-                if len(sink) > _STDERR_TAIL:
-                    del sink[0: len(sink) - _STDERR_TAIL]
-    except Exception:
-        pass
+    for line in stderr_lines(stream):
+        with lock:
+            sink.append(line)
+            if len(sink) > _STDERR_TAIL:
+                del sink[0: len(sink) - _STDERR_TAIL]
+
+
+def _diagnose_failure(operation):
+    @wraps(operation)
+    def run(self, *args, **kwargs):
+        try:
+            return operation(self, *args, **kwargs)
+        except DLSS5Cancelled:
+            raise
+        except Exception as exc:
+            if not self.cancel.is_set():
+                code = self._proc.poll() if self._proc else self._exit_code
+                if code is not None:
+                    self._join_stderr(.25)
+                model_failure("DLSS5", operation.__name__, exc, device="D3D12",
+                              exit_code=code, stderr="\n".join(self.worker_logs()[-80:]))
+            raise
+    return run
 
 
 class DLSS5Session:
@@ -178,6 +193,7 @@ class DLSS5Session:
         self.cancel = cancel_event if cancel_event is not None else threading.Event()
 
         self._proc: Optional[subprocess.Popen] = None
+        self._exit_code = None
         self._stderr_sink: list[str] = []
         self._stderr_lock = threading.Lock()
         self._stderr_thread: Optional[threading.Thread] = None
@@ -205,6 +221,7 @@ class DLSS5Session:
         with self._stderr_lock:
             return list(self._stderr_sink)
 
+    @_diagnose_failure
     def start(self) -> SessionInfo:
         """启动 worker 并完成 setup 协商。"""
         if self._proc is not None:
@@ -325,6 +342,7 @@ class DLSS5Session:
         )
         return self.info
 
+    @_diagnose_failure
     def process_frame(
         self,
         *,
@@ -458,7 +476,8 @@ class DLSS5Session:
         if proc is None:
             return
         try:
-            if proc.poll() is None:
+            self._exit_code = proc.poll()
+            if self._exit_code is None:
                 proc.terminate()
                 try:
                     proc.wait(timeout=10)
@@ -560,6 +579,7 @@ class DLSS5Session:
         ]
         return (relevant or lines)[-limit:]
 
+    @_diagnose_failure
     def verify_feature_18(self) -> dict[str, object]:
         """校验 DLSS 5 feature-18 是否**真的**执行过。
 

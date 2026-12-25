@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,ref,onMounted,onBeforeUnmount,watch} from 'vue'
+import {computed,ref,onMounted,onBeforeUnmount,watch,watchEffect,watchPostEffect} from 'vue'
 import {positions,type Item} from '../domain/catalog'
 import {feature,layerIndex,drafts} from '../workspace/editor'
 import {pickLayer} from '../workspace/layerSelection'
@@ -12,10 +12,24 @@ import {usePreview} from './request'
 import {encodingSummary} from '../domain/encoding'
 import {smartMattingNote} from '../domain/matting'
 import {diagnostic,t,language,languages} from '../i18n'
-const props=defineProps<{item:Item,original?:boolean,base?:boolean,interactive?:boolean}>()
-const emit=defineEmits<{notice:[string]}>()
+const props=defineProps<{item:Item,original?:boolean,base?:boolean,interactive?:boolean,thumbnail?:boolean}>()
+const emit=defineEmits<{notice:[string],readError:[string]}>()
 const paper=ref<HTMLElement>()
-const {url,error,info,tile,inspect,reload,modelHint,updating}=usePreview(props,paper)
+const {url,error,info,tile,inspect,reload,modelHint,updating,thumbnailImage}=usePreview(props,paper)
+const holder=ref<HTMLElement>()
+// 列表的缩略图很小，同时在文件名下方给出完整的读取错误。
+watchEffect(cleanup=>{
+ if(!props.thumbnail||!error.value)return
+ emit('readError',message(error.value))
+ cleanup(()=>emit('readError',''))
+})
+watchPostEffect(cleanup=>{
+ const box=holder.value,image=thumbnailImage.value
+ if(!box||!image)return
+ box.replaceChildren(image)
+ // 虚拟行卸载时断开父节点，缓存只引用缩略图本身。
+ cleanup(()=>{if(image.parentNode===box)image.remove()})
+})
 const ratio=computed(()=>info.value?info.value.width/info.value.height:scene.value.w/scene.value.h||1)
 let view:Element|null
 let timer=0
@@ -53,7 +67,8 @@ defineExpose({key})
    :tabindex="focusable?0:undefined" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="cancel">
   <div class="picture" :aria-busy="updating" :class="{movable:canPlace}" :title="canPlace?$t('拖动主体或用方向键调整九宫格位置'):''" @pointerdown="begin($event)">
    <div v-if="subject" class="scene-bg" :style="subject.fill"/>
-   <img v-if="url&&!error" class="asset" :src="url" :class="{concealed:split&&canMove}"
+   <span v-if="thumbnailImage" ref="holder" style="display:contents"/>
+   <img v-else-if="url&&!error" class="asset" :src="url" :class="{concealed:split&&canMove}"
     :style="{clipPath:tile?.loaded&&!subject?tile.clip:undefined,translate:subject?.translate}"
     :alt="item.name" draggable="false" @error="error='预览已过期'">
    <img v-if="tile&&!error" :key="tile.url" class="native-tile" :class="{concealed:subject||split&&canMove}" :src="tile.url" :style="tile.style" alt="" draggable="false"

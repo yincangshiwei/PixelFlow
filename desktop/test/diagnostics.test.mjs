@@ -22,6 +22,8 @@ test('下载进度、异常和导出日志隐藏认证参数及请求头',()=>{
   const raw=['https://me:p@ss@host.example/file?token=PRIVATE&size=33&X-Amz-Signature=PRIVATE',
     'https://cn.example/file?auth_key=PRIVATE&OSSAccessKeyId=PRIVATE',
     'Authorization: Bearer PRIVATE','Cookie: sid=PRIVATE; more=PRIVATE','GITHUB_TOKEN=PRIVATE',
+    '{"password":"with \\"spaces PRIVATE", "api_key":"other PRIVATE"}',
+    "token='quoted PRIVATE' next=value",'data:image/png;base64,PRIVATE',
     '[Errno 13] 访问被拒绝'].join('\n')
   for(const text of [safeText(raw),describeError(Error(raw))]){
     assert.doesNotMatch(text,/PRIVATE|me:p/)

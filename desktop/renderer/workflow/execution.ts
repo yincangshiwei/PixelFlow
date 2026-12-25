@@ -9,7 +9,7 @@ import {log,allLogs,type LogText} from '../jobs/logs'
 import {workflowOpen,workflowRunning,nodePanelHidden} from './session'
 import {graph,revealNode,selectedId,loadFlow,validFields} from './document'
 import {diagnostic,t} from '../i18n'
-import {nodeTitle,stepSummary,workflowInput} from '../../engine-text.mts'
+import {elapsedSuffix,nodeTitle,stepSummary,workflowInput} from '../../engine-text.mts'
 import type {WorkflowEvent,WorkflowJob,WorkflowPlan,WorkflowSummary} from '../../../contracts/responses.mts'
 
 const host=window.pixelHost,api=host.engine
@@ -178,9 +178,9 @@ function apply(e:WorkflowEvent,replay=false){
    level=p.status==='completed'?'ok':p.status==='failed'?'error':'warn'
    const finished={status:p.status==='completed'?'已完成':p.status==='cancelled'?'已取消':'运行失败',count:p.count}
    result.value=finished
-   title=()=>t('{0} · 已写出 {1} 个文件',[t(finished.status),finished.count])
-   detail=()=>[diagnostic(p.reason),...warnings.map(diagnostic),p.peak===1?t('最高并行 1 个节点，耗时 {0} ms',[p.elapsed_ms]):
-     t('最高并行 {0} 个节点，耗时 {1} ms',[p.peak,p.elapsed_ms])].filter(Boolean).join('\n')
+   title=()=>t('{0} · 已写出 {1} 个文件',[t(finished.status),finished.count])+elapsedSuffix(p)
+   detail=()=>[diagnostic(p.reason),...warnings.map(diagnostic),p.peak===1?t('最高并行 1 个节点'):
+     t('最高并行 {0} 个节点',[p.peak])].filter(Boolean).join('\n')
    if(level==='ok'&&warnings.length)level='warn'
    if(!replay){
     canRetry.value=p.status!=='completed'

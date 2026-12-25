@@ -12,6 +12,12 @@ fs.writeFileSync(broken,'bad file')
 fs.writeFileSync(txt,'unsupported')
 
 const english=text=>assert.doesNotMatch(text.replaceAll(home,'').replaceAll(JSON.stringify(home).slice(1,-1),''),/\p{Script=Han}/u)
+function durations(text,count){
+ const found=text.match(/ · \d+(?:\.\d{1,3})? s\b/g)??[]
+ assert.equal(found.length,count,text)
+ assert.doesNotMatch(text,/elapsed_ms|\d+ ms\b/)
+ return found
+}
 async function until(read){
  for(let i=0;i<160;i++){
   const value=await read()
@@ -70,6 +76,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  for(const key of ['格式不支持','已导入 [duplicate]','原格式','有失败项'])assert.ok(live.includes(en[key]),key)
  const copied=await copy('复制')
  english(copied)
+ const times=durations(copied,3) // 成功、失败和本轮汇总
  assert.ok(copied.includes('broken.png'))
  assert.equal(await save('导出日志','live'),copied)
  await click(en['历史批次'])
@@ -78,6 +85,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  english(await q('.choose-batch').innerText())
  const archive=await copy('复制本页')
  english(archive)
+ assert.deepEqual(durations(archive,3),times)
  assert.ok(archive.includes(en['原格式']))
  assert.ok(archive.includes(en['处理失败']))
  await search(en['原格式'],1)
@@ -89,6 +97,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  await search('原格式',1)
  const saved=await save('导出全部匹配项','original')
  english(saved)
+ durations(saved,1)
  assert.ok(saved.includes(en['原格式']))
  assert.doesNotMatch(saved,/broken\.png/)
  await close()
@@ -97,6 +106,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  assert.equal(await progress.getAttribute('title'),'有失败项')
  await q('.open-log').click()
  const zh=await rows()
+ assert.deepEqual(durations(zh,3),times)
  for(const key of ['格式不支持','已导入','原格式','有失败项','读取源图'])assert.ok(zh.includes(key),key)
  await close()
  await language('en')
@@ -117,6 +127,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  assert.match(await save('导出全部匹配项','override'),/Keep source encoding/)
  const journal=path.join(workspace,'logs','basic_process','jobs')
  const original=fs.readFileSync(path.join(journal,fs.readdirSync(journal).find(s=>s.endsWith('.jsonl'))),'utf8')
+ assert.match(original,/"elapsed_ms":/)
  assert.match(original,/原格式/)
  assert.doesNotMatch(original,/Keep source encoding/)
  console.log('✓ Existing entries follow language switch and same-language reload, journal unchanged')
@@ -210,6 +221,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  await wait(()=>document.querySelector('.actions .progress')?.innerText.includes('Files written: 3'))
  await q('.open-log').click()
  const live=(await q('.record').allInnerTexts()).join('\n')
+ const times=durations(live,1)
  assert.ok(live.includes('#2 '+en['透明图处理']))
  assert.match(live,/1 image → 1 PDF document · 1 page/)
  assert.doesNotMatch(live,/\b1 (images|pages|files|documents)\b/)
@@ -217,6 +229,7 @@ launch(async({app,q,click,dialogs,wait})=>{
  await click(en['历史批次'])
  await q('.record').first().waitFor()
  const archived=(await q('.record strong').allInnerTexts()).join('\n')
+ assert.deepEqual(durations(archived,1),times)
  assert.ok(archived.includes('#3 '+en['排版导出']))
  assert.match(archived,/1 image → 1 PDF document · 1 page/)
  const output=fs.readdirSync(path.join(home,'desktop'),{recursive:true}).find(s=>s.endsWith('.pdf'))

@@ -123,8 +123,11 @@ class BEN3:
 
     def test_forced_cuda_never_retries_cpu_or_caches_failed_start(self):
         rt, session = self.session("cuda")
-        with self.assertRaisesRegex(inference.MattingError, "kernel launch failed"):
+        with self.assertLogs("engine.models", "DEBUG") as logs, \
+                self.assertRaisesRegex(inference.MattingError, "kernel launch failed"):
             session.start(10)
+        for detail in ("model=ben3", "stage=start", "device=cuda", "Traceback", "kernel launch failed"):
+            self.assertIn(detail, "\n".join(logs.output))
         self.assertFalse(session.alive)
         self.assertFalse((self.root / "loaded").exists())
         self.assertNotIn("ben3", inference._verified_model_envs)

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {filePage} from './navigation'
 import {diagnostic} from '../i18n'
-import {Eraser,FolderTree} from '@lucide/vue'
+import {Eraser,FolderTree,RefreshCw,ListMinus,Undo2} from '@lucide/vue'
+import {displayPath} from '../domain/displayPath'
 import {singleMode,editingSingle,folderView,directory} from './mode'
 import {ref,computed} from 'vue'
 import {ListChecks,ListX,CheckSquare,FilePlus2,Search,FolderPlus,Trash2,Copy,Files,Images,LayoutGrid,List,Scan,Columns2,SlidersHorizontal,Eye,RotateCcw} from '@lucide/vue'
@@ -9,7 +10,8 @@ import {full,statusText,dim} from '../domain/catalog'
 import Asset from '../preview/Asset.vue'
 import {items,checked,filter,query,statuses,errors,duplicates,overLimit,selected} from './materials'
 import {importing,importLocked,choose} from './imports'
-import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused,tryCurrent} from './gallery'
+import {density,gridZoom,selectable,all,some,selectAll,selectVisible,collection,results,dropEntries,resultRows,focusedRow,completed,focused,tryCurrent,selectedPreviews,selectedCount,uncheckAll,showAllPreviews} from './gallery'
+import {confirmingPreview,hiddenCount,hidePreviews,previewCount,refreshVersion} from './resultPreviews'
 import {mode,stage,compare,currentTarget} from './editor'
 import {running,selectFailed,summary} from '../jobs/run'
 import {popup,copy} from '../shared/browser'
@@ -23,15 +25,22 @@ const clearing=ref(false)
 const clearDisabled=computed(()=>!items.value.length||clearing.value||importLocked())
 async function clearWorkspace(){
  if(clearDisabled.value)return
- // 筛选和结果页只改变当前视图。始终移出完整素材列表，保留本批成片。
+ // 筛选只改变当前视图。始终移出完整素材列表，保留本批成片。
  clearing.value=true
  try{await dropEntries(items.value.map(item=>item.id),'清空工作区')}
  finally{clearing.value=false}
 }
+const previewLocked=computed(()=>confirmingPreview.value||importLocked())
+const clearPreviews=()=>hidePreviews(resultRows.value.map(row=>row.order),'清空预览')
+const removeSelected=()=>hidePreviews(selectedPreviews.value.map(row=>row.order),'移除所选预览')
 const batchActions=computed(()=>[
  {label:'反选可见项',icon:CheckSquare,disabled:running.value||!selectable.value.length,run:()=>selectVisible('invert')},
- {label:'取消全部勾选',icon:ListX,disabled:running.value||!checked.value.size,run:()=>checked.value=new Set()},
- ...(results.value?[]:[
+ {label:'取消全部勾选',icon:ListX,disabled:running.value||!selectedCount.value,run:uncheckAll},
+ ...(results.value?[
+  {label:'移除所选预览',icon:ListMinus,divider:true,disabled:previewLocked.value||!selectedCount.value,run:removeSelected},
+  {label:'清空预览',icon:Eraser,disabled:previewLocked.value||!resultRows.value.length,run:clearPreviews},
+  {label:'恢复全部预览',icon:Undo2,disabled:previewLocked.value||!hiddenCount.value,run:showAllPreviews}
+ ]:[
   ...fileMenu(selected.value,true),
   {label:'移除所选',icon:Trash2,danger:true,divider:true,disabled:running.value||!checked.value.size,run:()=>dropEntries([...checked.value],'移除所选')},
   {label:'清空工作区',icon:Eraser,danger:true,disabled:clearDisabled.value,run:clearWorkspace}
@@ -47,7 +56,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
    <button :aria-pressed="stage==='source'" :aria-label="$t('原始素材')" @click="stage='source'"><Files/>{{ $t("原始素材") }} <small>{{items.length}}</small></button>
    <button :aria-pressed="results" :aria-label="$t('效果预览')" :disabled="!summary.total"
      :title="summary.total?$t('查看最近一批的成片和处理状态'):$t('运行后可查看成片')" @click="stage='results'">
-     <Eye/>{{ $t("效果预览") }} <small>{{summary.ok}}</small>
+     <Eye/>{{ $t("效果预览") }} <small>{{previewCount}}</small>
    </button>
   </div>
   <button v-if="!singleMode&&!filePage&&!results" class="trial" :aria-pressed="stage==='draft'" :disabled="running||!focused"
@@ -55,6 +64,12 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
     <SlidersHorizontal/>{{ $t('单张试调') }}
   </button>
   <span class="flex"/>
+  <div v-if="results" class="row preview-actions">
+   <button :aria-label="$t('刷新预览')" :title="$t('刷新预览')" :disabled="previewLocked||!resultRows.length" @click="refreshVersion++"><RefreshCw/><span>{{ $t("刷新预览") }}</span></button>
+   <button :aria-label="$t('移除所选预览')" :title="$t('移除所选预览')" :disabled="previewLocked||!selectedCount" @click="removeSelected"><ListMinus/><span>{{ $t("移除所选预览") }}</span></button>
+   <button :aria-label="$t('清空预览')" :title="$t('清空预览')" :disabled="previewLocked||!resultRows.length" @click="clearPreviews"><Eraser/><span>{{ $t("清空预览") }}</span></button>
+  </div>
+  <span v-if="results" class="flex"/>
   <fieldset class="row imports" :disabled="running||importing||clearing">
    <button :title="$t('选择图片、相机 RAW 或 HTML、DOCX、PDF 文档抽图')" @click="choose('files')"><FilePlus2/>{{ $t("添加文件") }}</button><button :title="$t('递归添加文件夹里的图片和文档内嵌图')" @click="choose('folders')"><FolderPlus/>{{ $t("文件夹") }}</button>
   </fieldset>
@@ -62,7 +77,7 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
  <div class="list-head row">
   <button class="quiet icon" :aria-pressed="folderView" :title="$t('按文件夹浏览')" :aria-label="$t('按文件夹浏览')" @click="folderView=!folderView"><FolderTree/></button>
   <label v-if="!singleMode" :title="$t('Ctrl / ⌘ + A 全选或取消勾选当前可见素材')"><input type="checkbox" :aria-label="$t('全选当前结果')" :checked="all" :indeterminate="some" @change="selectAll" :disabled="running||!selectable.length">{{ $t("全选 {0}", [selectable.length]) }}</label>
-  <span v-if="!singleMode" class="picked-count">{{ $t("已选 {0}", [checked.size]) }}</span>
+  <span v-if="!singleMode" class="picked-count">{{ $t("已选 {0}", [selectedCount]) }}</span>
   <div class="search"><Search/><input type="search" :placeholder="$t('搜索文件名或目录')" v-model="query" :aria-label="$t('搜索文件名或目录')"></div>
   <select :aria-label="$t('素材筛选')" v-model="filter"><option value="all">{{results?$t("全部状态"):$t("全部素材")}}</option><option value="dupe">{{ $t("同名文件") }}</option><template v-if="!singleMode"><option value="selected">{{ $t("已勾选") }}</option><option v-if="overLimit.size" value="overLimit">{{ $t("压缩超限") }}</option><option v-for="(label,s) in statusText" :key="s" :value="s">{{$t(label)}}</option></template></select>
   <span class="flex"/>
@@ -79,15 +94,16 @@ const folders=computed(()=>new Set(collection.value.map(i=>i.dir)).size)
  </div>
 </header>
 <div class="list-foot row" v-if="mode!=='single'&&!singleMode">
- <span v-if="results" class="muted">{{ $t("处理结果 · 本批 {0} 张", [resultRows.length]) }}</span>
- <span v-else class="foot-origin" :title="directory"><Images/>{{directory&&!directory.startsWith('@')?directory:$t("{0} 个目录", [folders])}}</span>
+ <span v-if="results" class="muted">{{ $t("效果预览 · {0} 项", [resultRows.length]) }}</span>
+ <span v-else class="foot-origin" :title="directory"><Images/>{{directory&&!directory.startsWith('@')?displayPath(directory):$t("{0} 个目录", [folders])}}</span>
+ <button v-if="results&&hiddenCount&&resultRows.length" class="link" :disabled="previewLocked" @click="showAllPreviews"><Undo2/>{{ $t("恢复全部预览") }}</button>
  <button class="link warning" v-if="duplicates.size&&!results" @click="query='';filter=filter==='dupe'?'all':'dupe'">{{ $t("{0} 组同名", [duplicates.size]) }}</button>
  <button class="link error" :disabled="running" v-if="summary.failed" @click="selectFailed();query='';filter='error'">{{ $t("选中失败 {0}", [summary.failed]) }}</button>
  <span class="flex"/>
  <small class="gallery-hint">{{ $t("{0}双击预览{1}", [selectable.length?$t("单击勾选 · Shift 连选 · "):'', mode==='grid'?$t(" · Ctrl / ⌘ + 滚轮缩放"):'']) }}</small>
  <button v-if="mode==='grid'" class="link grid-scale" :aria-label="$t('重置宫格缩放')" :disabled="gridZoom===1"
          :title="$t('Ctrl / ⌘ + 滚轮缩放，单击恢复小图')" @click="density='small'"><RotateCcw/>{{Math.round(gridZoom*100)}}%</button>
- <button class="quiet icon clear-workspace" :aria-label="$t('清空工作区')" :disabled="clearDisabled"
+ <button v-if="!results" class="quiet icon clear-workspace" :aria-label="$t('清空工作区')" :disabled="clearDisabled"
    :title="$t('清空工作区')+' · '+$t('原始素材')+' '+items.length" @click="clearWorkspace"><Eraser/></button>
  <button class="link" aria-haspopup="menu" @click="batchMenu?.open($event)"><ListChecks/>{{ $t("批量操作") }}</button>
  <ActionMenu ref="batchMenu" :items="batchActions"/>

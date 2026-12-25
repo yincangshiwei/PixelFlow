@@ -38,7 +38,7 @@ export const runtime=reactive<RuntimeOptions>({
 })
 export const system=shallowRef<RuntimeState>()
 export const resourceSnapshot=shallowRef<ResourceSnapshot>()
-export const settingsPage=ref<'workspace'|'agent'|Page>('workspace')
+export const settingsPage=ref<'workspace'|'agent'|'diagnostics'|Page>('workspace')
 export const viewedModel=ref<ModelId>('ben3')
 export const operation=ref<Maintenance>()
 const failure=shallowRef<()=>string>()

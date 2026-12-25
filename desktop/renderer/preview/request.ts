@@ -3,8 +3,11 @@ import {clone,type Item} from '../domain/catalog'
 import {editingSingle,editIds} from '../workspace/mode'
 import {feature,mode,options,scope,scopeParams,ready,epoch,refreshSource,previewOptions} from '../workspace/editor'
 import {resultIndex,results} from '../workspace/gallery'
+import {refreshVersion} from '../workspace/resultPreviews'
+import {items} from '../workspace/materials'
 import {message,inform} from '../shared/browser'
 import {trackPreview,previewPaused} from './pending'
+import {createThumbnailCache,decodeThumbnail,thumbnailKey} from './thumbnails'
 import {mattingBlocked} from '../workspace/mattingSession'
 import {t} from '../i18n'
 import type {Preview} from '../../../contracts/responses.mts'
@@ -12,7 +15,12 @@ import type {Viewport} from '../../../contracts/requests.mts'
 
 export const artifact=ref<'main'|'matting'>('main')
 export const pageNumber=ref(0)
-export const refreshVersion=ref(0)
+
+const thumbnails=createThumbnailCache()
+// 重新进入效果预览或刷新时，由引擎重新检查实际文件是否仍与批次一致。
+watch([results,refreshVersion],()=>thumbnails.clear('result'),{flush:'sync'})
+watch(epoch,()=>thumbnails.clear(),{flush:'sync'})
+watch(items,list=>{if(!list.length)thumbnails.clear('source')})
 
 // 等到引擎释放预览锁再允许修改设备。图块可能与主图共用同一版请求。
 const requests=shallowReactive(new Set<{slot:string,revision:number,imageSr:boolean}>())
@@ -39,14 +47,15 @@ async function bounded<T>(slot:string,run:()=>Promise<T>,priority:boolean){
 }
 const host=window.pixelHost.engine
 const indices=computed(()=>new Map(scope.value.map((item,index)=>[item.id,index+1])))
-export function usePreview(props:{item:Item,original?:boolean,base?:boolean},element:Ref<HTMLElement|undefined>){
+export function usePreview(props:{item:Item,original?:boolean,base?:boolean,thumbnail?:boolean},element:Ref<HTMLElement|undefined>){
  const slot=crypto.randomUUID()
  const visible=ref(false),url=ref(''),error=shallowRef<unknown>(),info=ref<Preview>()
+ const thumbnailImage=shallowRef<HTMLImageElement>()
  const retry=ref(0)
  const modelHint=computed(()=>!results.value&&!props.original&&!props.base&&feature.value==='transparent_image'&&options.value.enable_matting?
    mattingBlocked(String(options.value.matting_model)):'')
  const args=computed(()=>{
-   if(!ready.value||!visible.value||previewPaused.value||modelHint.value)return
+   if(!ready.value||(!visible.value&&!props.thumbnail)||previewPaused.value||modelHint.value)return
    const item=props.item
    const single=mode.value==='single'
    // 对比左侧始终读取最初的原图。右侧只有在试看或调整时才计算工具效果。
@@ -97,14 +106,45 @@ export function usePreview(props:{item:Item,original?:boolean,base?:boolean},ele
    const key=single&&!results.value&&!props.original&&!props.base?
      JSON.stringify([item.id,item.version,editIds.get(item.id),feature.value,pageNumber.value,editingSingle.value]):''
    updating.value=!!(request&&key&&key===displayed&&url.value&&!error.value)
-   if(!updating.value){url.value='';info.value=undefined;displayed=''}
+   if(!updating.value){url.value='';info.value=undefined;displayed='';thumbnailImage.value=undefined}
    tileSeq++;tile.value=undefined;error.value=''
    if(!request)return
-   let expiry=0
-   const timer=window.setTimeout(async()=>{
+   let expiry=0,timer=0
+   const cacheKey=props.thumbnail&&!single?
+     thumbnailKey(item,viewport.max_size,results.value?resultIndex.value.get(item.id):undefined):''
+   function show(data:Preview,image?:HTMLImageElement){
+     const sourceSize=data.details.source_size as number[]|undefined
+     if((sourceSize||props.original)&&(!editingSingle.value||props.original||!editIds.has(props.item.id))){
+       props.item.w=sourceSize?.[0]??data.width
+       props.item.h=sourceSize?.[1]??data.height
+     }
+     if(!props.original)props.item.resultSize=[data.width,data.height]
+     displayed=key
+     info.value=data
+     url.value='pf-preview://image/'+data.resource_id
+     thumbnailImage.value=image
+     expiry=window.setTimeout(()=>{retry.value++},Math.max(1000,data.expires_at-Date.now()-5000))
+   }
+   // 虚拟行重新挂载时可直接显示缓存。未命中时仍只为可见项发请求。
+   const hit=cacheKey&&thumbnails.find(cacheKey)
+   if(hit)show(hit.data,hit.image)
+   else if(visible.value)timer=window.setTimeout(async()=>{
      try{
-       const data=await bounded(slot,async()=>seq===revision?request(seq,viewport):undefined,single)
-       if(!data||seq!==revision||data.revision!==seq)return
+       const read=async()=>{
+         const data=await request(seq,viewport)
+         return data?.revision===seq?data:undefined
+       }
+       if(cacheKey){
+         const load=async()=>{
+           const data=await read()
+           if(data)return decodeThumbnail(data,item.name)
+         }
+         const thumb=await bounded(slot,async()=>seq===revision?thumbnails.load(cacheKey,load):undefined,false)
+         if(thumb&&seq===revision)show(thumb.data,thumb.image)
+         return
+       }
+       const data=await bounded(slot,async()=>seq===revision?read():undefined,single)
+       if(!data||seq!==revision)return
        const next='pf-preview://image/'+data.resource_id
        if(updating.value&&next!==url.value){
          // 新合成图解码完再撤掉本地拖动帧，避免在交接时闪回旧坐标。
@@ -113,16 +153,7 @@ export function usePreview(props:{item:Item,original?:boolean,base?:boolean},ele
          await image.decode().catch(()=>{})
          if(seq!==revision)return
        }
-       const sourceSize=data.details.source_size as number[]|undefined
-       if((sourceSize||props.original)&&(!editingSingle.value||props.original||!editIds.has(props.item.id))){
-         props.item.w=sourceSize?.[0]??data.width
-         props.item.h=sourceSize?.[1]??data.height
-       }
-       if(!props.original)props.item.resultSize=[data.width,data.height]
-       displayed=key
-       info.value=data
-       url.value=next
-       expiry=window.setTimeout(()=>{retry.value++},Math.max(1000,data.expires_at-Date.now()-5000))
+       show(data)
      }catch(e){if(seq===revision)error.value=e}
      finally{if(seq===revision)updating.value=false}
    },single?60:130)
@@ -166,5 +197,5 @@ export function usePreview(props:{item:Item,original?:boolean,base?:boolean},ele
    if(results.value)retry.value++
    else void refreshSource(props.item)
  }
- return {url,error,info,tile,inspect,reload,modelHint,updating}
+ return {url,error,info,tile,inspect,reload,modelHint,updating,thumbnailImage}
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {displayPath} from '../domain/displayPath'
 import {diagnostic} from '../i18n'
 import {computed,ref,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {ChevronLeft,ChevronRight,Hand,Scan,ImageOff,Ellipsis,ArrowLeft} from '@lucide/vue'
@@ -132,7 +133,7 @@ function move(e:PointerEvent){
   <button class="quiet icon" @click="go(1)" :aria-label="$t('下一张')" :disabled="singleBusy||visible.length<2"><ChevronRight/></button>
   <input v-if="!editingSingle" type="checkbox" :aria-label="$t('勾选 ')+full(current)" :checked="isSelected(current.id)" @change="toggle(current.id)" :disabled="running||!canSelect(current.id)">
   <div class="single-caption chosen" @contextmenu="!editingSingle&&menu?.open($event,current)" :title="pathOf(current)">
-   <div class="current-name">{{nameOf(current)}}</div><span class="directory">{{dirOf(current)}}</span>
+   <div class="current-name">{{nameOf(current)}}</div><span class="directory">{{displayPath(dirOf(current))}}</span>
   </div>
   <button v-if="!editingSingle" class="quiet icon" :aria-label="$t('素材操作')" aria-haspopup="menu" :title="$t('更多操作 · 也可右键单击图片')" @click="menu?.open($event,current)"><Ellipsis/></button>
   <span class="flex"></span>

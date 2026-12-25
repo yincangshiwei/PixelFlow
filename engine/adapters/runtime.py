@@ -17,8 +17,8 @@ from core.diagnostics import describe_error, safe_text
 from core.matting.model_manager import find_weight_file
 from core.matting.model_registry import DEFAULT_MATTING_MODEL, MATTING_MODELS, get_model_info
 from core.runtime.env_manager import DEFAULT_GITHUB_PROXY, DEFAULT_PIP_INDEX_URL, TORCH_SETUP_GUIDE
+from core.runtime.process_tree import managed_tree
 from engine.adapters.maintenance import READ, WRITE
-from engine.adapters.maintenance_process import managed_tree
 from engine.adapters.maintenance_storage import MaintenanceChange
 from engine.adapters.imagesr import ImageSR
 from engine.adapters.state import atomic_json, current_version

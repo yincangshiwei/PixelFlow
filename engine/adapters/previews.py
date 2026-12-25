@@ -351,9 +351,10 @@ class Previews:
                 def build():
                     original = self.source(path, source_version)
                     task.check()
-                    image, details, fmt = self.features.render(
-                        self, feature_id, original, key, options, order, task.stopped.is_set, motion,
-                    )
+                    with matting_context(stop=task.stopped):
+                        image, details, fmt = self.features.render(
+                            self, feature_id, original, key, options, order, task.stopped.is_set, motion,
+                        )
                     if compress:
                         image = preview_encoding(image, fmt, options, details, task.stopped.is_set, source=path)
                     task.check()

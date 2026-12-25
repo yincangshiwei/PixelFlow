@@ -15,6 +15,17 @@ from core.matting.workers import ben3_worker as worker, pixelflow_ben3 as steady
 
 
 class SteadyTests(unittest.TestCase):
+    def test_decoder_markers_match_cpu_deadline_in_forward_order(self):
+        model = Mock()
+        head = model.model.seg_head
+        with patch.object(steady, "supported", return_value=True), patch.object(steady, "stage", return_value=None) as emit:
+            steady.track_cpu_decoder(model)
+            for block in (head.scratch.layer4_rn, head.scratch.refinenet2, head.scratch.refinenet1,
+                          head.mask_head.output_conv1, head.mask_head.upsample_2x):
+                callback, = block.register_forward_hook.call_args.args
+                self.assertIsNone(callback(block, (), object()))
+        self.assertEqual(emit.call_args_list, [call(step) for step in inference._BEN3_PROGRESS[1:-1]])
+
     def test_omit_unused_last_layer_and_keep_exact_features(self):
         layers = [Mock(side_effect=lambda hidden, **kwargs: hidden + 1) for _ in range(12)]
         encoder = SimpleNamespace(layer=layers, rope_embeddings=Mock(return_value="position"),

@@ -12,18 +12,26 @@ from uuid import uuid4
 
 _log = logging.getLogger("engine.models")
 _context = ContextVar("matting_context", default={})
+_stop = ContextVar("matting_stop", default=None)
 _FIRST_SAMPLE = 10.0
 _SAMPLE_INTERVAL = 30.0
 
 
 @contextmanager
-def matting_context(**fields):
-    """只传标识、尺寸和抠图选项，不传路径、图片或完整请求。"""
+def matting_context(*, stop=None, **fields):
+    """嵌套处理沿用当前任务的停止信号，日志只记录标识、尺寸和抠图选项。"""
     token = _context.set({**_context.get(), **fields})
+    signal = _stop.set(stop) if stop is not None else None
     try:
         yield
     finally:
+        if signal is not None:
+            _stop.reset(signal)
         _context.reset(token)
+
+
+def matting_stop():
+    return _stop.get()
 
 
 @lru_cache(maxsize=1)

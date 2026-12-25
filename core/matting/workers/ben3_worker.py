@@ -54,7 +54,10 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
         checkpoint = next((p for p in candidates if p.is_file() and p.stat().st_size), None)
         if checkpoint is None:
             raise RuntimeError("未找到 ben3.safetensors 或 ben3.pth，请确认权重目录")
-    return _load_weights(checkpoint, device), device
+    model = _load_weights(checkpoint, device)
+    if device == "cpu":
+        pixelflow_ben3.track_cpu_decoder(model)
+    return model, device
 
 
 def _choose_mask(masks, scores, guide, native: int) -> int:

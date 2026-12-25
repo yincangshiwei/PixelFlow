@@ -116,7 +116,7 @@ class MattingPipeline:
         def predict(images, prepared, slots):
             ids = [getattr(slot.target, "entry_id", slot.target if isinstance(slot.target, int) else None)
                    for slot in slots]
-            with self.compute, matting_context(group_entries=ids):
+            with self.compute, matting_context(group_entries=ids, stop=stop):
                 if stop.is_set():
                     raise InterruptedError("抠图已取消")
                 # 等待读图期间，预览可能刚使用过其他模型。

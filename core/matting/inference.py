@@ -25,17 +25,19 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
 
 from core.diagnostics import model_failure, stderr_lines
-from core.matting.trace import ModelTrace, enabled as tracing_enabled
+from core.matting.trace import ModelTrace, enabled as tracing_enabled, matting_stop
 from core.matting.model_manager import get_matting_manager
 from core.matting.model_registry import get_model_info
 from core.matting.workers.pixelflow_device import CudaProbeError, error_looks_oom as _error_looks_oom
 from core.runtime.env_manager import get_runtime_manager
+from core.runtime.process_tree import managed_tree
 
 
 class MattingError(RuntimeError):
@@ -88,6 +90,10 @@ _batch_caps_lock = threading.Lock()
 _SERVE_READY_TIMEOUT = 300
 # 单张推理默认超时
 _INFER_TIMEOUT = 600
+# 慢速 CPU 的 BEN3 单图只在完成已知计算步骤后续时，单次等待仍有硬上限。
+_BEN3_CPU_LIMIT = 1800
+_BEN3_PROGRESS = ("ben3_decoder", "ben3_fusion", "ben3_fusion_high", "ben3_mask",
+                  "ben3_upsample", "ben3_candidates", "write_mask")
 # batch 超时按张数线性放宽（上限）
 _INFER_BATCH_TIMEOUT_PER_ITEM = 600
 
@@ -387,6 +393,38 @@ def _weight_stamp(weights_file: str | None) -> tuple[int, int, int, int] | None:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
+class _WorkerDeadline:
+    """同一请求的所有协议行共用截止时间。只有模型前进到下个计算阶段才能延长。"""
+
+    def __init__(self, timeout: float, *, cpu_progress: bool = False):
+        self.started = time.monotonic()
+        self.timeout = timeout
+        self.end = self.started + timeout
+        self.cpu_progress = cpu_progress
+        self.remaining_steps = _BEN3_PROGRESS if cpu_progress else ()
+        self.stop = matting_stop() if cpu_progress else None
+
+    def advance(self, phase):
+        now = time.monotonic()
+        if phase not in self.remaining_steps or now >= self.end:
+            return
+        self.remaining_steps = self.remaining_steps[self.remaining_steps.index(phase) + 1:]
+        self.end = min(now + self.timeout, self.started + _BEN3_CPU_LIMIT)
+
+    def wait_seconds(self):
+        if self.stop is not None and self.stop.is_set():
+            raise InterruptedError("抠图已取消")
+        left = self.end - time.monotonic()
+        if left <= 0:
+            limit = round(self.end - self.started, 3)
+            message = f"抠图超时（>{limit:g}s）"
+            if self.cpu_progress:
+                message += (" · BEN3 已达到 CPU 单张推理时限" if limit >= _BEN3_CPU_LIMIT
+                            else " · BEN3 长时间未进入下一计算阶段，请检查 CPU 占用")
+            raise MattingTimeout(message)
+        return min(left, 1.0) if self.stop is not None else left
+
+
 class _PersistentMattingWorker:
     """
     常驻抠图子进程：启动时加载一次模型，之后用 stdin JSON 逐张/批量推理。
@@ -406,6 +444,7 @@ class _PersistentMattingWorker:
         self.weights_file = weights_file
         self.weight_stamp = _weight_stamp(weights_file)
         self._proc: subprocess.Popen | None = None
+        self._process_tree = ExitStack()
         self._lock = threading.Lock()
         self._stderr_tail: list[str] = []
         self._stderr_thread: threading.Thread | None = None
@@ -432,7 +471,7 @@ class _PersistentMattingWorker:
         model_failure(self.model_id, stage, error, device=self._actual_device,
                       exit_code=code, stderr="\n".join(self._stderr_tail))
 
-    def _readline_with_timeout(self, timeout: float, trace: ModelTrace | None = None) -> str:
+    def _readline_with_timeout(self, deadline: _WorkerDeadline, trace: ModelTrace | None = None) -> str:
         proc = self._proc
         if proc is None or proc.stdout is None:
             raise MattingError("抠图常驻进程未启动")
@@ -445,7 +484,10 @@ class _PersistentMattingWorker:
                     line = proc.stdout.readline()
                     if trace and line.startswith('{"event":"matting_stage",') and len(line) <= 512:
                         try:
-                            trace.mark(json.loads(line))
+                            event = json.loads(line)
+                            deadline.advance(event.get("stage"))
+                            if trace.active:
+                                trace.mark(event)
                         except (ValueError, TypeError):
                             pass
                         continue
@@ -457,17 +499,13 @@ class _PersistentMattingWorker:
         threading.Thread(
             target=_reader, name="matting-stdout", daemon=True
         ).start()
-        deadline = time.monotonic() + timeout
         while True:
-            remaining = max(0, deadline - time.monotonic())
+            remaining = deadline.wait_seconds()
             try:
                 kind, payload = result_q.get(timeout=trace.wait(remaining) if trace else remaining)
                 break
             except queue.Empty:
-                if time.monotonic() >= deadline:
-                    limit = trace.timeout if trace else timeout
-                    raise MattingTimeout(f"抠图超时（>{limit:g}s）") from None
-                if trace:
+                if trace and time.monotonic() < deadline.end:
                     trace.heartbeat()
 
         if kind == "err":
@@ -482,15 +520,12 @@ class _PersistentMattingWorker:
             )
         return payload
 
-    def _read_json_line(self, timeout: float, trace: ModelTrace | None = None) -> dict:
-        deadline = time.monotonic() + max(float(timeout), 1.0)
+    def _read_json_line(self, timeout: float, trace: ModelTrace | None = None, *, cpu_progress=False) -> dict:
+        deadline = _WorkerDeadline(timeout, cpu_progress=cpu_progress)
         last_text = ""
         # 最多跳过若干非 JSON 行（库偶发打印到 stdout）
         for _ in range(32):
-            remain = deadline - time.monotonic()
-            if remain <= 0:
-                raise MattingTimeout(f"抠图超时（>{int(timeout)}s）")
-            line = self._readline_with_timeout(remain, trace)
+            line = self._readline_with_timeout(deadline, trace)
             text = line.strip()
             if not text:
                 continue
@@ -536,13 +571,22 @@ class _PersistentMattingWorker:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                env={**_worker_env(self.model_id, device), "PF_MATTING_TRACE": "1" if tracing_enabled() else "0"},
+                env={**_worker_env(self.model_id, device),
+                     "PF_MATTING_TRACE": "1" if self.model_id == "ben3" or tracing_enabled() else "0"},
                 creationflags=_creationflags(),
                 bufsize=1,
             )
         except Exception as e:
             model_failure(self.model_id, "start", e, device=device)
             raise MattingError(f"启动抠图常驻进程失败: {e}") from e
+
+        # Windows 虚拟环境可能另起 Python 进程。持有 Job 直到关闭会话或引擎退出。
+        if os.name == "nt":
+            try:
+                self._process_tree.enter_context(managed_tree(self._proc))
+            except OSError as exc:
+                # 受限环境可能不允许嵌套 Job，保留原有的单进程清理。
+                model_failure(self.model_id, "process_tree", exc, device=device)
 
         self._stderr_tail = []
         self._stderr_thread = threading.Thread(
@@ -618,15 +662,20 @@ class _PersistentMattingWorker:
                                 weights_file=self.weights_file)
             return min(self.recommend_batch, cap or _MAX_BATCH)
 
-    def _send_and_recv(self, req: dict, timeout: float) -> dict:
+    def _send_and_recv(self, req: dict, timeout: float | None) -> dict:
         assert self._proc is not None and self._proc.stdin is not None
+        cpu_progress = (timeout is None and req["cmd"] == "infer" and
+                        self.model_id == "ben3" and self._actual_device == "cpu")
+        if timeout is None:
+            timeout = _INFER_TIMEOUT
         trace = None
         if req["cmd"] in ("infer", "infer_batch"):
             items = req.get("items") or [req]
             trace = ModelTrace(self.model_id, self._worker_pid, req["cmd"], timeout,
                                self.device, self._actual_device, self._runtime, count=len(items),
                                guided=[bool(item.get("guide")) for item in items],
-                               hypothesis=req.get("hypothesis", "auto"), refine=bool(req.get("refine")))
+                               hypothesis=req.get("hypothesis", "auto"), refine=bool(req.get("refine")),
+                               **({"max_timeout_s": _BEN3_CPU_LIMIT} if cpu_progress else {}))
         try:
             self._proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
             self._proc.stdin.flush()
@@ -637,7 +686,12 @@ class _PersistentMattingWorker:
             raise MattingError(f"向抠图进程发送请求失败: {e}") from e
 
         try:
-            resp = self._read_json_line(timeout, trace)
+            resp = self._read_json_line(timeout, trace, cpu_progress=cpu_progress)
+        except InterruptedError:
+            if trace:
+                trace.record("cancelled")
+            self.close(force=True)
+            raise
         except MattingError as exc:
             if trace:
                 # 超时先取进程资源与最后阶段。等 close() 后再取时，子进程可能已经退出。
@@ -672,7 +726,7 @@ class _PersistentMattingWorker:
         return_mask: bool = False,
         hypothesis: int | None = None,
         guide_path: Path | None = None,
-        timeout: float = _INFER_TIMEOUT,
+        timeout: float | None = None,
     ) -> dict:
         with self._lock:
             if not self.alive:
@@ -748,14 +802,15 @@ class _PersistentMattingWorker:
                 resp["device"] = self._actual_device
             return resp
 
-    def close(self, *, stage="exit", error=None) -> None:
+    def close(self, *, stage="exit", error=None, force=False) -> None:
         proc = self._proc
         self._proc = None
         if proc is None:
             return
+        tree = self._process_tree.pop_all()
         code = proc.poll()
         try:
-            if code is None and proc.stdin:
+            if not force and code is None and proc.stdin:
                 try:
                     proc.stdin.write(
                         json.dumps({"cmd": "shutdown"}, ensure_ascii=False) + "\n"
@@ -773,6 +828,13 @@ class _PersistentMattingWorker:
                     proc.kill()
             except Exception:
                 pass
+            tree.close()
+            # Windows 的 kill 只发出终止请求。等进程句柄就绪再结束本次会话。
+            if proc.poll() is None:
+                try:
+                    proc.wait(timeout=1)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
             if self._stderr_thread is not None and self._stderr_thread.is_alive():
                 self._stderr_thread.join(timeout=.25)
             for stream in (proc.stdin, proc.stdout, proc.stderr):
@@ -930,10 +992,9 @@ def _run_worker(
     guide_path: Path | None = None,
     weights_dir: str | None,
     weights_file: str | None,
-    timeout: int | None = _INFER_TIMEOUT,
+    timeout: int | None = None,
 ) -> dict:
     """优先常驻 worker；启动失败时回退一次性进程。"""
-    t = float(timeout or _INFER_TIMEOUT)
     try:
         session = _get_or_create_session(
             model_id,
@@ -948,9 +1009,9 @@ def _run_worker(
             return_mask=return_mask,
             hypothesis=hypothesis,
             guide_path=guide_path,
-            timeout=t,
+            timeout=timeout,
         )
-    except MattingError:
+    except (MattingError, InterruptedError):
         raise
     except Exception:
         # 非预期异常：关掉坏会话，回退 oneshot
@@ -973,7 +1034,7 @@ def _run_worker(
             guide_path=guide_path,
             weights_dir=weights_dir,
             weights_file=weights_file,
-            timeout=int(t),
+            timeout=timeout if timeout is not None else _INFER_TIMEOUT,
         )
 
 

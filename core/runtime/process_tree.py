@@ -1,4 +1,4 @@
-"""Windows 引擎异常退出时，同时停止安装器和它启动的依赖下载进程。"""
+"""管理维护任务和模型进程。Windows 引擎退出时同时回收受管进程树。"""
 import os
 import signal
 from contextlib import contextmanager

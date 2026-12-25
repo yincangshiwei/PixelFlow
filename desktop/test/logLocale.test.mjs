@@ -9,6 +9,14 @@ import {eventName,historyLabel,historyPage,historyRow,readHistoryPage} from '../
 
 const text=pack=>(key,params,context)=>translate(pack,key,params,context)
 const t=text(en)
+
+test('BEN3 区分阶段停滞与单张总时限，保留等待秒数',()=>{
+ for(const [seconds,detail] of [[735.719,'BEN3 长时间未进入下一计算阶段，请检查 CPU 占用'],[1800,'BEN3 已达到 CPU 单张推理时限']]){
+  const source='抠图超时（>'+seconds+'s） · '+detail
+  assert.equal(engineText(source,t),'Cutout timed out (>'+seconds+'s) · '+en.messages[detail])
+  assert.equal(engineText(source,text(zh)),source)
+ }
+})
 const input='C:\\样张 · 保存\\文件 {0} $&.png'
 const event=(type,payload)=>({
  id:'abc:3',seq:3,batch:'abc',time:'2026-02-01T12:00:00Z',level:'ok',job:'批次 aabbccdd / 01234567',

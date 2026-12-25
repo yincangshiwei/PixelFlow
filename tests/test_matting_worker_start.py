@@ -6,8 +6,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.matting import inference
 from core.runtime.env_manager import ModelEnvStatus
@@ -177,6 +178,105 @@ for line in sys.stdin:
         record = json.loads(logs.records[-1].getMessage().removeprefix("matting "))
         self.assertEqual(record["candidates"], [None, {"native": 2, "chosen": 1}])
         self.assertNotIn("private-path", str(record))
+
+    def test_ben3_progress_is_bounded_and_only_advances_on_new_work(self):
+        with patch.object(inference.time, "monotonic", return_value=0) as clock:
+            deadline = inference._WorkerDeadline(600, cpu_progress=True)
+            clock.return_value = 135.719
+            deadline.advance("ben3_decoder")
+            clock.return_value = 600.172
+            self.assertAlmostEqual(deadline.wait_seconds(), 135.547)
+            for phase in ("ben3_decoder", "ben3_encoder", "waiting", "reply", "other", None):
+                deadline.advance(phase)
+            self.assertAlmostEqual(deadline.wait_seconds(), 135.547)
+            clock.return_value = 735.72
+            deadline.advance("ben3_fusion")  # 迟到的阶段不能复活请求
+            with self.assertRaisesRegex(inference.MattingTimeout, "检查 CPU 占用"):
+                deadline.wait_seconds()
+
+            clock.return_value = 0
+            deadline = inference._WorkerDeadline(600, cpu_progress=True)
+            for elapsed, phase in [(138.953, "ben3_decoder"), (525, "ben3_fusion"),
+                                   (1030, "ben3_fusion_high"), (1580, "ben3_mask")]:
+                clock.return_value = elapsed
+                deadline.advance(phase)
+            self.assertEqual(deadline.wait_seconds(), 220)
+            clock.return_value = 1800
+            with self.assertRaisesRegex(inference.MattingTimeout, ">1800s.*单张推理时限"):
+                deadline.wait_seconds()
+
+    def test_ben3_cpu_progress_works_without_logging_and_explicit_timeout_wins(self):
+        _, session = self.session("cpu")
+        (self.root / "ben3_worker.py").write_text("""
+import json, sys, time
+from pathlib import Path
+from pixelflow_device import stage
+print(json.dumps(dict(ok=True, event="ready", device="cpu")), flush=True)
+for line in sys.stdin:
+    req = json.loads(line)
+    if req["cmd"] == "shutdown":
+        break
+    for phase in ("ben3_decoder", "ben3_fusion", "ben3_mask"):
+        time.sleep(.2)
+        stage(phase)
+    Path(req["output"]).write_bytes(b"done")
+    print(json.dumps(dict(ok=True)), flush=True)
+""", encoding="utf8")
+        with patch("core.matting.trace.enabled", return_value=False), \
+                patch.object(inference, "tracing_enabled", return_value=False), \
+                patch.object(inference, "_INFER_TIMEOUT", .45):
+            session.start(5)
+            session.infer(self.root/"in", self.root/"out")
+            self.assertEqual((self.root/"out").read_bytes(), b"done")
+            with self.assertRaisesRegex(inference.MattingTimeout, ">0.45s"):
+                session.infer(self.root/"in", self.root/"other", timeout=.45)
+        self.assertFalse(session.alive)
+
+    def test_only_default_ben3_cpu_single_inference_uses_progress(self):
+        _, session = self.session("auto")
+        with patch.object(session, "_proc", Mock()), \
+                patch.object(session, "_read_json_line", return_value={"ok": True}) as read:
+            for model, device, cmd, timeout, adaptive in (
+                ("ben3", "cpu", "infer", None, True),
+                ("ben3", "cpu", "infer", 600, False),
+                ("ben3", "cpu", "infer_batch", 600, False),
+                ("ben3", "cuda", "infer", None, False),
+                ("ben2", "cpu", "infer", None, False),
+                ("rmbg2", "cpu", "infer", None, False),
+            ):
+                with self.subTest(model=model, device=device, cmd=cmd, timeout=timeout):
+                    session.model_id, session._actual_device = model, device
+                    session._send_and_recv({"cmd":cmd}, timeout)
+                    self.assertEqual(read.call_args.args[0], 600)
+                    self.assertIs(read.call_args.kwargs["cpu_progress"], adaptive)
+
+    def test_slow_cpu_stop_interrupts_current_request_without_oneshot_retry(self):
+        from core.matting import trace
+        _, session = self.session("cpu")
+        (self.root / "ben3_worker.py").write_text("""
+import json, sys, time
+from pixelflow_device import stage
+print(json.dumps(dict(ok=True, event="ready", device="cpu")), flush=True)
+sys.stdin.readline()
+stage("ben3_decoder")
+time.sleep(5)
+""", encoding="utf8")
+        session.start(5)
+        stop = threading.Event()
+        with self.assertLogs("engine.models", "INFO") as logs, \
+                patch.object(inference, "_get_or_create_session", return_value=session), \
+                patch.object(inference, "_run_worker_oneshot") as retry, \
+                trace.matting_context(source="batch", stop=stop), trace.matting_context(smart=True):
+            timer = threading.Timer(.3, stop.set)
+            timer.start()
+            self.addCleanup(timer.cancel)
+            with self.assertRaisesRegex(InterruptedError, "抠图已取消"):
+                inference._run_worker("ben3", self.root/"in", self.root/"out", device="cpu",
+                                      refine=False, weights_dir=None, weights_file=None)
+        retry.assert_not_called()
+        self.assertIsNone(trace.matting_stop())
+        self.assertIn('"status":"cancelled"', "\n".join(logs.output))
+        self.assertFalse(session.alive)
 
     def test_oneshot_fallback_includes_hardware_on_timeout(self):
         self.session("cpu")

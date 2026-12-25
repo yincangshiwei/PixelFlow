@@ -371,7 +371,7 @@ class Artifacts:
 
         def prepare(index,gate):
             self.check()
-            with matting_context(source="workflow", node_id=step.id, entry_id=step.results[index]):
+            with matting_context(source="workflow", node_id=step.id, entry_id=step.results[index], stop=self.stop):
                 return self._prepare_item(step,index)
 
         def load(index):

@@ -155,7 +155,7 @@ flowchart TD
 - BEN2 标准配置和 BEN3 0.1.0 在独立进程中只延迟参数分配，正常构造位置编码等缓冲区。safetensors 的键、形状和精度完全匹配时用 `strict=True, assign=True` 绑定权重。BEN3 仅在构造期间替换网络工厂，保留官方权重键转换和设备迁移。结构不兼容时重新用原加载器构造，读取错误和内存不足直接上报。升级模型包后需复测 CPU 与 CUDA 的逐像素输出及候选分数。RMBG 2.0 沿用 Transformers 的本地加载器，指定文件时保持权重格式与路径。
 - [ImageSR 进程](core/upscale/imagesr_worker.py)复用 Kandinsky 的 W4A8 空参数构造和权重绑定。首次导入时跳过 Diffusers 可选的文本模型支持，CPU 的 VAE 以一次转换完成 FP32 和通道布局调整。升级依赖时需复测直接加载、分层加载与 CPU。设置页仍校验完整环境。[运行时](engine/adapters/runtime.py)按相关设置释放会话，ImageSR 使用已校验的环境和权重版本，DLSS 复用前核对运行文件版本及实际路径。
 - [加载计时](tools/acceptance/matting_load.py)复用 Windows Python 3.12、已校验的本机环境和权重。运行 `python -B tools/acceptance/matting_load.py --model ben3`，也可选 `ben2` 或用 `--device cpu` 只测内存加载。每轮新建引擎，分别记录首次和驻留时的 `runtime.matting` 请求耗时，再核对镜像变更与手动释放。结果保存在独立的 `build/acceptance/` 子目录。计时不含引擎启动、首图推理或文件输出，不清除系统文件缓存。
-- [环境维护](engine/adapters/maintenance.py)通过[子进程管理](engine/adapters/maintenance_process.py)执行维护任务。Windows 子进程加入 Job Object 后才接收指令。中断后根据[维护记录和备份](engine/adapters/maintenance_storage.py)恢复。
+- [环境维护](engine/adapters/maintenance.py)和[常驻抠图进程](core/matting/inference.py)共用[子进程管理](core/runtime/process_tree.py)。Windows 维护进程加入 Job Object 后才接收指令。中断后根据[维护记录和备份](engine/adapters/maintenance_storage.py)恢复。常驻抠图进程在启动时加入独立的 Job Object，引擎退出时系统会回收受管进程。系统拒绝加入时记录诊断，保留原有的单进程关闭流程。
 - 新建节点采用当前偏好，载入预设、模板或复制节点时保留显式配置。预览、规划及执行前核对已启用能力，缺失时说明原因并定位[设置](docs/settings.md#开发环境)。ImageSR 与抠图共用设备偏好，自动模式允许回退 CPU，显式 CUDA 不得静默改用 CPU。下载与安装要可取消、可诊断，完成后复检环境和权重。
 - [透明缩放](core/image_processor.py)沿用 Pillow 采样方式。Windows x64 可选择 [Rust 像素库](native/README.md)做预乘和反预乘，加载自检失败时使用 NumPy。
 

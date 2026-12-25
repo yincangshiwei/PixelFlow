@@ -243,7 +243,7 @@ class TransparentImageProcessor(BaseProcessor):
                     hypothesis=hypothesis,
                     **({"guides": guides} if any(guides) else {}),
                 )
-        except MattingError:
+        except (MattingError, InterruptedError):
             raise
         except Exception as e:
             raise MattingError(str(e)) from e
@@ -283,7 +283,7 @@ class TransparentImageProcessor(BaseProcessor):
             if pipeline:
                 details["matting_pipeline"] = True
             return _finish_mask(img, out, options, details, plan)
-        except MattingError:
+        except (MattingError, InterruptedError):
             raise
         except Exception as e:
             raise MattingError(str(e)) from e

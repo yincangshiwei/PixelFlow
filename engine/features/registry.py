@@ -240,6 +240,8 @@ class Features:
         fmt, _ = image_format(self.format(feature, options), Path(key[0]))
         if feature == "transparent_image":
             with self.compute:
+                if cancelled():
+                    raise InterruptedError("已取消预览")
                 if options["enable_matting"]:
                     prepare_matting_device(options)
                 return (*cache.transparent(image, options, key), fmt)

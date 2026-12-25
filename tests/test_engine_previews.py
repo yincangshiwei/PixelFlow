@@ -113,6 +113,29 @@ class PreviewCache(LocalCase):
             self.preview("upscale", options, purpose="source")
             self.assertLessEqual(self.engine.previews.images.size, self.engine.previews.images.budget)
 
+    def test_ben3_cpu_preview_observes_its_own_stop_signal(self):
+        from core.matting.trace import matting_stop
+        started = Event()
+
+        def predict(*args, **kwargs):
+            stop = matting_stop()
+            self.assertIsNotNone(stop)
+            started.set()
+            self.assertTrue(stop.wait(4))
+            raise InterruptedError("抠图已取消")
+
+        options = {"enable_matting": True, "matting_model": "ben3"}
+        with ThreadPoolExecutor(max_workers=1) as pool, \
+                patch.object(self.engine.runtime, "require_model"), \
+                patch.object(self.engine.runtime, "snapshot", return_value={"device":"cpu"}), \
+                patch("core.processors.transparent_processor.ensure_matting_session_ready", return_value={}), \
+                patch("core.processors.transparent_processor.remove_background", side_effect=predict):
+            result = pool.submit(self.preview, options=options, slot="main", revision=3, error=True)
+            self.assertTrue(started.wait(3))
+            self.assertFalse(self.call("preview.cancel", slot="main", revision=2)["cancelling"])
+            self.assertTrue(self.call("preview.cancel", slot="main", revision=3)["cancelling"])
+            self.assertEqual(result.result(timeout=2)["code"], "cancelled")
+
     def test_imagesr_cancel_wait_for_batch_does_not_enter_transform(self):
         started = Event()
         render = self.engine.features.render

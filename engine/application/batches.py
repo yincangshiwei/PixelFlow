@@ -208,7 +208,7 @@ class Batches:
                 if stop.is_set():
                     raise InterruptedError("本轮已停止")
                 check_resources(plan.resources)
-                with matting_context(source="batch", job_id=ids["job_id"], entry_id=target.entry_id):
+                with matting_context(source="batch", job_id=ids["job_id"], entry_id=target.entry_id, stop=stop):
                     return self._process(
                         plan.feature_id, target, deepcopy(plan.options), confirm_overwrite=plan.policy.overwrite,
                         cancelled=stop.is_set, **({"before_commit": gate} if gate else {}),

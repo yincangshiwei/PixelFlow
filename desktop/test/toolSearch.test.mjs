@@ -114,7 +114,7 @@ test('本地模型搜索涵盖抠图和高清放大，量化模型定位至 Imag
 })
 
 test('加载和释放抠图模型的关键词定位 AI 抠图',()=>{
-  for(const query of ['加载模型','释放模型','load model','release model','BEN3 CUDA'])
+  for(const query of ['加载模型','释放模型','load model','release model','BEN3 CUDA','CPU 抠图超时','BEN3 timeout'])
     assert.equal(searchTools(query,en)[0]?.id,'matting',query)
 })
 

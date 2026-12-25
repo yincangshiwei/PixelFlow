@@ -32,6 +32,21 @@ def supported(model):
         return False
 
 
+def track_cpu_decoder(model):
+    """随模型注册一次。普通、手选和三候选解码均在相同模块返回后报告进度。"""
+    if not supported(model):
+        return
+    head = model.model.seg_head
+    for module, phase in (
+        (head.scratch.layer4_rn, "ben3_fusion"),
+        (head.scratch.refinenet2, "ben3_fusion_high"),
+        (head.scratch.refinenet1, "ben3_mask"),
+        (head.mask_head.output_conv1, "ben3_upsample"),
+        (head.mask_head.upsample_2x, "ben3_candidates"),
+    ):
+        module.register_forward_hook(lambda _module, _inputs, _output, name=phase: stage(name))
+
+
 def _features(net, pixels):
     # 与 DINOv3 的 hidden_states 下标一致，0 是嵌入，11 是第 11 层输出。
     # 只保留解码器读取的四层，尾部归一化及第 12 层均不参与这些特征。

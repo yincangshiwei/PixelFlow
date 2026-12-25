@@ -1,10 +1,10 @@
-import {app,clipboard,dialog,type BrowserWindow} from 'electron'
-import {mkdir,writeFile} from 'node:fs/promises'
+import {app,clipboard,dialog,shell,type BrowserWindow} from 'electron'
+import {mkdir,stat,writeFile} from 'node:fs/promises'
 import {join,isAbsolute,normalize,extname} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
-import formats from '../renderer/domain/importFormats.json' with {type:'json'}
-import type {Pick} from '../host.mts'
+import {containerFormats,imageFormats} from '../renderer/domain/importFormats.ts'
+import type {ImportResult,Pick} from '../host.mts'
 import {t} from './native-i18n.mts'
 
 export async function choose(win:BrowserWindow,kind:Pick){
@@ -13,9 +13,43 @@ export async function choose(win:BrowserWindow,kind:Pick){
     title:t(dir?'递归添加文件夹':'添加图片、相机 RAW 或文档'),
     defaultPath:app.getPath('desktop'),
     properties:[dir?'openDirectory':'openFile','multiSelections'],
-    filters:dir?[]:[{name:t('图片和文档'),extensions:Object.values(formats).flat()},{name:t('全部文件'),extensions:['*']}],
+    filters:dir?[]:[{name:t('图片和文档'),extensions:[...imageFormats,...containerFormats]},{name:t('全部文件'),extensions:['*']}],
   })
   return reply.canceled?[]:reply.filePaths
+}
+
+const drivePath=(path:string)=>/^[a-z]:[\\/]/i.test(path)&&!path.slice(2).includes(':')
+
+// 只读取直接拖入的快捷方式，不启动目标或执行参数。目录内的条目仍由引擎扫描。
+export async function resolveDroppedShortcuts(dropped:string[]){
+  const paths:string[]=[]
+  const skipped:ImportResult['skipped']=[]
+  for(const path of dropped){
+    if(extname(path).toLowerCase()!=='.lnk'){
+      paths.push(path)
+      continue
+    }
+    let target:string
+    try{
+      if((await stat(path)).isDirectory()){
+        paths.push(path)
+        continue
+      }
+      target=shell.readShortcutLink(path).target
+    }catch{
+      skipped.push({path,reason:'无法读取快捷方式'})
+      continue
+    }
+    if(!drivePath(target)){
+      skipped.push({path,reason:'快捷方式目标须为带盘符的绝对路径'})
+      continue
+    }
+    const info=await stat(target).catch(()=>null)
+    if(!info)skipped.push({path,reason:'快捷方式目标不存在或无法访问'})
+    else if(info.isDirectory()||(info.isFile()&&imageFormats.has(extname(target).slice(1).toLowerCase())))paths.push(target)
+    else skipped.push({path,reason:'快捷方式目标须为文件夹或支持的图片'})
+  }
+  return {paths,skipped}
 }
 
 export function pastedPaths(text:string){
@@ -27,7 +61,7 @@ export function pastedPaths(text:string){
       try{line=fileURLToPath(line)}catch{continue}
     }
     if(!line||line.includes('\0')||/^[\\/]{2}/.test(line)||!isAbsolute(line))continue
-    if(process.platform==='win32'&&(!/^[a-z]:[\\/]/i.test(line)||line.slice(2).includes(':')))continue
+    if(process.platform==='win32'&&!drivePath(line))continue
     paths.add(normalize(line))
   }
   return [...paths]

@@ -50,6 +50,9 @@ test('单图目录只提供可用工具，文档抽图只出现在素材总览�
       assert.equal(scope.pages[item.id],item)
     }
     assert.equal(searchTools('文件夹',en,scope)[0]?.id,'folderView')
+    for(const query of ['文件夹快捷方式','图片快捷方式','folder shortcut','.lnk']){
+      assert.equal(searchTools(query,en,scope)[0]?.id,'folderView')
+    }
     assert.equal(searchTools('修改 DPI',en,scope)[0]?.id,'dpi')
     assert.equal(searchTools('方向键 微调',en,scope)[0]?.id,'image_overlay')
     assert.equal(searchTools('layer nudge',en,scope)[0]?.id,'image_overlay')

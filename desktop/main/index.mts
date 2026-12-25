@@ -26,7 +26,7 @@ import {workspaceTray} from './tray.mts'
 import {taskCompletions} from './completion.mts'
 import {shutdownReply,stopEngine} from './shutdown.mts'
 import {createViewers} from './viewer.mts'
-import {choose,paste,saveText} from './inputs.mts'
+import {choose,paste,resolveDroppedShortcuts,saveText} from './inputs.mts'
 import {manageFiles,createFolder} from './source-files.mts'
 import {fileTools} from './file-tools.mts'
 import {Grants,externalFiles,pathKey,workflowPaths} from './permissions.mts'
@@ -384,8 +384,12 @@ async function open(){
     finally{importing=false}
   }
   async function collectImport(paths:string[],source:'file'|'paste'|'drop'):Promise<ImportResult>{
+    const input=source==='drop'&&process.platform==='win32'
+      ?await resolveDroppedShortcuts(paths):{paths,skipped:[]}
+    if(!input.paths.length)return {entries:[],skipped:input.skipped}
     expirePlan()
-    const result=await readImport(engine,{paths,source})
+    const result=await readImport(engine,{paths:input.paths,source})
+    if(input.skipped.length)result.skipped=result.skipped.concat(input.skipped)
     const refs=result.references??[]
     for(const kind of ['local','remote'] as const){
       const subset=refs.filter(ref=>ref.kind===kind)

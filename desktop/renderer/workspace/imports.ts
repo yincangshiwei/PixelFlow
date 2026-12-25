@@ -26,10 +26,12 @@ async function receive(get:()=>Promise<ImportResult>){
       const added=entries.length,ignored=skipped.length
       const summary=()=>ignored?t('添加 {0} 张素材 · 跳过 {1} 项',[added,ignored]):t('添加 {0} 张素材',[added])
       const origins=entries.flatMap(({origin,path})=>origin?[{origin,path}]:[])
+      const reason=(value:string)=>value==='已导入'?t(value,[],'duplicate'):diagnostic(value)
       log(ignored?'warn':'info',summary,()=>[...origins.map(e=>importOrigin(e.origin,t)+' → '+e.path),...skipped.map(s=>
-        (s.path?importOrigin(s.path,t)+' · ':'')+(s.reason==='已导入'?t(s.reason,[],'duplicate'):diagnostic(s.reason)))].join('\n'))
+        (s.path?importOrigin(s.path,t)+' · ':'')+reason(s.reason))].join('\n'))
       if(duplicates.value.size)log('warn',()=>t('存在同名图片，请核对清单'),[...duplicates.value].join('、'))
-      inform(summary())
+      const failedShortcut=!added&&ignored===1&&/\.lnk$/i.test(skipped[0].path)
+      inform(failedShortcut?summary()+' · '+reason(skipped[0].reason):summary())
     }
   }catch(error){recalculate();inform(message(error));log('error',()=>t('素材导入失败'),()=>message(error))}
   finally{importing.value=false}

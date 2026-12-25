@@ -33,7 +33,7 @@ export const workspaceLinks:Tool[]=[
   {id:'batchMode',name:'批量模式',group:'顶栏',icon:Files,
     description:'勾选素材，统一处理',keywords:'原始素材 单张试调 效果预览 刷新预览 移除所选预览 清空预览 恢复全部预览 处理结果 批次 批量操作 清空工作区 处理日志 完成提醒 batch mode try preview results actions clear workspace refresh remove restore previews processing log completion notification'},
   {id:'folderView',name:'按文件夹浏览',group:'文件管理',icon:FolderTree,
-    description:'按目录查看素材，右键管理原文件',keywords:'打开目录 选择文件夹 拖入文件夹 子目录 素材路径 树 重命名 移动 复制 回收站 folder rename move trash'}
+    description:'按目录查看素材，右键管理原文件',keywords:'打开目录 选择文件夹 拖入文件夹 文件夹快捷方式 图片快捷方式 .lnk 子目录 素材路径 树 重命名 移动 复制 回收站 folder shortcut rename move trash'}
 ]
 function page(id:Feature,group:Category,icon:Component,description:string,keywords:string):Tool{
   return {id,name:catalog[id].name,feature:id,group,icon,description,keywords}

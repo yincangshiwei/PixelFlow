@@ -73,6 +73,41 @@ def _load_weights(factory, path: Path):
     return load_checkpoint(factory(), path)
 
 
+def _keep_per_head_weights(module, args, kwargs):
+    if len(args) == 3 and not kwargs:
+        return args, {"average_attn_weights": False}
+
+
+def _skip_unused_averages(model):
+    """公开版 MCRM 只用 attention(...)[0]。保留原算子，跳过第二项的跨头均值。"""
+    import ben2
+    import torch
+    from inspect import signature
+
+    if getattr(ben2, "__version__", None) != "0.0.1" or type(model) is not ben2.BEN_Base:
+        return ()
+    package = getattr(ben2, "modeling_ben2", None)
+    blocks = [getattr(model, f"dec_blk{i}", None) for i in range(1, 5)]
+    if not all(type(block) is getattr(package, "MCRM", None) and len(getattr(block, "attention", ())) == 4
+               for block in blocks):
+        return ()
+    layers = [layer for block in blocks for layer in block.attention]
+    if any(type(layer) is not torch.nn.MultiheadAttention or layer.num_heads != 1 for layer in layers):
+        return ()
+    # 不用 need_weights=False，以免切换注意力实现并改变数值。
+    hooks = []
+    try:
+        if "average_attn_weights" not in signature(layers[0].forward).parameters:
+            return ()
+        for layer in layers:
+            hooks.append(layer.register_forward_pre_hook(_keep_per_head_weights, with_kwargs=True))
+    except (TypeError, ValueError):
+        for hook in hooks:
+            hook.remove()
+        return ()
+    return tuple(hooks)
+
+
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     device = prepare_device(device)
     import torch
@@ -94,6 +129,7 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
 
     model = _load_weights(BEN_Base, wfile)
     model.to(device).eval()
+    _skip_unused_averages(model)
     # 固定 1024 输入，有利于 cuDNN 选算法
     try:
         if device == "cuda":
@@ -105,12 +141,10 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
 
 def _extract_mask_from_rgba(result):
     """从 BEN2 RGBA 结果取出 Alpha 作为 L 遮罩。"""
-    if result.mode == "RGBA":
-        return result.split()[-1]
+    if result.mode in ("RGBA", "LA"):
+        return result.getchannel("A")
     if result.mode == "L":
         return result
-    if result.mode == "LA":
-        return result.split()[-1]
     return result.convert("L")
 
 
@@ -124,8 +158,8 @@ def _infer_one(
 ) -> dict:
     from PIL import Image
 
-    img = Image.open(input_path)
-    work = _prepare_rgb(img)
+    with Image.open(input_path) as img:
+        work = _prepare_rgb(img)
 
     # 边缘精炼会改 RGB，必须走完整 RGBA；mask-only 仅用于非 refine
     use_mask = bool(return_mask) and not bool(refine)
@@ -138,7 +172,7 @@ def _infer_one(
         mask = _extract_mask_from_rgba(result)
         if mask.mode != "L":
             mask = mask.convert("L")
-        mask.save(str(out), format="PNG")
+        mask.save(str(out), format="PNG", compress_level=1)
         return {
             "ok": True,
             "size": list(mask.size),
@@ -147,7 +181,7 @@ def _infer_one(
 
     if result.mode != "RGBA":
         result = result.convert("RGBA")
-    result.save(str(out), format="PNG")
+    result.save(str(out), format="PNG", compress_level=1)
     return {
         "ok": True,
         "size": list(result.size),
@@ -183,8 +217,8 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
         outp = it.get("output") or ""
         if not inp or not outp:
             raise ValueError("infer_batch 每项需要 input 与 output")
-        img = Image.open(str(inp))
-        work = _prepare_rgb(img)
+        with Image.open(str(inp)) as img:
+            work = _prepare_rgb(img)
         w, h = work.size
         # 与 BEN2 rgb_loader 一致：固定 1024×1024
         if (w, h) != (1024, 1024):
@@ -229,7 +263,7 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
         if mask.size != (width, height):
             mask = mask.resize((width, height), resample=Image.BILINEAR)
         out.parent.mkdir(parents=True, exist_ok=True)
-        mask.save(str(out), format="PNG")
+        mask.save(str(out), format="PNG", compress_level=1)
         results_meta.append(
             {"ok": True, "size": [width, height], "output_kind": "mask"}
         )

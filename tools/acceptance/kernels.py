@@ -46,11 +46,10 @@ def case(label, dims):
 
 def run(which,label,library=None):
     sys.path.insert(0,str(ROOT))
-    from core import image_processor as mod
-    if which=="rust":
-        from core import rust_pixels
-        backend = rust_pixels.RustPixels(library)
-        rust_pixels.bundled_pixels = lambda: backend
+    from core import image_processor as mod, rust_pixels
+    # 不受调用者 PF_DEV_PIXELS 开关影响，始终保留真正的无库对照。
+    backend = rust_pixels.RustPixels(library) if which == "rust" else None
+    rust_pixels.bundled_pixels = lambda: backend
     resize = mod._resize_rgba_premultiplied
     im = case(label,(3840,2160) if label!="dense" else (1024,768))
     times = {"trim":[],"resize":[]}

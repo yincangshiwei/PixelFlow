@@ -24,7 +24,7 @@ def _prepare_rgb(img):
 
     if img.mode == "RGBA":
         bg = Image.new("RGB", img.size, (255, 255, 255))
-        bg.paste(img, mask=img.split()[-1])
+        bg.paste(img, mask=img.getchannel("A"))
         return bg
     return img.convert("RGB")
 

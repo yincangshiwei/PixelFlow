@@ -191,13 +191,65 @@ def _cpu_kernels(torch):
         quantization._int8_matmul_accumulate = multiply
 
 
+def _decode_pairs(torch, qdata, s_rel, codebook):
+    """每个权重字节按低位、高位各解出一个 INT8 值，沿用模型的 FP32 乘法和舍入。"""
+    bins = torch.arange(256, dtype=torch.int32, device=qdata.device)
+    scales = bins.to(torch.uint8).view(torch.float8_e4m3fn).float()
+    values = codebook[torch.stack((bins & 15, bins >> 4), dim=1)]
+    # 256 种 FP8 尺度 × 256 个压缩字节。INT16 仅用于将两个字节一次取出，不做数值转换。
+    table = (values * scales[:, None, None]).round_().clamp_(-127, 127).to(torch.int8)
+    pairs = table.view(torch.int16).view(-1)
+    offsets = (s_rel.view(torch.uint8).int() << 8).unsqueeze(-1)
+    index = offsets + qdata.view(torch.uint8).reshape(*s_rel.shape, -1)
+    return pairs.index_select(0, index.reshape(-1)).view(torch.int8).view(qdata.shape[0], -1)
+
+
+@contextmanager
+def _w4a8_kernels(torch):
+    """只替换独立进程中已验证的 eager 解码器。不同布局或版本沿用依赖的实现。"""
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        known = version("comfy-kitchen") == "0.2.44" and hasattr(torch, "float8_e4m3fn")
+        if known:
+            from comfy_kitchen.backends.eager import w4a8_int8
+            original = w4a8_int8._dequant_int4_grouped_to_int8
+    except (ImportError, AttributeError, PackageNotFoundError):
+        known = False
+    if not known:
+        yield
+        return
+
+    def decode(qdata, s_rel, codebook, group_size):
+        nonlocal known
+        if (known and group_size == 16 and codebook is not None and codebook.shape == (16,)
+                and codebook.dtype == torch.float32 and qdata.dtype == torch.int8
+                and qdata.device == s_rel.device == codebook.device
+                and s_rel.dtype == torch.float8_e4m3fn and qdata.ndim == s_rel.ndim == 2
+                and qdata.shape in ((2560, 1280), (10240, 1280), (2560, 5120))
+                and qdata.shape == (s_rel.shape[0], s_rel.shape[1] * 8)
+                and qdata.is_contiguous() and s_rel.is_contiguous()):
+            try:
+                return _decode_pairs(torch, qdata, s_rel, codebook)
+            except NotImplementedError:
+                # 当前设备缺少所需算子，后续层沿用原实现。显存不足仍由进程统一处理。
+                known = False
+        return original(qdata, s_rel, codebook, group_size)
+
+    try:
+        w4a8_int8._dequant_int4_grouped_to_int8 = decode
+        yield
+    finally:
+        w4a8_int8._dequant_int4_grouped_to_int8 = original
+
+
 def _render(torch, pipeline, device, task):
     """在单次请求内持有输入和输出，等待下一张图时只保留模型。"""
     from PIL import Image
 
     kernels = _cpu_kernels(torch) if device == "cpu" else nullcontext()
-    with Image.open(task["source"]) as source, torch.inference_mode(), kernels:
-        image = pipeline(source.convert("RGB"), upscale_factor=task["factor"],
+    with Image.open(task["source"]) as source, torch.inference_mode(), kernels, _w4a8_kernels(torch):
+        rgb = source if source.mode == "RGB" else source.convert("RGB")
+        image = pipeline(rgb, upscale_factor=task["factor"],
                          creativity=task["creativity"], tile_batch_size=1).images[0]
         image.save(task["output"], format="PNG", compress_level=1)
 

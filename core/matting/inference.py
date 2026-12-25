@@ -903,12 +903,12 @@ def _prepare_rgb_for_matting(img: Image.Image) -> Image.Image:
     """与 worker 一致：RGBA 贴白底转 RGB，供缩略图推理。"""
     if img.mode == "RGBA":
         bg = Image.new("RGB", img.size, (255, 255, 255))
-        bg.paste(img, mask=img.split()[-1])
+        bg.paste(img, mask=img.getchannel("A"))
         return bg
     if img.mode == "LA":
         rgba = img.convert("RGBA")
         bg = Image.new("RGB", rgba.size, (255, 255, 255))
-        bg.paste(rgba, mask=rgba.split()[-1])
+        bg.paste(rgba, mask=rgba.getchannel("A"))
         return bg
     if img.mode != "RGB":
         return img.convert("RGB")
@@ -950,13 +950,10 @@ def _compose_with_mask(
     将 mask 贴到原图，得到 RGBA。原图 RGB 像素保持不变。
     """
     ow, oh = target_size if target_size else original.size
-    if mask.mode != "L":
-        if mask.mode == "RGBA":
-            mask = mask.split()[-1]
-        elif mask.mode == "LA":
-            mask = mask.split()[-1]
-        else:
-            mask = mask.convert("L")
+    if mask.mode in ("RGBA", "LA"):
+        mask = mask.getchannel("A")
+    elif mask.mode != "L":
+        mask = mask.convert("L")
 
     if mask.size != (ow, oh):
         # 双线性放大 Alpha，与 BEN2 postprocess 的 bilinear 思路一致
@@ -967,17 +964,12 @@ def _compose_with_mask(
         # 正常路径不会发生；兜底保持尺寸一致
         base = base.resize((ow, oh), resample=Image.Resampling.LANCZOS)
 
-    if base.mode == "RGBA":
-        # 保留原图已有 RGB，仅替换 Alpha
-        r, g, b, _ = base.split()
-        out = Image.merge("RGBA", (r, g, b, mask))
-    elif base.mode == "RGB":
-        out = base.copy()
-        out.putalpha(mask)
-    else:
-        out = base.convert("RGBA")
-        r, g, b, _ = out.split()
-        out = Image.merge("RGBA", (r, g, b, mask))
+    # 只修改新建图像。保留透明像素的隐藏颜色，不再拆分所有通道后合成。
+    out = base.copy() if base.mode in ("RGB", "RGBA") else base.convert("RGBA")
+    out.putalpha(mask)
+    if base.mode != "RGB":
+        # 原来的 merge 不携带源图元数据，避免把原透明色等信息带到新图。
+        out.info.clear()
     return out
 
 
@@ -1030,13 +1022,13 @@ def remove_background(
         if use_mask_path:
             rgb = _prepare_rgb_for_matting(img)
             send_img, orig_size, _scaled = _downscale_for_inference(rgb)
-            # 预缩放后 PNG 体积远小于 4K 全图
-            send_img.save(in_path, format="PNG", optimize=True)
+            # 临时文件只读一次，沿用分组路径的无损快速压缩。
+            send_img.save(in_path, format="PNG", compress_level=1)
         else:
             save_img = img
             if save_img.mode not in ("RGB", "RGBA", "L", "LA"):
                 save_img = save_img.convert("RGBA")
-            save_img.save(in_path, format="PNG")
+            save_img.save(in_path, format="PNG", compress_level=1)
 
         meta_out = _run_worker(
             mid,
@@ -1053,29 +1045,11 @@ def remove_background(
 
         if guide:
             guide.record(meta_out)
-        result = Image.open(out_path)
-        result.load()
-        result = result.copy()
-
         if use_mask_path:
-            # worker 可能因旧脚本忽略 return_mask 而仍返回 RGBA：兼容提取 alpha
-            kind = str(meta_out.get("output_kind") or "").lower()
-            if result.mode == "L":
-                mask = result
-            elif result.mode == "RGBA":
-                mask = result.split()[-1]
-            elif result.mode == "LA":
-                mask = result.split()[-1]
-            elif kind == "mask":
-                mask = result.convert("L")
-            else:
-                mask = result.convert("L")
+            return _compose_with_mask(img, _load_mask_file(out_path), target_size=orig_size)
 
-            return _compose_with_mask(img, mask, target_size=orig_size)
-
-        if result.mode != "RGBA":
-            result = result.convert("RGBA")
-        return result
+        with Image.open(out_path) as result:
+            return result.convert("RGBA")
     finally:
         try:
             for p in tmp_dir.glob("*"):
@@ -1086,16 +1060,11 @@ def remove_background(
 
 
 def _load_mask_file(path: Path) -> Image.Image:
-    result = Image.open(path)
-    result.load()
-    result = result.copy()
-    if result.mode == "L":
-        return result
-    if result.mode == "RGBA":
-        return result.split()[-1]
-    if result.mode == "LA":
-        return result.split()[-1]
-    return result.convert("L")
+    # 兼容旧 worker 忽略 return_mask、直接返回带 Alpha 图片的情况。
+    with Image.open(path) as result:
+        if result.mode in ("RGBA", "LA"):
+            return result.getchannel("A")
+        return result.convert("L")
 
 
 def _cleanup_tmp_dir(tmp_dir: Path) -> None:

@@ -4,10 +4,12 @@ from __future__ import annotations
 from pathlib import Path
 
 if __package__:
+    from . import pixelflow_ben3
     from .ben_worker import _prepare_rgb, run_worker
     from .pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
     from .pixelflow_device import prepare_device
 else:
+    import pixelflow_ben3
     from ben_worker import _prepare_rgb, run_worker
     from pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
     from pixelflow_device import prepare_device
@@ -104,7 +106,11 @@ def _predict(model, items: list[dict], return_mask: bool, hypothesis: int | None
 
     # 手动选择优先。混合批次中仅有引导图的图片需要复核，整批仍只推理一次。
     decisions = [{} for _ in items]
-    if hypothesis is not None:
+    if (len(images) == 1 and (hypothesis is not None or not items[0].get("guide"))
+            and (hypothesis is None or (type(hypothesis) is int and 0 <= hypothesis <= 2))
+            and pixelflow_ben3.supported(model)):
+        masks = [pixelflow_ben3.predict_one(model, images[0], hypothesis)]
+    elif hypothesis is not None:
         masks = model.predict_masks(images, hypothesis=hypothesis)
     elif any(item.get("guide") for item in items):
         masks = _guided_masks(model, images, items, decisions)
@@ -121,7 +127,7 @@ def _predict(model, items: list[dict], return_mask: bool, hypothesis: int | None
             image.putalpha(mask)
         dest = Path(item["output"])
         dest.parent.mkdir(parents=True, exist_ok=True)
-        (mask if return_mask else image).save(dest, format="PNG")
+        (mask if return_mask else image).save(dest, format="PNG", compress_level=1)
         results.append({"ok": True, "size": list(mask.size),
                         "output_kind": "mask" if return_mask else "rgba", **decision})
     return results

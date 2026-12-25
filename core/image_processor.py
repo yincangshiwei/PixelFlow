@@ -297,9 +297,10 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
             y0, y1 = trusted_row
             runs = _EdgeRuns()
             seeds = connective = None
+            connected = None
 
             def adjust(side, edge, bound, candidate):
-                nonlocal seeds, connective
+                nonlocal seeds, connective, connected
                 if bound == candidate or not (edge > thr).any():
                     return bound
                 if _has_substantial_edge_content(edge > max(thr, 64), bridge):
@@ -307,6 +308,11 @@ def trim_transparent(img: Image.Image, alpha_threshold: int = 0):
                 # Alpha 1~8 的底噪不能作为连接路径。确需追踪时才建立连通与种子图。
                 if not (edge > max(thr, 8)).any():
                     return candidate
+                from core.rust_pixels import bundled_pixels
+                if (backend := bundled_pixels()) is not None:
+                    if connected is None:
+                        connected = backend.connected_edges(alpha, thr, (x0, y0, x1 + 1, y1 + 1))
+                    return bound if side in connected else candidate
                 if seeds is None:
                     connective = alpha > max(thr, 8)
                     seeds = np.zeros_like(connective)

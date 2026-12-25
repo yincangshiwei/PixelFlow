@@ -5,8 +5,11 @@ import numpy as np
 from PIL import Image, ImageChops
 
 
-def _enclosed(alpha: Image.Image) -> np.ndarray:
-    """从四周按八邻域标记外部背景，返回主体及其封闭区域。"""
+def _enclosed(alpha: Image.Image, radius: int = 0) -> np.ndarray:
+    """按八邻域标记外部背景，返回主体及封闭区域。按需向内收缩保护范围。"""
+    from core.rust_pixels import bundled_pixels
+    if alpha.mode == "L" and min(alpha.size) and (backend := bundled_pixels()) is not None:
+        return backend.interior_mask(np.asarray(alpha), radius)
     # 外加一圈背景让四条边共享起点。按水平连续段填充，避免逐像素入队。
     # 0 是待访问背景，1 是轮廓屏障，2 是已到达的外部背景。
     rows = [bytearray(row) for row in np.pad(np.asarray(alpha) >= 128, 1)]
@@ -29,13 +32,9 @@ def _enclosed(alpha: Image.Image) -> np.ndarray:
                 row[lo:hi] = b"\x02" * (hi - lo)
                 queue.append((ny, lo, hi))
                 start = hi + 1
-    return np.asarray(rows, dtype=np.uint8)[1:-1, 1:-1] != 2
-
-
-def _interior_mask(alpha: Image.Image) -> Image.Image:
+    inside = np.asarray(rows, dtype=np.uint8)[1:-1, 1:-1] != 2
+    del rows
     # 保留轮廓附近的模型软边。按两个方向收缩，步长递增覆盖整个方形邻域。
-    inside = _enclosed(alpha)
-    radius = min(12, max(1, round(min(alpha.size) * 0.005)))
     for axis in (inside, inside.T):
         reach = 0
         while reach < radius:
@@ -45,7 +44,12 @@ def _interior_mask(alpha: Image.Image) -> Image.Image:
             axis[:-step] &= previous[step:]
             axis[:step] = axis[-step:] = False
             reach += step
-    return Image.fromarray(inside)
+    return inside
+
+
+def _interior_mask(alpha: Image.Image) -> Image.Image:
+    radius = min(12, max(1, round(min(alpha.size) * 0.005)))
+    return Image.fromarray(_enclosed(alpha, radius))
 
 
 def protect_interior(source: Image.Image, matted: Image.Image) -> Image.Image:

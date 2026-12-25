@@ -111,14 +111,11 @@ def _emit(obj: dict) -> None:
 def _prepare_rgb(img):
     from PIL import Image
 
+    if img.mode == "LA":
+        img = img.convert("RGBA")
     if img.mode == "RGBA":
         bg = Image.new("RGB", img.size, (255, 255, 255))
-        bg.paste(img, mask=img.split()[-1])
-        return bg
-    if img.mode == "LA":
-        rgba = img.convert("RGBA")
-        bg = Image.new("RGB", rgba.size, (255, 255, 255))
-        bg.paste(rgba, mask=rgba.split()[-1])
+        bg.paste(img, mask=img.getchannel("A"))
         return bg
     return img.convert("RGB")
 
@@ -184,27 +181,26 @@ def _infer_one(
     # refine 保留协议位，RMBG2 无独立精炼实现
     _ = refine
 
-    img = Image.open(input_path)
-    work = _prepare_rgb(img)
+    with Image.open(input_path) as img:
+        work = _prepare_rgb(img)
     mask = _predict_masks(model, device, [work], transform)[0]
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
     if return_mask:
-        mask.save(str(out), format="PNG")
+        mask.save(str(out), format="PNG", compress_level=1)
         return {
             "ok": True,
             "size": list(mask.size),
             "output_kind": "mask",
         }
 
-    rgba = work.convert("RGBA")
-    rgba.putalpha(mask)
-    rgba.save(str(out), format="PNG")
+    work.putalpha(mask)
+    work.save(str(out), format="PNG", compress_level=1)
     return {
         "ok": True,
-        "size": list(rgba.size),
+        "size": list(work.size),
         "output_kind": "rgba",
     }
 
@@ -227,8 +223,8 @@ def _infer_batch_masks(model, device: str, transform, items: list[dict]) -> dict
         outp = it.get("output") or ""
         if not inp or not outp:
             raise ValueError("infer_batch 每项需要 input 与 output")
-        img = Image.open(str(inp))
-        work = _prepare_rgb(img)
+        with Image.open(str(inp)) as img:
+            work = _prepare_rgb(img)
         pil_rgbs.append(work)
         out_paths.append(Path(str(outp)))
 
@@ -237,7 +233,7 @@ def _infer_batch_masks(model, device: str, transform, items: list[dict]) -> dict
     results_meta = []
     for mask, out in zip(masks, out_paths):
         out.parent.mkdir(parents=True, exist_ok=True)
-        mask.save(str(out), format="PNG")
+        mask.save(str(out), format="PNG", compress_level=1)
         w, h = mask.size
         results_meta.append(
             {"ok": True, "size": [w, h], "output_kind": "mask"}

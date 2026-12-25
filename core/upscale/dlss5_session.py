@@ -329,11 +329,11 @@ class DLSS5Session:
         self,
         *,
         index: int,
-        rgba: bytes,
+        rgba: bytes | bytearray,
         reset: bool = True,
         pts: int = 0,
-    ) -> bytes:
-        """送入一帧 RGBA（尺寸须为 render_width×render_height），返回输出 RGBA 字节。"""
+    ) -> bytearray:
+        """送入渲染尺寸的 RGBA，返回由调用方独占的输出帧。"""
         if self.cancel.is_set():
             raise DLSS5Cancelled()
         if self._proc is None:
@@ -390,7 +390,7 @@ class DLSS5Session:
             code = self._safe_wait(10)
             raise DLSS5Error(self.classify_failure(code, index)) from exc
         self._sent += 1
-        return bytes(buf)
+        return buf
 
     # ── 关闭 ──
 

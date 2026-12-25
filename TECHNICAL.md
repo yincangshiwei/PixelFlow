@@ -120,6 +120,12 @@ flowchart TD
 
 例如透明缩放只把预乘和反预乘交给 Rust，重采样仍由 Pillow 完成。全不透明图片跳过预乘，因此要单独观察这类图片的开销。组装和验证方法见[接入新的计算内核](native/README.md#接入新的计算内核)，后续方向见[功能清单](docs/功能开发清单.md#rust-加速候选)。
 
+3A 的[八连通扫描](native/matting_pixels.rs)服务内部保护和弱边裁切。普通裁边已有行列投影，保留该路径。DLSS 在最后一帧使用[原地透明度还原](native/upscale_pixels.rs)。ImageSR 在 Python 调用层复用只读 RGB 数据和已解码的单帧 PNG，保留单独的图像信息及复制回退。前述逻辑都在公共处理器或引擎适配层，页面和工作流无需各自实现。
+
+[3B 独立推理验证](native/inference/README.md)只对照 BEN3。Rust 进程加载 ONNX Runtime，读取 RGB8 PNG，单次请求返回一张等尺寸蒙版。正式工作台继续使用 Python 模型进程，安装程序不收录试验程序、运行库、转换权重和测试数据。
+
+[本地模型连续推理](docs/design/steady-inference.md)以预热后的原始单图路径为基准。BEN3 复用现有编码和解码层，BEN2 只省去未消费的注意力权重均值，ImageSR 在支持的权重布局上使用整数查表。各自保留原模型路径，单独对照选图、浮点值或成品像素。替代后端与 CUDA Graph 仅在独立验证进程中运行。
+
 ## 工作流执行
 
 [画布定义](desktop/renderer/domain/workflow.ts)维护节点与版本迁移，[端口规则](desktop/renderer/domain/workflowPorts.ts)区分图片、文档和保存目录。[目录规则](desktop/renderer/domain/workflowDestination.ts)计算继承关系及覆盖限制。工作流的保存文件包含参数快照和引用路径，示例见[工作流教程](docs/workflow.md)。

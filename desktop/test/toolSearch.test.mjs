@@ -96,8 +96,14 @@ test('工具搜索优先匹配当前译名、中文原名和快捷入口的参�
   assert.equal(searchTools('Batch rename',en)[0].id,'sequence')
 })
 
+test('蒙版保护、弱边框和放大透明通道定位已有工具',()=>{
+  for(const [query,id] of [['蒙版保护','matting'],['弱边框','trim'],['贴边发丝','trim'],['透明保护','upscale'],
+    ['faint border','trim'],['transparency protection','upscale']])
+    assert.equal(searchTools(query,en)[0]?.id,id,query)
+})
+
 test('本地模型搜索涵盖抠图和高清放大，量化模型定位至 ImageSR',()=>{
-  for(const query of ['本地模型','local model']){
+  for(const query of ['本地模型','local model','连续推理','repeated inference']){
     const matches=searchTools(query,en).map(tool=>tool.id)
     assert.ok(matches.includes('matting')&&matches.includes('upscale'),query)
   }

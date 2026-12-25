@@ -1,38 +1,55 @@
-"""可选的透明像素加速。正式程序只在冻结包内查找固定名称的库。"""
+"""可选的图像像素加速。开发和成包引擎分别使用自己的固定库路径。"""
 from ctypes import CDLL, c_bool, c_size_t, c_void_p
 from functools import lru_cache
 import logging
+import os
 from pathlib import Path
 import sys
 
 import numpy as np
 from PIL import Image
 
+from core.rust_matting import MattingPixelsMixin
+from core.rust_upscale import UpscalePixelsMixin
+
+
+def _library_path():
+    if sys.platform != "win32" or sys.maxsize <= 2**32:
+        return None
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", None)
+        return Path(base)/"pixelflow_native/pixels.dll" if base else None
+    if os.environ.get("PF_DEV_PIXELS") == "1":
+        return Path(__file__).resolve().parents[1]/"build/native/pixels.dll"
+    return None
+
 
 @lru_cache(maxsize=1)
 def bundled_pixels():
-    if sys.platform != "win32" or not getattr(sys,"frozen",False) or not hasattr(sys,"_MEIPASS"):
+    path = _library_path()
+    if path is None:
         return None
-    path = Path(sys._MEIPASS) / "pixelflow_native" / "pixels.dll"
     log = logging.getLogger("engine.pixels")
     try:
         if not path.is_file() or path.resolve() != path:
             return None
         backend = RustPixels(path)
     except (OSError, AttributeError, ValueError, RuntimeError):
-        log.warning("透明像素库未通过载入检查，使用 NumPy", exc_info=True)
+        log.warning("像素库未通过载入检查，使用基准实现", exc_info=True)
         return None
     log.info("透明缩放已启用 Rust 预乘和反预乘")
     return backend
 
 
-class RustPixels:
+class RustPixels(MattingPixelsMixin, UpscalePixelsMixin):
     def __init__(self, library):
         self.module = CDLL(str(Path(library).resolve(strict=True)))
         self.module.premultiply.argtypes = [c_void_p, c_void_p, c_size_t]
         self.module.unpremultiply.argtypes = [c_void_p, c_void_p, c_void_p, c_size_t]
         self.module.premultiply.restype = self.module.unpremultiply.restype = c_bool
         self.validate()
+        self.init_matting()
+        self.init_upscale()
 
     def _premultiply(self, pixels):
         h, w, channels = pixels.shape

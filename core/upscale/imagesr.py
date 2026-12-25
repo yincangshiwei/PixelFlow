@@ -128,6 +128,36 @@ def _infer(python, weights, identity, task, cancelled):
         return data
 
 
+def _rgb_view(image):
+    """复用已解码的 RGB 内存，独立保存图像信息和编码参数。"""
+    image.load()
+    try:
+        # 同 Pillow 的 copy()，但输入只读、输出由调用方独占，均不需要 im.copy()。
+        return image._new(image.im)
+    except (AttributeError, TypeError):
+        return image.copy()
+
+
+def _write_source(image, source):
+    alpha = None
+    if image.has_transparency_data:
+        # 调色板和颜色键透明仍需由 Pillow 解码，常见的 RGBA/LA 直接取一层。
+        alpha = (image if image.mode in ("RGBA", "LA") else image.convert("RGBA")).getchannel("A")
+    rgb = _rgb_view(image) if image.mode == "RGB" else image.convert("RGB")
+    rgb.save(source, compress_level=1)
+    return alpha
+
+
+def _read_result(output, size):
+    with Image.open(output) as generated:
+        if generated.size != size or generated.mode != "RGB":
+            raise ValueError("ImageSR 返回的尺寸或颜色模式不符")
+        if generated.format != "PNG" or generated.is_animated:
+            return generated.copy()
+        # 单帧 PNG 完整解码后不再依赖临时文件，也不保留文件名或 PNG 解码器。
+        return _rgb_view(generated)
+
+
 def upscale(image, options, python, weights, identity, cancelled=lambda: False, *,
             output_format="png", available_memory=None):
     factor, creativity = int(options["factor"]), options["creativity"]
@@ -139,18 +169,14 @@ def upscale(image, options, python, weights, identity, cancelled=lambda: False, 
         raise InterruptedError("已取消 ImageSR 放大")
     with TemporaryDirectory(prefix="pf-imagesr-") as folder:
         source, output = Path(folder)/"in.png", Path(folder)/"out.png"
-        alpha = image.convert("RGBA").getchannel("A") if image.has_transparency_data else None
-        image.convert("RGB").save(source, compress_level=1)
+        alpha = _write_source(image, source)
         if cancelled():
             raise InterruptedError("已取消 ImageSR 放大")
         task = dict(source=str(source),output=str(output),factor=factor,creativity=creativity,size=size)
         details = _infer(python, weights, identity, task, cancelled)
         if cancelled():
             raise InterruptedError("已取消 ImageSR 放大")
-        with Image.open(output) as generated:
-            if generated.size != size or generated.mode != "RGB":
-                raise ValueError("ImageSR 返回的尺寸或颜色模式不符")
-            result = generated.copy()
+        result = _read_result(output, size)
         if alpha is not None:
             result.putalpha(alpha if factor==1 else alpha.resize(size,Image.Resampling.LANCZOS))
         return result, {**details, "factor":factor, "creativity":creativity,

@@ -15,7 +15,7 @@ python -B tools/release/build_desktop.py
 
 [构建脚本](build_desktop.py)在首次直接打包时检查 Electron 运行文件，缺少时由已安装的 Electron 包获取并校验。随后核对协议、运行类型检查、构建界面，用 PyInstaller 冻结本机引擎，最后生成未签名的 Setup、免安装 ZIP、SHA-256 摘要和可直接启动的完整程序目录。默认位置为 `dist/desktop/PixelFlow-2.0.0-rc.1-win-x64/`。重复执行会[覆盖同名构建](#同名构建覆盖)。
 
-- 默认使用 NumPy。需要加速透明缩放时，**改用** `python -B tools/release/build_desktop.py --rustc rustc.exe`，也可给出编译器的绝对路径。Windows x64 可使用带标准库和配套链接器的 [Rust 官方独立工具链](https://forge.rust-lang.org/infra/other-installation-methods.html)。具体实现见[像素处理](../../native/README.md)。
+- 默认使用 NumPy 和 Pillow。要加速透明缩放、抠图内部保护、弱边裁切及 DLSS 透明度还原，使用 `python -B tools/release/build_desktop.py --rustc rustc.exe`，也可给出编译器的绝对路径。Windows x64 可使用带标准库和配套链接器的 [Rust 官方独立工具链](https://forge.rust-lang.org/infra/other-installation-methods.html)。[源码模式](../../native/README.md#源码模式启用)可以单独构建像素库。BEN3 独立验证程序及其运行库和模型不随安装包分发。
 - `--engine <目录>` 可复用同平台、相同源码版本的独立引擎。传入包含 `pixelflow-engine.exe` 的目录。构建脚本校验协议摘要，不检查其余源码版本。引擎改动后须重新冻结。`--engine` 和 `--rustc` 二选一。
 - 默认使用 `--edition standard`，只读取 [config.py](../../config.py) 的公开产品信息。所有发行版共用 `APP_VERSION`。修改版本后直接打包即可，桌面构建会同步 `desktop/package.json` 和 `desktop/package-lock.json` 的项目版本，已一致时不写文件。打包器在构建后重读并核对项目版本和产品版本。更新内容仍需手动写入[版本日志](../../resources/CHANGELOG.md)。
 - 安装包内的 `resources/app/LICENSE` 和「关于 → 版本信息 → 软件许可协议」均来自[根目录许可](../../LICENSE)。程序根目录的 `LICENSE` 属于 Electron。前端依赖声明位于 `resources/licenses`，冻结依赖的版本和许可位于 `resources/engine/licenses`。模型权重、推理环境、DLSS 运行时及本地配置不随包分发。

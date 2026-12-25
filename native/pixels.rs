@@ -1,6 +1,8 @@
-//! 可选的透明缩放内核。仅处理预乘和反预乘，缩放仍使用 Pillow。
+//! 透明缩放、蒙版和放大图通道的可选内核。重采样仍使用 Pillow。
 //! 独立编译 rustc --edition=2021 -O --crate-type cdylib pixels.rs
 use std::slice;
+mod matting_pixels;
+mod upscale_pixels;
 
 /// # Safety
 /// The caller provides non-overlapping contiguous buffers for n RGBA inputs

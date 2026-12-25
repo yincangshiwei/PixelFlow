@@ -48,7 +48,7 @@ PixelFlow 是一款在本机批量处理图片的桌面工具。把一组商品�
 
 [Vue 3 + TypeScript 界面](desktop/renderer/)通过 [preload](desktop/preload/index.mts) 调用 [Electron 主进程](desktop/main/index.mts)。主进程负责文件选择、路径授权和覆盖确认，通过标准输入输出与 [Python 引擎](engine/)交换 JSON 消息。引擎负责预览、规划输出、调度批次与工作流、写入成片和恢复任务。
 
-图像处理复用 Pillow 和 NumPy，RAW 由 rawpy 解码。AI 抠图在独立 Python 环境中运行，透明缩放可选用 [Rust 像素库](native/README.md)加速。详见[技术文档](TECHNICAL.md)和[消息协议](contracts/README.md)。
+图像处理复用 Pillow 和 NumPy，RAW 由 rawpy 解码。AI 抠图在独立 Python 环境中运行。透明缩放、内部保护、透明裁边和 DLSS 透明通道还原可选用 [Rust 像素库](native/README.md)加速。详见[技术文档](TECHNICAL.md)和[消息协议](contracts/README.md)。
 
 ## 项目结构
 

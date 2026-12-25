@@ -4,12 +4,51 @@
 
 ## 透明像素缩放
 
-当前 Rust 实现仅覆盖[透明图处理](../docs/features/transparent.md)中的两步计算。[图像处理器](../core/image_processor.py)调用[像素库](pixels.rs)的 `premultiply` 将 RGB 乘以透明度，Pillow 分别缩放颜色和 Alpha，再由 `unpremultiply` 还原 RGBA。裁剪框、主体放置、JPG 铺底和透明副本沿用 Python 逻辑。同尺寸直接复制，完全不透明时走普通缩放，两者都跳过 Rust。
+[图像处理器](../core/image_processor.py)调用[像素库](pixels.rs)的 `premultiply` 将 RGB 乘以透明度，Pillow 分别缩放颜色和 Alpha，再由 `unpremultiply` 还原 RGBA。同尺寸直接复制，完全不透明时走普通缩放，两者都跳过预乘和反预乘。
 
-[Python 调用层](../core/rust_pixels.py)使用 `ctypes` 加载库。源码运行默认使用 NumPy。Windows x64 冻结版首次需要透明缩放时，检查引擎内的 `_internal/pixelflow_native/pixels.dll`，进程内缓存选择结果。
+[Python 调用层](../core/rust_pixels.py)使用 `ctypes` 加载库。源码运行默认使用 NumPy 和 Pillow。Windows x64 冻结版首次需要原生像素计算时，检查引擎内的 `_internal/pixelflow_native/pixels.dll`，进程内缓存选择结果。
 
-- 加载时遍历 256 个通道值和 256 个 Alpha 值的组合，核对预乘、反预乘、全透明像素和饱和截断。缺库、路径检查不通过、缺少导出函数或加载自检失败时采用 NumPy。
-- 已加载的原生函数返回失败时，调用层抛出异常交由任务处理。排查时先区分加载阶段的回退与执行阶段的失败。更换库后需重启引擎再验证。
+- 加载时遍历 256 个通道值和 256 个 Alpha 值的组合，核对预乘、反预乘、全透明像素和饱和截断，另查封闭孔、斜向开口、弱边和放大图透明度。缺库、路径检查不通过、缺少入口或自检失败时使用 NumPy 和 Pillow。
+- 已加载的原生函数返回失败时，蒙版和缩放操作报错。DLSS 的透明度还原可以利用独立的原始 Alpha 完整重算，改用 Pillow。更换库后需重启引擎。
+
+## 公共图像计算
+
+- [内部保护与裁边](matting_pixels.rs)复用八连通扫描。内部保护从外部背景开始标记，按原半径向内收缩，保留模型软边。贴边弱像素需要判断连通性时才扫描，普通图继续用行列投影。
+- [高清放大](upscale_pixels.rs)在 DLSS 输出帧尺寸相符时原地还原 Alpha，仅在开启保护时清空全透明像素的隐藏颜色。需要调整尺寸时先按原顺序重采样。ImageSR 直接在现有 Pillow 路径减少 RGB 和 Alpha 复制，保留原始透明度和 Lanczos 算法。
+- [BEN3 推理验证程序](inference/README.md)单独构建和测量，不属于像素库。
+
+## 源码模式启用
+
+Windows x64，在项目根目录执行以下 PowerShell 命令。用开发环境的 Python，`--rustc` 可换成本机编译器绝对路径。构建脚本先在临时目录编译和自检，再替换项目的 `build/native/pixels.dll`。替换前关闭正在使用该库的引擎。
+
+```powershell
+python -B tools/release/build_pixels.py --rustc rustc.exe
+$env:PF_DEV_PIXELS = '1'
+python -B -c "from core.rust_pixels import bundled_pixels; assert bundled_pixels() is not None"
+npm.cmd --prefix desktop start
+```
+
+该开关只对当前终端新启动的源码进程生效。改为 `0` 并重启即可恢复基准实现。开发模式不接受任意 DLL 路径，冻结版始终忽略此开关。
+
+以下命令分别对照内部保护和裁边、高清放大像素处理，结果写入 `build/acceptance/matting-pixels.json` 和 `upscale-pixels.json`。放大测试使用合成帧，不包含模型推理。
+
+```powershell
+python -B tools/acceptance/matting_pixels.py --rust build/native/pixels.dll
+python -B tools/acceptance/upscale_pixels.py --rust
+```
+
+### 2.0.0-rc.4 定版后实测
+
+Windows x64，使用固定合成图，各路径分进程测量。表中列出代表用例的中位耗时和进程峰值工作集。8 组蒙版和裁边、2 组 DLSS 帧和 4 组 ImageSR 读写的像素摘要及适用的裁框一致。
+
+| 处理环节 | 原耗时 → 优化后（毫秒） | 峰值工作集（MiB） |
+| --- | ---: | ---: |
+| 4K 抠图内部保护，含合成 | 242.95 → 49.75 | 165.9 → 165.4 |
+| 贴边弱像素裁切 | 63.49 → 15.51 | 123.2 → 105.5 |
+| DLSS 输出帧还原 Alpha 并保护全透明区 | 50.55 → 7.99 | 211.7 → 93.4 |
+| ImageSR RGBA 2× 输入输出，成品 4K | 85.41 → 76.13 | 116.3 → 84.9 |
+
+无像素库时，DLSS 同一合成帧的 Pillow 路径为 16.50 毫秒、116.6 MiB。ImageSR 的改动只涉及传递图片，装不装像素库都能生效。另用 256 × 192 输入在 CUDA 上对照 ImageSR 2× 结果，输出一致。DLSS 未进行真实显卡推理。
 
 ## 接入新的计算内核
 

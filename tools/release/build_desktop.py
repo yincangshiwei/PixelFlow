@@ -76,7 +76,8 @@ def python_notices(engine):
     (dest/"versions.txt").write_text("\n".join(versions)+"\n",encoding="utf-8")
 
 
-def build_pixels(engine, rustc):
+def compile_pixels(dest, rustc):
+    """开发与发行共用同一编译、跨进程加载和像素自检步骤。"""
     if sys.platform!="win32" or platform.machine().lower() not in ("amd64","x86_64"):
         raise RuntimeError("可选像素库当前只在 Windows x64 构建")
     compiler = shutil.which(str(rustc))
@@ -88,14 +89,19 @@ def build_pixels(engine, rustc):
     linker = compiler.parent.parent/"lib/rustlib/x86_64-pc-windows-gnu/bin/self-contained"
     if (linker/"x86_64-w64-mingw32-gcc.exe").is_file():
         env_path = str(linker)+os.pathsep+env_path
-    dest = engine.parent/"rust"
-    dest.mkdir()
     output = dest/"pixels.dll"
     launch(compiler,"--version",PATH=env_path)
     launch(compiler,"--edition=2021","-O","-C","strip=symbols","-C","panic=abort",
            "--crate-type","cdylib",ROOT/"native/pixels.rs","-o",output,cwd=dest,PATH=env_path)
     launch(sys.executable,"-B","-c","import sys; from core.rust_pixels import RustPixels; RustPixels(sys.argv[1])",
            output)
+    return output, compiler, env_path
+
+
+def build_pixels(engine, rustc):
+    dest = engine.parent/"rust"
+    dest.mkdir()
+    output, compiler, env_path = compile_pixels(dest, rustc)
     bundled = engine/"_internal/pixelflow_native"
     bundled.mkdir()
     shutil.copyfile(output,bundled/"pixels.dll")
@@ -428,7 +434,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     source=parser.add_mutually_exclusive_group()
     source.add_argument("--engine",type=Path,help="复用本机已冻结的 pixelflow-engine 文件夹")
-    source.add_argument("--rustc",type=Path,help="可选。用指定的 rustc 构建 Windows x64 透明像素库，省略时使用 NumPy")
+    source.add_argument("--rustc",type=Path,help="可选。用指定的 rustc 构建 Windows x64 像素库，省略时使用基准实现")
     parser.add_argument("--dest",type=Path,default=ROOT/"dist/desktop")
     parser.add_argument("--tag",default="release")
     parser.add_argument("--edition",default="standard",help="私有发行配置中的标识，默认 standard 只读取公开配置")

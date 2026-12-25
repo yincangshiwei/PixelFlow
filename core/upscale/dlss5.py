@@ -1,7 +1,7 @@
 """DLSS5 引擎实现 —— 尺寸规划、多趟放大、会话池、Alpha 保留。
 
-只用 Pillow + 标准库：像素走 ``Image.tobytes()/frombytes()``，
-运动矢量是全零字节串，因此**不需要 numpy / opencv**。
+多趟之间直接传递 RGBA 缓冲。最后一帧可由像素库还原 Alpha，
+无库时使用 Pillow。运动矢量为全零字节串。
 
 相对社区已有实现（DLSS5 便携包）的优化点：
 1. **多趟放大**：参考实现最高只有 3×；本模块把目标倍数拆成多趟，每趟送入 DLSS 的
@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import itertools
+import logging
 import math
 import threading
 import time
@@ -372,11 +373,7 @@ def _release_session(entry: _PoolEntry, *, ok: bool) -> None:
 # ══════════════════════════════════════════════════════════════
 
 def _to_rgba(img: Image.Image) -> Image.Image:
-    if img.mode == "RGBA":
-        return img
-    if img.mode in ("RGB", "L", "LA", "P", "CMYK", "I", "F"):
-        return img.convert("RGBA")
-    return img.convert("RGBA")
+    return img if img.mode == "RGBA" else img.convert("RGBA")
 
 
 def _fit_rgba(img: Image.Image, width: int, height: int) -> Image.Image:
@@ -396,22 +393,37 @@ def _fit_rgba(img: Image.Image, width: int, height: int) -> Image.Image:
     return canvas
 
 
-def _protect_transparent(img: Image.Image) -> Image.Image:
-    """把 Alpha=0 区域的 RGB 归零，避免有损格式在透明边缘产生脏色。"""
-    if img.mode != "RGBA":
-        return img
-    r, g, b, a = img.split()
-    mask = a.point(lambda v: 255 if v == 0 else 0)
-    if not mask.getextrema()[1]:
-        return img
-    black = Image.new("L", img.size, 0)
-    return Image.merge(
-        "RGBA",
-        (Image.composite(black, r, mask),
-         Image.composite(black, g, mask),
-         Image.composite(black, b, mask),
-         a),
-    )
+def _put_alpha(img: Image.Image, alpha: Image.Image, protect: bool) -> Image.Image:
+    """仅修改新生成的图。只清理完全透明像素，保留半透明边缘的颜色。"""
+    img.putalpha(alpha)
+    if protect:
+        img.paste((0, 0, 0, 0), mask=alpha.point([255] + [0] * 255, "1"))
+    return img
+
+
+def _frame_image(frame: bytes | bytearray, size: tuple[int, int]) -> Image.Image:
+    return Image.frombuffer("RGBA", size, frame, "raw", "RGBA", 0, 1)
+
+
+def _finish_frame(frame: bytearray, frame_size: tuple[int, int], size: tuple[int, int],
+                  alpha: Image.Image | None, protect: bool) -> Image.Image:
+    """仅在实际输出尺寸匹配时原地还原。奇数输入仍按原顺序先缩放再加 Alpha。"""
+    if frame_size != size:
+        result = _frame_image(frame, frame_size).resize(size, Image.Resampling.LANCZOS)
+        return result.convert("RGB") if alpha is None else _put_alpha(result, alpha, protect)
+    if alpha is None:
+        return _frame_image(frame, size).convert("RGB")
+    if isinstance(frame, bytearray):
+        from core.rust_pixels import bundled_pixels
+
+        backend = bundled_pixels()
+        if backend is not None:
+            try:
+                backend.restore_upscale_alpha(frame, alpha.tobytes(), protect)
+                return _frame_image(frame, size)
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                logging.getLogger("engine.pixels").warning("高清放大 Alpha 还原改用 Pillow", exc_info=True)
+    return _put_alpha(Image.frombytes("RGBA", size, frame), alpha, protect)
 
 
 def _placeholder_upscale(img: Image.Image, out_w: int, out_h: int) -> Image.Image:
@@ -469,13 +481,10 @@ def upscale_image(
     if placeholder:
         executed, out_w, out_h, truncated, achieved = resolve_plan(src_w, src_h, params)
         rgba = _to_rgba(img)
-        alpha = rgba.split()[-1] if rgba.mode == "RGBA" else None
+        alpha = rgba.getchannel("A")
         result = _placeholder_upscale(rgba.convert("RGB"), out_w, out_h)
-        if alpha is not None:
-            result = result.convert("RGBA")
-            result.putalpha(alpha.resize((out_w, out_h), resample=Image.Resampling.LANCZOS))
-            if params.get("protect_transparent"):
-                result = _protect_transparent(result)
+        _put_alpha(result, alpha.resize((out_w, out_h), Image.Resampling.LANCZOS),
+                   bool(params.get("protect_transparent")))
         return result, {
             "engine": ENGINE_ID,
             "backend": "placeholder(LANCZOS)",
@@ -499,12 +508,12 @@ def upscale_image(
     has_alpha = img.mode in ("RGBA", "LA", "PA") or (
         img.mode == "P" and "transparency" in getattr(img, "info", {})
     )
-    src_alpha = rgba.split()[-1] if has_alpha else None
+    src_alpha = rgba.getchannel("A") if has_alpha else None
 
     gpu_text = av.gpu.display if av.gpu is not None else "未知 GPU"
     pass_details: list[str] = []
     verified = False
-    cursor = rgba
+    frame = None
     cur_w, cur_h = src_w, src_h
 
     for i, mode in enumerate(executed):
@@ -522,14 +531,21 @@ def upscale_image(
         session = entry.session
         ok = False
         try:
-            feed = _fit_rgba(cursor.convert("RGBA"), session.render_width, session.render_height)
-            out_bytes = session.process_frame(
+            if frame is not None and (cur_w, cur_h) == (session.render_width, session.render_height):
+                feed = frame
+            else:
+                cursor = rgba if frame is None else _frame_image(frame, (cur_w, cur_h))
+                feed = _fit_rgba(cursor, session.render_width, session.render_height).tobytes()
+                del cursor
+            frame = session.process_frame(
                 index=entry.sent,
-                rgba=feed.tobytes(),
+                rgba=feed,
                 reset=True,
                 pts=entry.sent,
             )
-            result = Image.frombytes("RGBA", (p_out_w, p_out_h), out_bytes)
+            del feed
+            if len(frame) != p_out_w * p_out_h * 4:
+                raise DLSS5Error("DLSS5 返回的帧长度与输出尺寸不符")
             if i == len(executed) - 1:
                 # 只在最后一趟做 feature-18 校验（会话可能被复用，日志证据累积）
                 session.verify_feature_18()
@@ -549,24 +565,13 @@ def upscale_image(
             f"第{i + 1}趟 {DLSS5_MODE_NAME.get(mode, mode)}: "
             f"{cur_w}×{cur_h} → {p_out_w}×{p_out_h}"
         )
-        cursor = result
         cur_w, cur_h = p_out_w, p_out_h
 
-    out_img = cursor
-    if out_img.size != (out_w, out_h):
-        out_img = out_img.resize((out_w, out_h), resample=Image.Resampling.LANCZOS)
-
     # Alpha：DLSS 不处理透明通道，用原图 Alpha 放大后覆盖（与上游一致）
-    if src_alpha is not None:
-        if out_img.mode != "RGBA":
-            out_img = out_img.convert("RGBA")
-        out_img.putalpha(
-            src_alpha.resize((out_w, out_h), resample=Image.Resampling.LANCZOS)
-        )
-        if params.get("protect_transparent"):
-            out_img = _protect_transparent(out_img)
-    elif out_img.mode == "RGBA":
-        out_img = out_img.convert("RGB")
+    assert frame is not None
+    size = (out_w, out_h)
+    alpha = src_alpha.resize(size, Image.Resampling.LANCZOS) if src_alpha is not None else None
+    out_img = _finish_frame(frame, (cur_w, cur_h), size, alpha, bool(params.get("protect_transparent")))
 
     detail = {
         "engine": ENGINE_ID,

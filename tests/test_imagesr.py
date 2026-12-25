@@ -159,6 +159,13 @@ class ImageSrDeviceTests(unittest.TestCase):
         return imagesr._infer("python", "weights", {"device":mode, "cpu":cpu, "cuda":True},
                               {"size":(512,384)}, cancelled)
 
+    def test_only_matching_environment_and_weight_versions_reuse_the_worker(self):
+        self.request.return_value = dict(device="GPU")
+        for env, model in (("a","1"), ("a","1"), ("b","1"), ("b","2"), ("b","2")):
+            identity = dict(device="auto", cpu=True, cuda=True, files={"python":env, "weights":model})
+            imagesr._infer("python", "weights", identity, {"size":(512,384)}, lambda: False)
+        self.assertEqual(self.modes, ["auto"] * 3)
+
     def test_oom_uses_offload_before_cpu_and_reuses_it_until_device_change(self):
         hybrid = dict(device="GPU", offload=True, peak_vram_mib=1100)
         self.request.side_effect = [dict(error="OOM", oom=True, fallback_cpu=True),
@@ -246,6 +253,28 @@ class ImageSrAssetsTests(unittest.TestCase):
             self.model.download(self.progress)
         self.open_url.assert_not_called()
         self.assertFalse(self.model.model.exists())
+
+    def test_snapshot_uses_verified_versions_once_and_rejects_changed_files(self):
+        self.environment()
+        self.model.model.mkdir(parents=True)
+        weight = self.model.model / assets.WEIGHT
+        weight.write_bytes(self.payload)
+        self.model.verify_model(self.progress)
+        rt = Runtime(self.root)
+        rt.isolated = True
+        with patch.object(rt.imagesr, "versions", wraps=rt.imagesr.versions) as versions:
+            files = rt.snapshot("upscale", {"engine":"imagesr"})["files"]
+            self.assertEqual(versions.call_count, 2)
+        self.assertEqual(files, {**self.model.versions(False), **self.model.versions(True)})
+        for path in (weight, self.model.python):
+            with self.subTest(path=path), patch.object(imagesr, "shutdown") as release:
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "ImageSR"):
+                    rt.require_upscale("imagesr")
+                release.assert_called_once_with()
+                if path == weight:
+                    weight.write_bytes(self.payload)
+                    self.model.verify_model(self.progress)
 
     def test_legacy_cuda_environment_and_new_device_metadata_follow_shared_setting(self):
         self.environment()

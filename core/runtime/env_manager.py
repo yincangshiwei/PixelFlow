@@ -2075,9 +2075,12 @@ class RuntimeManager:
             return _normalize_check_names(list(meta.env_check_packages))
         return _normalize_check_names(list(meta.env_packages))
 
-    def model_imports(self, model_id: str) -> list[str]:
-        """把注册表中的安装名称转换成隔离进程实际导入的模块名。"""
-        return [_import_name_for(name) for name in self.resolve_required_packages(model_id)]
+    def model_imports(self, model_id: str, *, inference: bool = False) -> list[str]:
+        """安装和诊断检查完整清单。推理只预检基础依赖，其余由各模型按需导入。"""
+        names = [_import_name_for(name) for name in self.resolve_required_packages(model_id)]
+        if inference:
+            return [name for name in names if name in {"torch", "PIL", "numpy", "safetensors"}]
+        return names
 
     def check_packages_in_python(
         self,

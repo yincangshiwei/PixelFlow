@@ -55,60 +55,27 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     import torch
     from transformers import AutoModelForImageSegmentation
 
-    candidates: list[Path] = []
-    wdir = Path(weights_dir) if weights_dir else None
     wfile = require_checkpoint(weights_file) if weights_file else None
-    model = None
-    options = {}
-    if wfile is not None:
-        if wfile.name in ("model.safetensors", "pytorch_model.bin"):
-            # 同目录可能同时包含两种格式，不能让 transformers 自行改选。
-            candidates.append(wfile.parent)
+    if wfile is not None and wfile.name not in ("model.safetensors", "pytorch_model.bin"):
+        # 重命名的文件须按精确路径加载，不能让目录里的同名标准权重取代它。
+        from transformers import AutoConfig
+        config = AutoConfig.from_pretrained(
+            str(wfile.parent), trust_remote_code=True, local_files_only=True
+        )
+        model = load_checkpoint(
+            AutoModelForImageSegmentation.from_config(config, trust_remote_code=True), wfile
+        )
+    else:
+        directory = Path(weights_dir) if weights_dir else None
+        options = {}
+        if wfile is not None:
+            directory = wfile.parent
             options["use_safetensors"] = wfile.name == "model.safetensors"
-        else:
-            from transformers import AutoConfig
-            config = AutoConfig.from_pretrained(
-                str(wfile.parent), trust_remote_code=True, local_files_only=True
-            )
-            model = load_checkpoint(
-                AutoModelForImageSegmentation.from_config(config, trust_remote_code=True), wfile
-            )
-    elif wdir and wdir.is_dir():
-        candidates.append(wdir)
-    last_err: Exception | None = None
-    for path in candidates:
-        # 目录内需有 config + 权重，供 trust_remote_code 本地加载
-        if not (path / "config.json").is_file() and not any(path.glob("*.safetensors")):
-            if not any(path.glob("*.bin")):
-                continue
-        try:
-            model = AutoModelForImageSegmentation.from_pretrained(
-                str(path),
-                trust_remote_code=True,
-                local_files_only=True,
-                **options,
-            )
-            break
-        except Exception as e:
-            last_err = e
-            model = None
-            try:
-                # 本地标记不完整时再试（允许补全缓存，一般仍用本地文件）
-                model = AutoModelForImageSegmentation.from_pretrained(
-                    str(path),
-                    trust_remote_code=True,
-                    **options,
-                )
-                break
-            except Exception as e2:
-                last_err = e2
-                model = None
-
-    if model is None:
-        detail = f"（{last_err}）" if last_err else ""
-        raise RuntimeError(
-            "未找到可用 RMBG-2.0 权重目录（需要 model.safetensors + config.json 等）"
-            + detail
+        if directory is None or not directory.is_dir():
+            raise RuntimeError("未找到可用 RMBG-2.0 权重目录（需要 model.safetensors + config.json 等）")
+        # Transformers 原生管理空参数和权重映射。仅加载一次，保留本地失败原因。
+        model = AutoModelForImageSegmentation.from_pretrained(
+            str(directory), trust_remote_code=True, local_files_only=True, **options
         )
 
     model.to(device).eval()

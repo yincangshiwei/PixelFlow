@@ -96,6 +96,14 @@ test('工具搜索优先匹配当前译名、中文原名和快捷入口的参�
   assert.equal(searchTools('Batch rename',en)[0].id,'sequence')
 })
 
+test('本地模型搜索涵盖抠图和高清放大，量化模型定位至 ImageSR',()=>{
+  for(const query of ['本地模型','local model']){
+    const matches=searchTools(query,en).map(tool=>tool.id)
+    assert.ok(matches.includes('matting')&&matches.includes('upscale'),query)
+  }
+  assert.equal(searchTools('W4A8',en)[0]?.id,'upscale')
+})
+
 test('加载和释放抠图模型的关键词定位 AI 抠图',()=>{
   for(const query of ['加载模型','释放模型','load model','release model','BEN3 CUDA'])
     assert.equal(searchTools(query,en)[0]?.id,'matting',query)

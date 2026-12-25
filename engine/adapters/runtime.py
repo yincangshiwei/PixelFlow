@@ -112,6 +112,18 @@ class Runtime:
                     "report":report, "torch_guide":TORCH_SETUP_GUIDE,
                     "job":{**self.job, "events":list(self._events)} if self.job else None}
 
+    def _release_imagesr(self):
+        if self.isolated:
+            from core.upscale import imagesr
+            imagesr.shutdown()
+
+    def _release_dlss(self):
+        if self.isolated:
+            from core.upscale import dlss5, hardware_gate, upscale_settings
+            dlss5.shutdown_upscale_sessions()
+            upscale_settings.reset_cache()
+            hardware_gate.clear_cache()
+
     def _sync(self, changed: set[str] | None = None):
         s = self.settings
         rt = self.profile.parent/"runtime_settings.json"
@@ -128,8 +140,7 @@ class Runtime:
             from core.matting.model_manager import get_matting_manager
             from core.matting.inference import clear_model_cache, resident_matting_model
             from core.runtime.env_manager import get_runtime_manager
-            from core.upscale import hardware_gate, upscale_settings, dlss5, imagesr
-            # 维护任务不传 changed，仍完整释放。镜像、代理和放大选项与抠图会话无关。
+            # 写入型维护任务不传 changed，仍完整释放。设置保存只释放受影响的引擎。
             reset_matting = changed is None or bool(changed & {"python", "model", "device"})
             if changed and not reset_matting and changed.intersection(MATTING_MODELS):
                 # 预设和单图编辑可以使用非默认模型，按实际驻留的模型判断权重路径。
@@ -137,14 +148,14 @@ class Runtime:
                 reset_matting = bool(session and session["model"] in changed)
             if reset_matting:
                 clear_model_cache()
-            imagesr.shutdown()
-            dlss5.shutdown_upscale_sessions()
+            if changed is None or changed & {"python", "device"}:
+                self._release_imagesr()
+            if changed is None or changed & {"enginePath", "skipGpu", "placeholder"}:
+                self._release_dlss()
             for manager in (get_runtime_manager(),get_matting_manager()):
                 manager._settings = manager._load_settings()
             if reset_matting:
                 get_runtime_manager().invalidate_caches(all_=True)
-            upscale_settings.reset_cache()
-            hardware_gate.clear_cache()
 
     def update(self, patch):
         if self.busy:
@@ -197,7 +208,7 @@ class Runtime:
                 fallback = describe_error(restore, action="恢复原配置时也发生错误，请重启后核对设置")
                 raise OSError(detail+"\n"+fallback) from exc
             raise
-        if {"enginePath","skipGpu"} & patch.keys():
+        if {"enginePath","skipGpu"} & changed:
             self.scan.pop("dlss",None)
         return self.get()
 
@@ -220,17 +231,34 @@ class Runtime:
             raise ValueError("正在维护环境，请等待任务结束")
         return self._check_model(model, self.settings)
 
+    def _dlss_snapshot(self, bundle=None):
+        checked = self.scan.get("dlss", {})
+        files = checked.get("files", ())
+        if (not checked.get("ready") or not checked.get("verified") or not files
+                or any(f["match"] is not True for f in files)):
+            raise ValueError("请在高清放大引擎设置中校验本次运行时文件")
+        try:
+            versions = {f["path"]:current_version(f["path"]) for f in files}
+            paths_changed = bundle is not None and versions.keys() != {f.path for f in bundle.files}
+            if paths_changed or any(not f["version_id"] or f["version_id"] != versions[f["path"]] for f in files):
+                raise ValueError("放大运行时已变化，请重新校验")
+        except (OSError, ValueError):
+            self.scan.pop("dlss", None)
+            self._release_dlss()
+            raise
+        return {"backend":"DLSS5", "files":versions}
+
     def snapshot(self, feature, options):
         if feature == "upscale":
             if options.get("engine") == "imagesr":
-                return self.imagesr.snapshot(self.settings["device"])
+                try:
+                    return self.imagesr.snapshot(self.settings["device"])
+                except ValueError:
+                    self._release_imagesr()
+                    raise
             if self.settings["placeholder"]:
                 return {"backend":"LANCZOS"}
-            files = self.scan.get("dlss",{}).get("files",[])
-            versions = {f["path"]:current_version(f["path"]) for f in files}
-            if any(f["version_id"] != versions[f["path"]] for f in files):
-                raise ValueError("放大运行时已变化，请重新校验")
-            return {"backend":"DLSS5", "files":versions}
+            return self._dlss_snapshot()
         if feature == "transparent_image" and options.get("enable_matting"):
             model = options["matting_model"]
             state = self._model_info(model)
@@ -244,7 +272,7 @@ class Runtime:
         if engine=="imagesr":
             if self.busy or self.recovery_error or not self.isolated:
                 raise ValueError(self.recovery_error or "ImageSR 需要空闲的独立引擎进程")
-            self.imagesr.snapshot(self.settings["device"])
+            self.snapshot("upscale", {"engine":engine})
             return
         if self.settings["placeholder"]:
             return
@@ -254,12 +282,11 @@ class Runtime:
         if self.busy:
             raise ValueError("正在维护环境，请等待任务结束")
         try:
-            preflight({})
+            _, bundle = preflight({})
         except RuntimeError as exc:
             raise ValueError(str(exc)) from exc
-        checked = self.scan.get("dlss", {})
-        if not checked.get("ready") or not checked.get("verified") or any(f["match"] is False for f in checked.get("files",())):
-            raise ValueError("请在高清放大引擎设置中校验本次运行时文件")
+        # 单图应用只经过门禁，不会另建执行计划。
+        self._dlss_snapshot(bundle)
 
     def _progress(self, **row):
         with self._lock:
@@ -305,9 +332,12 @@ class Runtime:
     def _work(self, action, model):
         change = None
         try:
-            if action == "verify_imagesr" and self.isolated:
-                from core.upscale import imagesr
-                imagesr.shutdown()
+            if action == "verify_imagesr":
+                self._release_imagesr()
+            elif action == "verify":
+                # 原生会话池按路径复用，同目录更新运行库后校验通过也需要新进程。
+                self.scan.pop("dlss", None)
+                self._release_dlss()
             if action in WRITE:
                 self._sync()
                 change = MaintenanceChange(self.root,self.job)

@@ -64,6 +64,24 @@ def _init_torch(preference):
     return torch, "cpu"
 
 
+def _pipeline_loader():
+    """ImageSR 只有图像 Transformer 和 VAE，Diffusers 无需初始化文本模型支持。"""
+    if "transformers" not in sys.modules and "diffusers" not in sys.modules:
+        # 仅在独立进程首次导入时让 Diffusers 走无可选文本库的路径。
+        # 退出后恢复正常导入，实际装载和校验仍由原版量化加载器完成。
+        sys.modules["transformers"] = None
+        try:
+            from kandinsky_image_sr.quantization import load_quantized_pipeline
+            return load_quantized_pipeline
+        except ModuleNotFoundError as exc:
+            if (exc.name or "").split(".")[0] != "transformers":
+                raise
+        finally:
+            del sys.modules["transformers"]
+    from kandinsky_image_sr.quantization import load_quantized_pipeline
+    return load_quantized_pipeline
+
+
 def _prefer_offload(torch, size, *, loaded=False):
     # 单块峰值实测约 3.16 GiB。拼接归一化时累计图、权重、截断权重和商共 8 个 FP32 通道。
     width, height = size
@@ -197,7 +215,7 @@ def run():
             size = task.get("size", (1024, 1024))
             if pipeline is None:
                 torch, device = _init_torch(preference)
-                from kandinsky_image_sr.quantization import load_quantized_pipeline
+                load_quantized_pipeline = _pipeline_loader()
 
                 weights = Path(sys.argv[1])
                 if device == "cuda" and not offload:
@@ -206,7 +224,8 @@ def run():
                 if offload:
                     _enable_offload(torch, pipeline)
                 elif device == "cpu":
-                    pipeline.vae.float().to(memory_format=torch.channels_last)
+                    # 一次完成 BF16 → FP32 和通道布局转换，省去中间的整份 FP32 卷积权重。
+                    pipeline.vae.to(dtype=torch.float32, memory_format=torch.channels_last)
                 # Transformer 要求固定 1024 输出块。仅对 VAE 编解码分块，降低峰值。
                 pipeline.vae.enable_tiling()
                 pipeline.vae.tile_sample_min_size = 512

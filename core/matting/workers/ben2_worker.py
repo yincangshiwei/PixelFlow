@@ -26,16 +26,51 @@ BEN2 抠图子进程入口 —— 在模型独立 uv 环境中运行。
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 if __package__:
     from .ben_worker import _is_oom, _prepare_rgb, run_worker
-    from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from .pixelflow_checkpoint import load_checkpoint, require_checkpoint, try_assign_safetensors
     from .pixelflow_device import prepare_device
 else:  # 使用模型独立环境直接运行本脚本
     from ben_worker import _is_oom, _prepare_rgb, run_worker
-    from pixelflow_checkpoint import load_checkpoint, require_checkpoint
+    from pixelflow_checkpoint import load_checkpoint, require_checkpoint, try_assign_safetensors
     from pixelflow_device import prepare_device
+
+
+def _standard_layout(factory, directory: Path) -> bool:
+    # 锁定版本的 BEN_Base 不接收构造参数。扩展版和自定义配置交回 Hub 加载器解释。
+    params = getattr(factory, "_hub_mixin_init_parameters", None)
+    if (getattr(factory, "__module__", None) != "ben2.modeling_ben2"
+            or not isinstance(params, dict) or params.keys() != {"self"}
+            or getattr(factory, "_hub_mixin_inject_config", True)):
+        return False
+    config = directory / "config.json"
+    if not config.is_file():
+        return True
+    try:
+        values = json.loads(config.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (isinstance(values, dict) and values.get("torch_dtype", "float32") == "float32"
+            and values.keys() <= {"_name_or_path", "architectures", "version", "torch_dtype"})
+
+
+def _load_weights(factory, path: Path):
+    if path.suffix.lower() == ".safetensors" and _standard_layout(factory, path.parent):
+        # 只延迟参数分配。Swin 的位置索引、随机深度序列和正弦位置编码仍在 CPU 构造。
+        model = try_assign_safetensors(factory, path)
+        if model is not None:
+            return model
+    # Hub 的目录入口固定读取 model.safetensors。兼容加载也要沿用用户选中的文件。
+    if path.name == "model.safetensors":
+        return factory.from_pretrained(str(path.parent))
+    if path.suffix.lower() in (".pth", ".pt"):
+        model = factory()
+        model.loadcheckpoints(str(path))
+        return model
+    return load_checkpoint(factory(), path)
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
@@ -57,15 +92,7 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
             "未找到可用权重（需要 model.safetensors 或 BEN2_Base.pth）"
         )
 
-    # 目录形式的 from_pretrained 固定读取 model.safetensors。仅在确实选中它时使用。
-    if wfile.suffix.lower() in (".pth", ".pt"):
-        model = BEN_Base()
-        model.loadcheckpoints(str(wfile))
-    elif wfile.name == "model.safetensors":
-        model = BEN_Base.from_pretrained(str(wfile.parent))
-    else:
-        model = load_checkpoint(BEN_Base(), wfile)
-
+    model = _load_weights(BEN_Base, wfile)
     model.to(device).eval()
     # 固定 1024 输入，有利于 cuDNN 选算法
     try:

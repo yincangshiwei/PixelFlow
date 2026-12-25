@@ -41,12 +41,12 @@ class ImageSR:
             path = self.model_meta if weights else self.env_meta
             if not path.is_file() or path.stat().st_size > 65536:
                 return {}
-            versions = self.versions(weights)
             saved = json.loads(path.read_text(encoding="utf-8"))
+            versions = self.versions(weights)
             if not isinstance(saved, dict) or not all(versions.values()):
                 return {}
             if saved == versions:
-                return saved if weights else {"cuda": True, "cpu": True, "torch": ""}
+                return saved if weights else {"files": saved, "cuda": True, "cpu": True, "torch": ""}
             if (not weights and saved.get("files") == versions
                     and type(saved.get("cpu")) is bool and type(saved.get("cuda")) is bool
                     and (saved["cpu"] or saved["cuda"]) and isinstance(saved.get("torch"), str)):
@@ -56,12 +56,15 @@ class ImageSR:
         return {}
 
     def status(self, preference="auto"):
-        env, weights = self._verified(False), bool(self._verified(True))
+        return self._status(preference, self._verified(False), self._verified(True))
+
+    def _status(self, preference, env, weights):
         cuda, cpu = env.get("cuda", False), env.get("cpu", False)
+        exists = self.python.is_file()
         device = ""
         if sys.platform != "win32":
             detail = "ImageSR 当前仅支持 Windows"
-        elif not self.python.is_file():
+        elif not exists:
             detail = "请先安装 ImageSR 依赖"
         elif not env:
             detail = "请校验 ImageSR 环境"
@@ -73,16 +76,18 @@ class ImageSR:
             device = "cuda" if preference != "cpu" and cuda else "cpu"
             label = "CUDA" if device == "cuda" else "CPU（系统内存）"
             detail = f"已就绪 · ImageSR W4A8 · {label}" if weights else "请下载或校验 ImageSR 模型"
-        return dict(env_dir=str(self.env), default_dir=str(self.model), exists=self.python.is_file(),
-                    ready=bool(device), weights=weights, detail=detail, device=device,
+        return dict(env_dir=str(self.env), default_dir=str(self.model), exists=exists,
+                    ready=bool(device), weights=bool(weights), detail=detail, device=device,
                     cuda=cuda, cpu=cpu, torch=env.get("torch", ""))
 
     def snapshot(self, preference="auto"):
-        info = self.status(preference)
+        env, weights = self._verified(False), self._verified(True)
+        info = self._status(preference, env, weights)
         if not info["ready"] or not info["weights"]:
             raise ValueError(info["detail"])
+        # 会话身份只取本次通过校验的版本，避免二次读取时混入未经校验的新文件。
         return {"backend":"ImageSR W4A8", "device":preference, "cuda":info["cuda"], "cpu":info["cpu"],
-                "files":{**self.versions(False), **self.versions(True)}}
+                "files":{**env["files"], **weights}}
 
     def verify_model(self, progress):
         before = self.versions(True)

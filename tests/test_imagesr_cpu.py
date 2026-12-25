@@ -57,6 +57,50 @@ class ImageSrWorkerTests(unittest.TestCase):
             worker.run()
         return list(map(json.loads, replies.getvalue().splitlines()))
 
+    def test_loader_skips_optional_text_import_and_restores_it_before_weights(self):
+        sys.modules.pop("diffusers", None)
+        sys.modules.pop("transformers", None)
+        seen = []
+
+        def get_loader(_):
+            seen.append(sys.modules["transformers"])
+            return self.load
+
+        module = type("Quantization", (), {"load_quantized_pipeline": property(get_loader)})
+        sys.modules["kandinsky_image_sr.quantization"] = module()
+        self.assertIs(worker._pipeline_loader(), self.load)
+        self.assertEqual(seen, [None])
+        self.assertNotIn("transformers", sys.modules)
+        existing = sys.modules["transformers"] = object()
+        self.assertIs(worker._pipeline_loader(), self.load)
+        self.assertIs(sys.modules["transformers"], existing)
+        self.assertEqual(seen, [None, existing])
+
+    def test_loader_retries_only_if_the_optional_dependency_is_required(self):
+        sys.modules.pop("diffusers", None)
+        sys.modules.pop("transformers", None)
+        dependency = "transformers"
+        attempts = []
+
+        def get_loader(_):
+            attempts.append("transformers" in sys.modules)
+            if attempts[-1]:
+                raise ModuleNotFoundError(name=dependency)
+            return self.load
+
+        module = type("Quantization", (), {"load_quantized_pipeline": property(get_loader)})
+        sys.modules["kandinsky_image_sr.quantization"] = module()
+        self.assertIs(worker._pipeline_loader(), self.load)
+        self.assertEqual(attempts, [True, False])
+        self.assertNotIn("transformers", sys.modules)
+        dependency = "comfy_kitchen"
+        attempts.clear()
+        with self.assertRaises(ModuleNotFoundError) as error:
+            worker._pipeline_loader()
+        self.assertEqual(error.exception.name, dependency)
+        self.assertEqual(attempts, [True])
+        self.assertNotIn("transformers", sys.modules)
+
     def test_cpu_disables_cuda_reuses_pipeline_and_keeps_w4a8(self):
         with patch.object(os, "cpu_count", return_value=32):
             first, second = self.serve("cpu", count=2)
@@ -66,7 +110,8 @@ class ImageSrWorkerTests(unittest.TestCase):
         self.assertEqual(self.cuda.mock_calls, [])
         self.torch.set_num_threads.assert_called_once_with(12)
         self.load.assert_called_once_with(str(self.root), self.weights, "cpu")
-        self.pipeline.vae.float.return_value.to.assert_called_once_with(memory_format=self.torch.channels_last)
+        self.pipeline.vae.float.assert_not_called()
+        self.pipeline.vae.to.assert_called_once_with(dtype=self.torch.float32, memory_format=self.torch.channels_last)
         self.pipeline.vae.enable_tiling.assert_called_once()
         self.assertEqual(self.pipeline.vae.tile_sample_min_size, 512)
         self.assertEqual(self.pipeline.vae.tile_latent_min_size, 64)
@@ -87,6 +132,7 @@ class ImageSrWorkerTests(unittest.TestCase):
         self.assertEqual(self.cuda.reset_peak_memory_stats.call_count, 2)
         self.registry.use_backend.assert_not_called()
         self.pipeline.vae.float.assert_not_called()
+        self.pipeline.vae.to.assert_not_called()
 
     def test_previous_full_resolution_output_is_released_before_next_request(self):
         outputs = []
@@ -172,6 +218,7 @@ class ImageSrWorkerTests(unittest.TestCase):
         self.load.assert_called_once_with(str(self.root), self.weights, "cpu")
         enable.assert_called_once_with(self.torch, self.pipeline)
         self.pipeline.vae.float.assert_not_called()
+        self.pipeline.vae.to.assert_not_called()
         self.registry.use_backend.assert_not_called()
 
     def test_vram_budget_includes_normalization_and_padding(self):

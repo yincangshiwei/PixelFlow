@@ -5,17 +5,45 @@ from pathlib import Path
 
 if __package__:
     from .ben_worker import _prepare_rgb, run_worker
-    from .pixelflow_checkpoint import require_checkpoint
+    from .pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
     from .pixelflow_device import prepare_device
 else:
     from ben_worker import _prepare_rgb, run_worker
-    from pixelflow_checkpoint import require_checkpoint
+    from pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
     from pixelflow_device import prepare_device
+
+
+def _load_weights(checkpoint: Path, device: str):
+    import ben3
+
+    # 仅适配锁定的公开版。保留原包装器的键名转换、RoPE、设备精度和归一化逻辑。
+    package = getattr(ben3, "model", None)
+    base = getattr(package, "DPTSegmentation", None)
+    if (checkpoint.suffix.lower() == ".safetensors" and getattr(ben3, "__version__", "") == "0.1.0"
+            and isinstance(base, type) and getattr(package, "BEN3", None) is ben3.BEN3):
+        class InferenceNet(base):
+            def __init__(self):
+                with empty_parameters():
+                    super().__init__()
+
+            def load_state_dict(self, state_dict, strict=True, assign=False):
+                if not strict or assign:
+                    raise IncompatibleLayout
+                return assign_weights(self, state_dict, loader=super().load_state_dict)
+
+        # 独立子进程只构造一个模型。仅在该构造期间替换网络工厂，失败也要恢复。
+        package.DPTSegmentation = InferenceNet
+        try:
+            return ben3.BEN3(str(checkpoint), device=device)
+        except IncompatibleLayout:
+            pass
+        finally:
+            package.DPTSegmentation = base
+    return ben3.BEN3(str(checkpoint), device=device)
 
 
 def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
     device = prepare_device(device)
-    from ben3 import BEN3
 
     if weights_file:
         checkpoint = require_checkpoint(weights_file)
@@ -24,7 +52,7 @@ def _load_model(weights_dir: str | None, weights_file: str | None, device: str):
         checkpoint = next((p for p in candidates if p.is_file() and p.stat().st_size), None)
         if checkpoint is None:
             raise RuntimeError("未找到 ben3.safetensors 或 ben3.pth，请确认权重目录")
-    return BEN3(str(checkpoint), device=device), device
+    return _load_weights(checkpoint, device), device
 
 
 def _choose_mask(masks, scores, guide, native: int) -> int:

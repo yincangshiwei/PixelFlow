@@ -57,9 +57,9 @@ const available:Tool[]=[
   {id:'dedupe',fileTool:true,name:'图片查重',group:'文件管理',icon:CopyCheck,description:'查找重复图片和相似照片',keywords:'A02 去重 重图 连拍 相似图筛选'},
   page('transparent_image','图片制作',ScanLine,'AI 抠图、裁剪透明边缘与画布布局','去背景 裁边 透明 PNG 主体 九宫格 方向键'),
   page('image_overlay','图片制作',Layers,'叠加文字、图片和表格内容','水印 徽标 logo Excel 图层 拖动 方向键 微调'),
-  shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔 加载模型 释放模型 CUDA','transparent_image'),
+  shortcut('matting','AI 抠图',Scissors,'定位主体，分离背景','去背 去背景 BEN3 BEN2 RMBG 智能抠图增强 主体定位 漏抠 相框 内芯 保留主体内部区域 候选蒙版 遮罩 填孔 加载模型 释放模型 CUDA 本地模型','transparent_image'),
   shortcut('trim','裁剪透明边缘',Scan,'去掉透明素材周围的留白','透明裁边 Alpha','transparent_image'),
-  page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率 大图放大 内存估算 显存估算'),
+  page('upscale','智能工具',ScanSearch,'放大图片并保留透明区域','DLSS ImageSR 超分辨率 大图放大 内存估算 显存估算 本地模型 W4A8'),
   page('img2doc','文档工具',LayoutTemplate,'制作 PDF、PPTX 或 DOCX','图片转PDF 文档 Word PPT 页面元素 方向键 微调'),
   {id:'extract',name:'文档抽图',group:'文档工具',icon:FileSearch,description:'导入 PDF、DOCX 或 HTML 内嵌图',keywords:'提取图片'},
   {id:'workflow',name:'工作流',group:'工作流',icon:Workflow,description:'串联处理步骤与并行输出',keywords:'节点 自动化'}

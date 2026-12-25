@@ -120,6 +120,21 @@ def ones(n,device):
             with self.assertRaisesRegex(inference.MattingError, "no kernel image"):
                 inference._worker_device("ben2","cuda")
 
+    def test_inference_only_preloads_core_imports_and_preserves_full_diagnostics(self):
+        from core.matting import inference
+        with patch.dict(inference._verified_model_envs, clear=True), \
+                patch.object(inference, "get_runtime_manager", return_value=self.rt):
+            for model in ("ben2", "ben3", "rmbg2"):
+                with self.subTest(model=model):
+                    all_names = self.rt.model_imports(model)
+                    self.assertIn("torchvision", all_names)
+                    self.assertIn("ben3" if model == "ben3" else "modelscope", all_names)
+                    names = inference._worker_env(model, "cpu")["PF_MATTING_IMPORTS"]
+                    self.assertEqual(set(names.split(",")), {"torch", "numpy", "PIL", "safetensors"})
+                    self.assertEqual(self.rt.model_imports(model), all_names)
+                    inference._verified_model_envs[model] = True
+                    self.assertEqual(inference._worker_env(model, "cuda")["PF_MATTING_IMPORTS"], "")
+
     def test_cached_environment_still_requires_compatible_python(self):
         from core.matting import inference
         venv = self.rt.model_venv_dir("ben3")

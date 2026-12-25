@@ -257,7 +257,8 @@ def _worker_env(model_id: str, device: str) -> dict:
         env["CUDA_VISIBLE_DEVICES"] = "-1"
     with _verified_lock:
         verified = model_id in _verified_model_envs
-    env["PF_MATTING_IMPORTS"] = "" if verified else ",".join(get_runtime_manager().model_imports(model_id))
+    env["PF_MATTING_IMPORTS"] = "" if verified else ",".join(
+        get_runtime_manager().model_imports(model_id, inference=True))
     return env
 
 

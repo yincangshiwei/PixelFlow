@@ -24,6 +24,7 @@ from engine.adapters.layers import text_warnings
 from engine.features.documents import sorted_groups
 from engine.features.basic import for_size, size_count, size_suffix
 from engine.features.organize import normalize_rename, rename_stems
+from engine.features.transparent import restore_matting_options
 
 # 持久化清单的算法版本随不兼容的解码、处理或目录变更递增。
 ENGINE_VERSION = APP_VERSION+"/workflow-1"
@@ -218,7 +219,7 @@ class Planner:
                 step.resources[path] = current_version(path)
                 self.protected[path_key(Path(path))] = None
         elif kind not in SPECIAL:
-            options = self.features.normalize(kind,params)
+            options = self.features.normalize(kind,restore_matting_options(kind,params))
             if kind=="transparent_image":
                 opts = n["output"].get("options",{})
                 options["keep_matting"] = bool(n["output"]["enabled"] and opts.get("matting") and options["enable_matting"])

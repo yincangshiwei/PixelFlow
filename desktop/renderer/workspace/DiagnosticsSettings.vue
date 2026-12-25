@@ -51,7 +51,7 @@ void run('status')
      @change="run('verbose',($event.target as HTMLInputElement).checked)">
     <b>{{ $t('详细调试') }}</b>
    </label>
-   <p class="muted">{{ $t('默认记录运行异常。开启后还会记录引擎请求编号、方法、耗时和标准错误输出。重启后保留此设置，排查结束后建议关闭。') }}</p>
+   <p class="muted">{{ $t('抠图时自动记录硬件、资源占用和模型阶段。开启详细调试后还会记录引擎请求、耗时和标准错误输出。设置随重启保留，排查后建议关闭。') }}</p>
   </section>
   <section class="row spread">
    <div class="stack">

@@ -10,6 +10,7 @@ from time import monotonic
 from typing import Callable
 
 from core.processors.transparent_processor import TransparentImageProcessor
+from core.matting.trace import matting_context
 from engine.adapters.image_budget import image_cost
 from engine.adapters.memory import available_bytes
 from engine.adapters.resources import cpu_limit, memory_budget
@@ -112,8 +113,10 @@ class MattingPipeline:
         if not valid:
             return group
 
-        def predict(images, prepared):
-            with self.compute:
+        def predict(images, prepared, slots):
+            ids = [getattr(slot.target, "entry_id", slot.target if isinstance(slot.target, int) else None)
+                   for slot in slots]
+            with self.compute, matting_context(group_entries=ids):
                 if stop.is_set():
                     raise InterruptedError("抠图已取消")
                 # 等待读图期间，预览可能刚使用过其他模型。
@@ -124,7 +127,7 @@ class MattingPipeline:
                 return result
 
         try:
-            predictions = predict(sources, plans)
+            predictions = predict(sources, plans, valid)
             for slot, pair in zip(valid, predictions):
                 slot.pair = pair
         except Exception as exc:
@@ -134,7 +137,7 @@ class MattingPipeline:
             else:
                 for slot, source in zip(valid, sources):
                     try:
-                        slot.pair, = predict([source], None)
+                        slot.pair, = predict([source], None, [slot])
                     except Exception as single_error:
                         slot.error = single_error
         for source, slot in zip(sources, valid):

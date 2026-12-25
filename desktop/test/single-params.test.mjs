@@ -6,10 +6,12 @@ import {changedSingleParams} from '../renderer/domain/singleParams.ts'
 test('单图默认参数和停用的输入不会创建编辑',()=>{
   const p=singleDefaults('ben2')
   assert.equal(p.metadata_edit.enable_convert,false)
+  assert.equal(p.transparent_image.enable_matting,false)
+  assert.equal(p.transparent_image.matting_smart,true)
   for(const f of features)assert.equal(changedSingleParams(f,p),false,f)
   Object.assign(p.basic_process,{output_format:'jpg',quality:35,dpi:600,enable_rename:true})
   Object.assign(p.metadata_edit.fields.title,{value:'测试',source:'filename'})
-  Object.assign(p.transparent_image,{matting_refine:true,ben3_hypothesis:'2',matting_smart:true,
+  Object.assign(p.transparent_image,{matting_refine:true,ben3_hypothesis:'2',matting_smart:false,
     matting_protect_interior:true,jpg_background:'#FFFFFF'})
   p.upscale.quality=80
   p.upscale.engines.imagesr.factor='3'

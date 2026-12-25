@@ -73,7 +73,7 @@ async function chooseModel(event:Event){
   </div>
   <div class="matting-option">
    <label><input type="checkbox" v-model="p.matting_smart">{{ $t("智能抠图增强") }}</label>
-   <small v-if="p.enable_matting">{{ $t("自动定位主体，修正漏抠区域。") }}</small>
+   <small v-if="p.enable_matting">{{ $t("默认开启，自动定位主体并修正漏抠区域。") }}</small>
   </div>
   <div class="matting-option">
    <label><input type="checkbox" v-model="p.matting_protect_interior">{{ $t("保留主体内部区域") }}</label>

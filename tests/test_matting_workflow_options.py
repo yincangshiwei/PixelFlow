@@ -30,12 +30,37 @@ class MattingWorkflowOptions(LocalCase):
         params.pop("matting_smart", None)
         self.plan_flow()
         step = self.engine.workflows.prepared.steps[self.node["id"]]
-        preset = self.engine.presets.validate(params, legacy=True)["options"]
-        for options in (step.options, preset):
+        library = self.engine.presets
+        legacy = library.validate(params, legacy=True)["options"]
+        exported = library.validate(params)["options"]
+        state = library._read()
+        state["presets"]["旧配置"] = params
+        library._write(state)
+        saved = library.load("旧配置")["options"]
+        self.assertNotIn("matting_smart", library._read()["presets"]["旧配置"])
+        self.assertNotIn("matting_smart", params)
+        for options in (step.options, legacy, exported, saved):
             self.assertEqual(options["matting_model"], "ben2")
             self.assertEqual(options["ben3_hypothesis"], "auto")
             self.assertIs(options["matting_protect_interior"], False)
             self.assertIs(options["matting_smart"], False)
+
+    def test_new_defaults_and_explicit_choices(self):
+        library = self.engine.presets
+        fresh = library.load("default")["options"]
+        self.assertIs(fresh["enable_matting"], False)
+        self.assertIs(fresh["matting_smart"], True)
+        self.assertIs(library.save("新预设", {"enable_matting": True})["options"]["matting_smart"], True)
+        for smart in (False, True):
+            params = dict(self.node["params"], matting_smart=smart)
+            self.node["params"] = params
+            self.plan_flow()
+            step = self.engine.workflows.prepared.steps[self.node["id"]]
+            library.save("相框", params, overwrite=True)
+            for options in (step.options, library.peek("相框")["options"], library.validate(params)["options"],
+                            library.validate(params, legacy=True)["options"]):
+                self.assertIs(options["matting_smart"], smart)
+            self.assertIs(library.load("default")["options"]["matting_smart"], True)
 
     def test_malformed_options_rejected_before_output(self):
         for key, value in (("ben3_hypothesis", 0), ("ben3_hypothesis", "3"),
@@ -48,6 +73,21 @@ class MattingWorkflowOptions(LocalCase):
                     self.engine.presets.validate(params)
                 self.assertIn("透明图处理", self.plan_flow(error=True)["message"])
         self.assertFalse(self.out.exists())
+
+    def test_old_session_keeps_original_mask_on_resume(self):
+        from uuid import uuid4
+        from engine.adapters.sessions import Sessions
+        from engine.domain.batch import Session
+
+        self.plan("transparent_image", {"enable_matting": True})
+        plan = self.engine._plan
+        self.assertIs(plan.options.pop("matting_smart"), True)
+        job_id = uuid4().hex
+        self.engine.journal.open_job(job_id, reset_current=True)
+        sessions = Sessions(self.data, self.engine.journals)
+        sessions.save(Session(plan, jobs=[job_id]))
+        restored, = sessions.restore()
+        self.assertIs(restored.plan.options["matting_smart"], False)
 
     def test_saved_candidate_and_protection_reach_main_image_and_copy(self):
         params = dict(self.node["params"], matting_model="ben3", ben3_hypothesis="0",

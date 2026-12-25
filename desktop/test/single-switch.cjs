@@ -160,6 +160,7 @@ async function exercise(ctx){
        state.tool=file===files[0]?'transparent_image':'upscale'
        state.params.transparent_image.canvas_w=3000
        state.params.transparent_image.matting_model='ben2'
+       delete state.params.transparent_image.matting_smart
      }
    }
    localStorage.setItem(key,JSON.stringify(rows))
@@ -188,6 +189,7 @@ async function restored(ctx){
  await wait(()=>document.querySelector('.half .paper')?.dataset.width==='220')
  await openTool(p,'透明图处理')
  assert.equal(await history(),'1')
+ assert.equal(await label('智能抠图增强').isChecked(),false)
  assert.match(await q('.single-actions .summary').textContent(),/未保存/)
  await click('取消预览')
  await wait(()=>document.querySelector('.half .paper')?.dataset.width==='220')
@@ -195,6 +197,7 @@ async function restored(ctx){
  assert.equal(await history(),'0')
  await openTool(p,'透明图处理')
  await wait(()=>document.querySelector('.half .paper')?.dataset.width==='3000')
+ assert.ok(await label('智能抠图增强').isChecked())
  const result=path.join(home,'确认默认效果.png')
  await app.evaluate((_,target)=>global.testDialogs.unshift(target),result)
  await click('另存为')

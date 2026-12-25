@@ -32,11 +32,11 @@ from pathlib import Path
 if __package__:
     from .ben_worker import _is_oom, _prepare_rgb, run_worker
     from .pixelflow_checkpoint import load_checkpoint, require_checkpoint, try_assign_safetensors
-    from .pixelflow_device import prepare_device
+    from .pixelflow_device import prepare_device, stage
 else:  # 使用模型独立环境直接运行本脚本
     from ben_worker import _is_oom, _prepare_rgb, run_worker
     from pixelflow_checkpoint import load_checkpoint, require_checkpoint, try_assign_safetensors
-    from pixelflow_device import prepare_device
+    from pixelflow_device import prepare_device, stage
 
 
 def _standard_layout(factory, directory: Path) -> bool:
@@ -158,12 +158,15 @@ def _infer_one(
 ) -> dict:
     from PIL import Image
 
+    stage("ben2_read")
     with Image.open(input_path) as img:
         work = _prepare_rgb(img)
 
     # 边缘精炼会改 RGB，必须走完整 RGBA；mask-only 仅用于非 refine
     use_mask = bool(return_mask) and not bool(refine)
+    stage("ben2_infer", [work.size])
     result = model.inference(work, refine_foreground=bool(refine))
+    stage("write_mask")
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -209,6 +212,7 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
 
     set_random_seed(9)
 
+    stage("ben2_read")
     pil_rgbs = []
     sizes = []  # (w, h) 磁盘输入尺寸，mask 按此输出（主进程再放大到原图）
     out_paths = []
@@ -229,6 +233,7 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
         sizes.append((w, h))
         out_paths.append(Path(str(outp)))
 
+    stage("ben2_batch", sizes)
     use_fp16 = device == "cuda" and torch.cuda.is_available()
     tfm = img_transform if use_fp16 else img_transform32
     tensors = [tfm(im) for im in pil_rgbs]
@@ -251,6 +256,7 @@ def _infer_batch_masks(model, device: str, items: list[dict]) -> dict:
     if res.dim() == 3:
         res = res.unsqueeze(1)
 
+    stage("write_mask")
     results_meta = []
     for i, out in enumerate(out_paths):
         # sizes 为 PIL (width, height)

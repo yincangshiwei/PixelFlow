@@ -12,6 +12,7 @@ from time import monotonic
 from uuid import uuid4
 
 from core.diagnostics import describe_error
+from core.matting.trace import matting_context
 from .image_schedule import MattingPipeline, run_ordered
 from engine.domain.batch import Plan, Session
 from engine.features.registry import check_resources
@@ -207,10 +208,11 @@ class Batches:
                 if stop.is_set():
                     raise InterruptedError("本轮已停止")
                 check_resources(plan.resources)
-                return self._process(
-                    plan.feature_id, target, deepcopy(plan.options), confirm_overwrite=plan.policy.overwrite,
-                    cancelled=stop.is_set, **({"before_commit": gate} if gate else {}),
-                )
+                with matting_context(source="batch", job_id=ids["job_id"], entry_id=target.entry_id):
+                    return self._process(
+                        plan.feature_id, target, deepcopy(plan.options), confirm_overwrite=plan.policy.overwrite,
+                        cancelled=stop.is_set, **({"before_commit": gate} if gate else {}),
+                    )
 
             def settle(target, begin, result, exc):
                 key = target.entry_id
@@ -259,8 +261,9 @@ class Batches:
                                         before_commit=gate)
 
                 pipeline = MattingPipeline(self._features.compute, load, save)
-            run_ordered(targets, begin_item, process, settle, stop, parallel=parallel, level=level,
-                        feature=plan.feature_id, options=plan.options, matting=pipeline)
+            with matting_context(source="batch", job_id=ids["job_id"]):
+                run_ordered(targets, begin_item, process, settle, stop, parallel=parallel, level=level,
+                            feature=plan.feature_id, options=plan.options, matting=pipeline)
         except Exception as exc:
             logging.exception("批次调度失败")
             scheduling_error = describe_error(exc)

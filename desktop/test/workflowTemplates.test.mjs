@@ -30,9 +30,13 @@ test('同一官方模板重新加载生成独立节点，抠图读取本次模�
  const matte=flow=>flow.nodes.find(n=>n.kind==='transparent_image')
  const doc=flow=>flow.nodes.find(n=>n.kind==='img2doc')
  assert.equal(matte(first).params.matting_model,'ben2')
+ assert.equal(matte(first).params.matting_smart,true)
+ matte(first).params.matting_smart=false
  doc(first).params.count_per_page=9
  const next=template.create('ben3')
  assert.equal(matte(next).params.matting_model,'ben3')
+ assert.equal(matte(next).params.matting_smart,true)
+ assert.equal(matte(first).params.matting_smart,false)
  assert.equal(matte(first).params.matting_model,'ben2')
  assert.equal(doc(next).params.count_per_page,4)
  assert.equal(doc(first).params.count_per_page,9)

@@ -30,6 +30,13 @@ def jpg_background(options: dict) -> str:
     raise ValueError("JPG 无法保留透明度，请启用不透明画布、明确指定 JPG 底色或选择 PNG")
 
 
+def restore_matting_options(feature: str, raw: dict) -> dict:
+    """旧预设、工作流和续跑清单缺少智能增强字段时，保留原蒙版效果。"""
+    if feature == "transparent_image" and isinstance(raw, dict) and "matting_smart" not in raw:
+        return dict(raw, matting_smart=False)
+    return raw
+
+
 def normalize_options(raw: dict, *, legacy: bool = False) -> dict:
     """拒绝无效消息，避免旧控件的容错逻辑静默改变导出参数。"""
     from services.features.transparent_service import TransparentService
@@ -60,6 +67,8 @@ def normalize_options(raw: dict, *, legacy: bool = False) -> dict:
         values.setdefault("enable_layout", True)
         # 旧版缺省模型保留 BEN2，新草稿与桌面模型列表的首项一致。
         values.setdefault("matting_model", DEFAULT_MATTING_MODEL)
+    else:
+        values.setdefault("matting_smart", False)
     if "canvas_color" in values:
         parse = rgba_to_hex if legacy else _color
         values["canvas_color"] = parse(values["canvas_color"])

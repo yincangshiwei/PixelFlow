@@ -1,6 +1,8 @@
 import type {Transparent} from './catalog.ts'
 
-export const maskDefaults={ben3_hypothesis:'auto',matting_smart:false,matting_protect_interior:false}
+export const maskDefaults={ben3_hypothesis:'auto',matting_smart:true,matting_protect_interior:false}
+// 旧版保存的节点和单图草稿可能早于智能增强，缺字段时沿用当时的蒙版。
+export const legacyMaskDefaults={...maskDefaults,matting_smart:false}
 export const ben3Candidates=['0','1','2']
 
 export function setMattingModel(p:Transparent,model:string){

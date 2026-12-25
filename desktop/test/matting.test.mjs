@@ -7,13 +7,19 @@ import {packTemplate,unpackTemplate} from '../renderer/domain/workflowTemplate.t
 
 const draft=node=>({version:2,name:'相框',nodes:[node],edges:[]})
 
-test('普通草稿与旧工作流默认自动选择蒙版，不填充真实孔洞',()=>{
+test('新草稿和节点默认开启智能增强，保留原有 AI 开关和旧工作流效果',()=>{
  const p=defaults().transparent_image
  assert.equal(p.ben3_hypothesis,'auto')
- assert.equal(p.matting_smart,false)
+ assert.equal(p.enable_matting,false)
+ assert.equal(p.matting_smart,true)
  assert.equal(p.matting_protect_interior,false)
  const node=createNode('transparent_image',0,0)
- const before=structuredClone(node.params)
+ assert.equal(node.params.enable_matting,true)
+ assert.equal(node.params.matting_smart,true)
+ assert.deepEqual(parseFlow(draft(node)).nodes[0].params,node.params)
+ const before={...node.params,matting_smart:false}
+ node.params.matting_smart=false
+ assert.deepEqual(parseFlow(draft(node)).nodes[0].params,before)
  delete node.params.ben3_hypothesis
  delete node.params.matting_smart
  delete node.params.matting_protect_interior
@@ -53,10 +59,12 @@ test('切换模型保留共用开关，任务摘要仅列出已生效的选项',
  Object.assign(p,{ben3_hypothesis:'0',matting_protect_interior:true})
  assert.equal(mattingSummary(p),'')
  p.enable_matting=true
- assert.equal(mattingSummary(p),'BEN3 候选 0 保留内部')
- p.matting_smart=true
  assert.equal(mattingSummary(p),'BEN3 候选 0 智能增强 保留内部')
+ p.matting_smart=false
+ assert.equal(mattingSummary(p),'BEN3 候选 0 保留内部')
  setMattingModel(p,'ben2')
+ assert.equal(p.matting_smart,false)
+ p.matting_smart=true
  assert.equal(p.ben3_hypothesis,'auto')
  p.matting_refine=true
  assert.equal(mattingSummary(p),'BEN2 精炼 智能增强 保留内部')

@@ -7,12 +7,12 @@ if __package__:
     from . import pixelflow_ben3
     from .ben_worker import _prepare_rgb, run_worker
     from .pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
-    from .pixelflow_device import prepare_device
+    from .pixelflow_device import prepare_device, stage
 else:
     import pixelflow_ben3
     from ben_worker import _prepare_rgb, run_worker
     from pixelflow_checkpoint import IncompatibleLayout, assign_weights, empty_parameters, require_checkpoint
-    from pixelflow_device import prepare_device
+    from pixelflow_device import prepare_device, stage
 
 
 def _load_weights(checkpoint: Path, device: str):
@@ -71,16 +71,23 @@ def _choose_mask(masks, scores, guide, native: int) -> int:
     return best if quality[best] > quality[native] + 0.03 else native
 
 
-def _guided_masks(model, images, items, decisions):
+def _guided_masks(model, images, items, decisions, *, fast):
     import numpy as np
     from PIL import Image
 
     # 与项目锁定版本的 predict_masks 使用相同的输入归一化、双线性采样及 8 位取整。
     batch = model._rgb_arrays_to_tensor([np.asarray(image) for image in images])
-    candidates, logits = model.predict_hypotheses(batch)
+    stage("ben3_guided_fast" if fast else "ben3_guided_full", [im.size for im in images])
+    if fast:
+        candidates, logits = pixelflow_ben3.predict_guided(model, batch)
+    else:
+        candidates, logits = model.predict_hypotheses(batch)
     masks = []
     for i, image in enumerate(images):
         scores = np.asarray(logits[i].tolist())
+        if i == 0:
+            # 读取第一组评分已等待 GPU 完成网络计算，不为诊断额外同步。
+            stage("ben3_compare")
         native = chosen = int(scores.argmax())
         if path := items[i].get("guide"):
             with Image.open(path) as guide:
@@ -97,6 +104,7 @@ def _guided_masks(model, images, items, decisions):
 def _predict(model, items: list[dict], return_mask: bool, hypothesis: int | None = None) -> list[dict]:
     from PIL import Image
 
+    stage("ben3_read")
     images = []
     for item in items:
         if not item.get("input") or not item.get("output"):
@@ -106,18 +114,22 @@ def _predict(model, items: list[dict], return_mask: bool, hypothesis: int | None
 
     # 手动选择优先。混合批次中仅有引导图的图片需要复核，整批仍只推理一次。
     decisions = [{} for _ in items]
-    if (len(images) == 1 and (hypothesis is not None or not items[0].get("guide"))
-            and (hypothesis is None or (type(hypothesis) is int and 0 <= hypothesis <= 2))
-            and pixelflow_ben3.supported(model)):
+    fast = (len(images) == 1 and (hypothesis is None or (type(hypothesis) is int and 0 <= hypothesis <= 2))
+            and pixelflow_ben3.supported(model))
+    if hypothesis is None and any(item.get("guide") for item in items):
+        masks = _guided_masks(model, images, items, decisions, fast=fast)
+    elif fast:
+        stage("ben3_single_fast", [images[0].size])
         masks = [pixelflow_ben3.predict_one(model, images[0], hypothesis)]
-    elif hypothesis is not None:
-        masks = model.predict_masks(images, hypothesis=hypothesis)
-    elif any(item.get("guide") for item in items):
-        masks = _guided_masks(model, images, items, decisions)
     else:
-        masks = model.predict_masks(images)
+        stage("ben3_full", [im.size for im in images])
+        if hypothesis is None:
+            masks = model.predict_masks(images)
+        else:
+            masks = model.predict_masks(images, hypothesis=hypothesis)
     if len(masks) != len(images):
         raise RuntimeError("BEN3 返回的遮罩数量与输入不符")
+    stage("write_mask")
     results = []
     for item, image, array, decision in zip(items, images, masks, decisions):
         mask = Image.fromarray(array)

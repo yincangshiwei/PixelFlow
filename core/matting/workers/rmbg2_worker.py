@@ -39,10 +39,10 @@ from pathlib import Path
 
 if __package__:
     from .pixelflow_checkpoint import load_checkpoint, require_checkpoint
-    from .pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, worker_error
+    from .pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, runtime_info, stage, worker_error
 else:  # 使用模型独立环境直接运行本脚本
     from pixelflow_checkpoint import load_checkpoint, require_checkpoint
-    from pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, worker_error
+    from pixelflow_device import device_meta, is_oom as _is_oom, prepare_device, runtime_info, stage, worker_error
 
 # 与官方 README / BEN2 业务侧预缩放一致
 _INFER_SIZE = (1024, 1024)
@@ -131,11 +131,13 @@ def _predict_masks(model, device: str, pil_rgbs: list, transform) -> list:
     if not pil_rgbs:
         return []
 
+    stage("rmbg2_transform", [im.size for im in pil_rgbs])
     tensors = [transform(im) for im in pil_rgbs]
     batch = torch.stack(tensors, dim=0).to(device)
 
     try:
         with torch.inference_mode():
+            stage("rmbg2_infer")
             preds = model(batch)[-1].sigmoid().detach().cpu()
     except Exception as e:
         if _is_oom(e):
@@ -181,9 +183,11 @@ def _infer_one(
     # refine 保留协议位，RMBG2 无独立精炼实现
     _ = refine
 
+    stage("rmbg2_read")
     with Image.open(input_path) as img:
         work = _prepare_rgb(img)
     mask = _predict_masks(model, device, [work], transform)[0]
+    stage("write_mask")
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -230,6 +234,7 @@ def _infer_batch_masks(model, device: str, transform, items: list[dict]) -> dict
 
     masks = _predict_masks(model, device, pil_rgbs, transform)
 
+    stage("write_mask")
     results_meta = []
     for mask, out in zip(masks, out_paths):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -281,6 +286,7 @@ def _run_oneshot(args) -> int:
 
 def _run_serve(args) -> int:
     try:
+        stage("load_model")
         model, device, transform = _initialize(args)
     except Exception as e:
         print(f"RMBG2 worker error: {e}", file=sys.stderr)
@@ -289,6 +295,7 @@ def _run_serve(args) -> int:
         return 1
 
     ready = {"ok": True, "event": "ready"}
+    ready.update(runtime_info(device))
     ready.update(_device_meta(device))
     _emit(ready)
 

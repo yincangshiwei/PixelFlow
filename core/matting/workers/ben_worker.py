@@ -9,9 +9,9 @@ import traceback
 
 
 if __package__:
-    from .pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, worker_error
+    from .pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, runtime_info, stage, worker_error
 else:
-    from pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, worker_error
+    from pixelflow_device import device_meta as _device_meta, is_oom as _is_oom, runtime_info, stage, worker_error
 
 
 def _emit(obj: dict) -> None:
@@ -30,7 +30,7 @@ def _prepare_rgb(img):
 
 
 def _serve(name, model, device, infer_one, infer_batch_masks):
-    _emit({"ok": True, "event": "ready", **_device_meta(device)})
+    _emit({"ok": True, "event": "ready", **_device_meta(device), **runtime_info(device)})
     for raw in sys.stdin:
         if not raw.strip():
             continue
@@ -71,6 +71,7 @@ def _serve(name, model, device, infer_one, infer_batch_masks):
                                    **options)
             else:
                 raise ValueError(f"未知命令: {cmd or '(空)'}")
+            stage("reply")
             _emit({**result, "device": device})
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
@@ -108,6 +109,7 @@ def run_worker(name, load_model, infer_one, infer_batch_masks, argv=None) -> int
     if not args.serve and (not args.input or not args.output):
         parser.error("单次模式需要 --input 与 --output；批量请使用 --serve")
     try:
+        stage("load_model")
         with redirect_stdout(sys.stderr):
             model, device = load_model(args.weights_dir or None, args.weights_file or None, args.device)
         if args.serve:

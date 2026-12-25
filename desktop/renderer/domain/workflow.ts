@@ -6,7 +6,7 @@ import {orderedIds} from './scheduler.ts'
 import {checkParameters,parameterError,requireRecord,outputNameError,validPath,
   FlowReadError,formatMessage,original,type FlowMessage,type Text} from './workflowParams.ts'
 import {layerCompatibility} from './layers.ts'
-import {maskDefaults} from './matting.ts'
+import {legacyMaskDefaults} from './matting.ts'
 import {inputs,portError,portIssue} from './workflowPorts.ts'
 export {inputs,ports,outputType,type InputPort} from './workflowPorts.ts'
 
@@ -148,7 +148,7 @@ function readFlow(raw:unknown):Flow{
     if(kind==='rename'&&params&&typeof params==='object'&&!Array.isArray(params))
       node.params=upgradeRename(params)
     if(kind==='transparent_image'&&params&&typeof params==='object'&&!Array.isArray(params))
-      node.params={jpg_background:'',...maskDefaults,...params}
+      node.params={jpg_background:'',...legacyMaskDefaults,...params}
     if(kind==='basic_process'&&params&&typeof params==='object'&&!Array.isArray(params)){
       // 升级旧节点时只补本次增加的三组字段，不能掩盖原参数缺失。
       const {geometry,sizes,precision}=defaults().basic_process

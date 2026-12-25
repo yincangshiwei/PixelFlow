@@ -1,11 +1,16 @@
-"""公开版 BEN3 的单图推理。只执行选中蒙版所需的原始网络层。"""
+"""公开版 BEN3 的单图推理。复用四层编码特征，引导模式保留全部候选。"""
 from __future__ import annotations
 
 import sys
 
+if __package__:
+    from .pixelflow_device import stage
+else:
+    from pixelflow_device import stage
+
 
 def supported(model):
-    """仅适配核对过的模型和特征层编号，其他组合仍由上游 predict_masks 处理。"""
+    """仅适配核对过的模型和特征层编号，其他组合仍由上游推理。"""
     package = sys.modules.get("ben3")
     if (getattr(package, "__version__", None) != "0.1.0"
             or type(model) is not getattr(package, "BEN3", None)
@@ -30,6 +35,7 @@ def supported(model):
 def _features(net, pixels):
     # 与 DINOv3 的 hidden_states 下标一致，0 是嵌入，11 是第 11 层输出。
     # 只保留解码器读取的四层，尾部归一化及第 12 层均不参与这些特征。
+    stage("ben3_encoder")
     encoder = net.encoder
     hidden = encoder.embeddings(pixels, bool_masked_pos=None)
     positions = encoder.rope_embeddings(pixels)
@@ -41,6 +47,7 @@ def _features(net, pixels):
             result.append((hidden[:, 1 + net.n_register_tokens:],))
         if index == indices[-1]:
             break
+    stage("ben3_decoder")
     return result
 
 
@@ -67,14 +74,34 @@ def _decode(head, features, side, hypothesis):
     return branch.mask_heads[choice](high).sigmoid()
 
 
+def _normalize(model, batch):
+    import torch
+
+    pixels = batch.to(device=model.device, dtype=torch.float32, non_blocking=True)
+    return (pixels - model._imagenet_mean) / model._imagenet_std
+
+
+def predict_guided(model, batch):
+    """单图智能引导仍需比较三个候选，沿用完整的原生解码器和评分。"""
+    import torch
+
+    with torch.inference_mode():
+        normalized = _normalize(model, batch)
+        net = model.model
+        side = model.image_size // net.patch_size
+        with model._autocast_context():
+            features = _features(net, normalized.to(dtype=model.fp))
+            logits, scores = net.seg_head(features, side, side)
+            return logits.sigmoid(), scores
+
+
 def predict_one(model, image, hypothesis):
     """单图无引导或手选候选，沿用官方的读图、精度、归一化和原图还原。"""
     import torch
 
     with torch.inference_mode():
         tensor, _, (width, height) = model._pil_to_tensor(image)
-        batch = tensor.unsqueeze(0).to(device=model.device, dtype=torch.float32, non_blocking=True)
-        normalized = (batch - model._imagenet_mean) / model._imagenet_std
+        normalized = _normalize(model, tensor.unsqueeze(0))
         net = model.model
         with model._autocast_context():
             features = _features(net, normalized.to(dtype=model.fp))

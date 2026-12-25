@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 from core.image_io import is_raw_path
+from core.matting.trace import matting_context
 from core.metadata_utils import detect_true_format, normalize_format_name
 from core.processors.transparent_processor import TransparentImageProcessor
 from engine.adapters.documents import save_document
@@ -370,7 +371,8 @@ class Artifacts:
 
         def prepare(index,gate):
             self.check()
-            return self._prepare_item(step,index)
+            with matting_context(source="workflow", node_id=step.id, entry_id=step.results[index]):
+                return self._prepare_item(step,index)
 
         def load(index):
             self.check()
@@ -416,7 +418,8 @@ class Artifacts:
         matting = None
         if parallel and step.kind=="transparent_image":
             matting = MattingPipeline(compute=self.features.compute,load=load,save=save)
-        run_ordered(range(len(step.groups)),begin,prepare,settle,self.stop,parallel=parallel,level=self.level,
-                    feature=step.kind,options=step.options,share=self.share,cost=cost,matting=matting)
+        with matting_context(source="workflow", node_id=step.id):
+            run_ordered(range(len(step.groups)),begin,prepare,settle,self.stop,parallel=parallel,level=self.level,
+                        feature=step.kind,options=step.options,share=self.share,cost=cost,matting=matting)
         self.check()
         return records

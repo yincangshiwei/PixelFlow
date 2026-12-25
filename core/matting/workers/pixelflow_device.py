@@ -2,8 +2,39 @@
 
 import os
 import re
+import sys
+import json
 
 _MIB = 1024 ** 2
+
+
+def stage(name, sizes=None):
+    """仅向启用诊断的内部客户端报告阶段，不将第三方库的输出混入协议。"""
+    if os.environ.get("PF_MATTING_TRACE") == "1":
+        packet = {"event": "matting_stage", "stage": name, "pid": os.getpid()}
+        if sizes is not None:
+            packet["sizes"] = sizes
+        print(json.dumps(packet, separators=(",", ":")), flush=True)
+
+
+def runtime_info(device):
+    if os.environ.get("PF_MATTING_TRACE") != "1":
+        return {}
+    # 只读已加载的依赖。显式 CPU 路径不得因此初始化 CUDA。
+    info = {"python": sys.version.split()[0]}
+    try:
+        for package in ("torch", "transformers", "ben3", "ben2"):
+            if version := getattr(sys.modules.get(package), "__version__", None):
+                info[package] = str(version)[:64]
+        torch = sys.modules["torch"]
+        info["threads"] = torch.get_num_threads()
+        info["interop_threads"] = torch.get_num_interop_threads()
+        info["cuda_build"] = torch.version.cuda
+        if device == "cuda":
+            info["gpu"] = torch.cuda.get_device_name()
+    except Exception:
+        pass
+    return {"runtime": info, "worker_pid": os.getpid()}
 
 # 兼容 CUDA、HIP 错误和 PyTorch OutOfMemoryError。路径中的 room、zoom 等不能触发降批。
 _OOM = re.compile(r"\boom\b|out\s*of\s*memory|cu(?:blas|dnn)_status_alloc_failed", re.ASCII | re.IGNORECASE)

@@ -11,6 +11,7 @@ from PIL import Image
 
 from core.image_processor import trim_transparent
 from core.matting.interior import protect_interior
+from core.matting.trace import matting_context
 from core.processors.transparent_processor import TransparentImageProcessor
 from engine.features.documents import PreviewPages
 from .image_outputs import preview_encoding
@@ -224,7 +225,8 @@ class Previews:
                    options["ben3_hypothesis"], options["matting_smart"])
             def infer():
                 raw = {**options, "matting_protect_interior": False}
-                return TransparentImageProcessor().matting_many([source.copy()], [raw])[0]
+                with matting_context(source="preview"):
+                    return TransparentImageProcessor().matting_many([source.copy()], [raw])[0]
             image, inference = self.images.get(key, infer, lambda pair: _measure(pair[0]))
             details.update(inference)
             if options["matting_protect_interior"]:

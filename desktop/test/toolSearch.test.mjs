@@ -118,6 +118,8 @@ test('加载和释放抠图模型的关键词定位 AI 抠图',()=>{
 test('工具搜索保留编号、多关键词、无空格和自定义语言包匹配',()=>{
   assert.deepEqual(searchTools('a03',en).map(tool=>tool.id),['crop','resize'])
   assert.equal(searchTools('智能抠图增强 主体定位',en)[0].id,'matting')
+  assert.equal(searchTools('智能增强 默认开启',en)[0].id,'matting')
+  assert.equal(searchTools('smart cutout enhancement',en)[0].id,'matting')
   assert.equal(searchTools('原名另存',en)[0].id,'singleMode')
   for(const keyword of ['批量操作','清空工作区','刷新预览','清空预览','移除所选预览','恢复全部预览','处理日志','完成提醒','clear workspace'])
     assert.equal(searchTools(keyword,en)[0].id,'batchMode')

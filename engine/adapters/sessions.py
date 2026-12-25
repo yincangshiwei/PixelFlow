@@ -7,6 +7,7 @@ from pathlib import Path
 
 from engine.domain.output import OutputTarget, OutputPolicy, DocumentInput
 from engine.domain.batch import Plan, Session
+from engine.features.transparent import restore_matting_options
 from .state import atomic_json, current_version, version
 
 
@@ -46,6 +47,7 @@ class Sessions:
                     raise ValueError("快照版本或功能不匹配")
                 plan["targets"] = tuple(load_target(t) for t in plan["targets"])
                 plan["policy"] = OutputPolicy(**plan["policy"])
+                plan["options"] = restore_matting_options(feature, plan["options"])
                 session = Session(Plan(**plan), session_id=data["session_id"], jobs=data["jobs"])
                 if not re.fullmatch("[a-f0-9]{32}", session.session_id):
                     raise ValueError("记录缺少批次编号")

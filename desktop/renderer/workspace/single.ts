@@ -10,6 +10,7 @@ import {activeShortcut,currentTools,navigationOrder,previewKey,fileBusy} from '.
 import {defaultFeature,firstPage} from './tools'
 import {renderKey,chosen} from './presets'
 import {changedSingleParams} from '../domain/singleParams'
+import {legacyMaskDefaults} from '../domain/matting'
 import {resources} from './layerAssets'
 import {load,persist,inform,message,popup} from '../shared/browser'
 import {diagnostic,t} from '../i18n'
@@ -137,6 +138,7 @@ watch(()=>items.value.map(it=>[it.id,fileKey(it)] as const),pairs=>{
    // 旧版仅进入透明图处理、高清放大就标记待应用。只清理无改动的标记，保留历史和真实参数。
    if('useDefaults' in old){delete old.useDefaults;migrated=true}
    old.params.basic_process={...fresh().basic_process,...old.params.basic_process,sizes:[]}
+   old.params.transparent_image={...legacyMaskDefaults,...old.params.transparent_image}
    if(old.pending&&!changedSingleParams(old.tool,old.params)){
     old.pending=false
     if(!old.steps.length)disk.delete(k)

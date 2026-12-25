@@ -9,6 +9,7 @@ from PIL import Image
 
 from core.base_processor import BaseProcessor
 from core.matting.interior import protect_interior
+from core.matting.trace import matting_context
 from core.matting.smart import SmartPlan, finish_smart, prepare_smart
 from core.image_processor import (
     trim_transparent,
@@ -29,7 +30,7 @@ def default_transparent_options() -> dict:
         "matting_model": "ben2",
         "matting_refine": False,
         "matting_protect_interior": False,
-        "matting_smart": False,
+        "matting_smart": True,
         "ben3_hypothesis": "auto",
         "keep_matting": False,
         "enable_trim": True,
@@ -72,8 +73,9 @@ def _finish_mask(
     if plan:
         def retry():
             details["matting_batch"] = 1
-            return remove_background(source, model_id=details["matting_model"],
-                                     refine_foreground=details["matting_refine"], hypothesis=_hypothesis(options))
+            with matting_context(smart=True, original_px=[source.size], retry_original=True):
+                return remove_background(source, model_id=details["matting_model"],
+                                         refine_foreground=details["matting_refine"], hypothesis=_hypothesis(options))
 
         matted = finish_smart(source, matted, plan, details, retry)
         details["matting_size"] = matted.size
@@ -231,14 +233,16 @@ class TransparentImageProcessor(BaseProcessor):
         try:
             sizes = [1] * len(images)
             guides = [_guide(plan, options) for plan, options in zip(plans, options_list)]
-            matted = remove_background_batch(
-                [plan.image if plan else im for im, plan in zip(images, plans)],
-                model_id=mid,
-                refine_foreground=False,
-                batch_sizes=sizes,
-                hypothesis=hypothesis,
-                **({"guides": guides} if any(guides) else {}),
-            )
+            with matting_context(smart=[bool(opt.get("matting_smart")) for opt in options_list],
+                                 original_px=[im.size for im in images]):
+                matted = remove_background_batch(
+                    [plan.image if plan else im for im, plan in zip(images, plans)],
+                    model_id=mid,
+                    refine_foreground=False,
+                    batch_sizes=sizes,
+                    hypothesis=hypothesis,
+                    **({"guides": guides} if any(guides) else {}),
+                )
         except MattingError:
             raise
         except Exception as e:
@@ -268,10 +272,12 @@ class TransparentImageProcessor(BaseProcessor):
         refine = bool(options.get("matting_refine", False))
         try:
             guide = _guide(plan, options)
-            out = remove_background(
-                plan.image if plan else img, model_id=mid, refine_foreground=refine,
-                hypothesis=_hypothesis(options), **({"guide": guide} if guide else {}),
-            )
+            with matting_context(smart=bool(options.get("matting_smart")), original_px=[img.size],
+                                 review=plan.review if plan else ""):
+                out = remove_background(
+                    plan.image if plan else img, model_id=mid, refine_foreground=refine,
+                    hypothesis=_hypothesis(options), **({"guide": guide} if guide else {}),
+                )
             details.update(self._matting_runtime_details(mid, refine, 1))
             details["matting_size"] = out.size
             if pipeline:

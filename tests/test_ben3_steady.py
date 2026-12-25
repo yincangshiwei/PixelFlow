@@ -1,10 +1,11 @@
 """用轻量替身核对 BEN3 路由、候选分支和临时图像。真实模型另做严格逐值对照。"""
+from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import numpy as np
 from PIL import Image
@@ -56,6 +57,22 @@ class SteadyTests(unittest.TestCase):
                             transformers=SimpleNamespace(__version__=tr)):
                 self.assertFalse(steady.supported(model))
 
+    def test_guided_uses_native_head_for_all_logits_and_scores(self):
+        model = Mock(image_size=1024)
+        model.model.patch_size = 16
+        model._autocast_context.side_effect = nullcontext
+        features = [object() for _ in range(4)]
+        logits, scores = Mock(), object()
+        model.model.seg_head.return_value = logits, scores
+        with patch.dict(sys.modules, torch=SimpleNamespace(inference_mode=nullcontext)), \
+                patch.object(steady, "_normalize") as normalized, \
+                patch.object(steady, "_features", return_value=features) as encode:
+            masks, rank = steady.predict_guided(model, object())
+        encode.assert_called_once_with(model.model, normalized.return_value.to.return_value)
+        model.model.seg_head.assert_called_once_with(features, 64, 64)
+        self.assertIs(masks, logits.sigmoid.return_value)
+        self.assertIs(rank, scores)
+
     def test_guided_auto_keeps_all_candidates_and_no_state_leaks(self):
         model = Mock()
         mask = np.full((5, 7), 120, dtype=np.uint8)
@@ -79,6 +96,47 @@ class SteadyTests(unittest.TestCase):
             request(1)
             model.predict_masks.assert_called_once()
             self.assertEqual(model.predict_masks.call_args.kwargs, {"hypothesis": 1})
+
+    def test_guided_single_fast_matches_full_and_multi_image_uses_upstream(self):
+        model = Mock()
+        # 评分最优的 0 保留背景，引导证据应让左右两张分别改选 1、2。
+        choices = np.array([[[255, 255, 255]], [[255, 100, 0]], [[0, 100, 255]]], dtype=np.uint8)
+        scores = np.array([0.8, 0.6, 0.4])
+
+        def predict(batch):
+            return np.stack([choices] * len(batch)), np.stack([scores] * len(batch))
+
+        model._rgb_arrays_to_tensor.side_effect = lambda images: images
+        model.predict_hypotheses.side_effect = predict
+        model._postprocess_batch_same_size.side_effect = lambda masks, size: masks
+        model._postprocess_one.side_effect = lambda masks, size: masks[0]
+        with TemporaryDirectory() as tmp, patch.object(steady, "supported", return_value=True) as supported, \
+                patch.object(steady, "predict_guided", side_effect=lambda model, batch: predict(batch)) as fast, \
+                patch.object(worker, "stage") as trace:
+            folder = Path(tmp)
+            src = folder / "in.png"
+            Image.new("RGB", (3, 1)).save(src)
+            items = []
+            for i, proof in enumerate(([255, 128, 0], [0, 128, 255])):
+                guide = folder / f"guide{i}.png"
+                Image.fromarray(np.array([proof], dtype=np.uint8)).save(guide)
+                items.append({"input": src, "output": folder / f"out{i}.png", "guide": guide})
+            actual = worker._predict(model, items[:1], True)
+            fast.assert_called_once()
+            model.predict_hypotheses.assert_not_called()
+            self.assertEqual(trace.call_args_list, [
+                call("ben3_read"), call("ben3_guided_fast", [(3, 1)]), call("ben3_compare"), call("write_mask")])
+            self.assertEqual((actual[0]["native"], actual[0]["chosen"]), (0, 1))
+            with Image.open(items[0]["output"]) as image:
+                np.testing.assert_array_equal(np.asarray(image), choices[1])
+            batch = worker._predict(model, items, True)
+            self.assertEqual([row["chosen"] for row in batch], [1, 2])
+            trace.assert_any_call("ben3_guided_full", [(3, 1), (3, 1)])
+            supported.return_value = False
+            self.assertEqual(worker._predict(model, items[:1], True), actual)
+            trace.assert_any_call("ben3_guided_full", [(3, 1)])
+            fast.assert_called_once()
+            self.assertEqual(model.predict_hypotheses.call_count, 2)
 
     def test_inverted_alpha_hidden_color_and_legacy_worker(self):
         pixels = np.arange(256, dtype=np.uint8).reshape(16, 16)

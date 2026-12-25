@@ -5,6 +5,8 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
+from engine.features.transparent import restore_matting_options
+
 
 class Presets:
     def __init__(self, data_dir: Path, feature_id: str, normalize: Callable):
@@ -50,7 +52,8 @@ class Presets:
             version = data.pop("_schema_version")
             if type(version) is not int or version != 1:
                 raise ValueError("无法迁移 _schema_version，请确认旧版预设版本")
-        return {"options": self.normalize(data, legacy=legacy)}
+        # preset.validate 用于导入，包括同为 v1、尚无智能增强字段的桌面导出文件。
+        return {"options": self.normalize(restore_matting_options(self.feature_id, data), legacy=legacy)}
 
     def peek(self, name: str):
         return self.load(name, select=False)
@@ -60,7 +63,7 @@ class Presets:
         if name == "default":
             data = {}
         elif name in state["presets"]:
-            data = state["presets"][name]
+            data = restore_matting_options(self.feature_id, state["presets"][name])
         else:
             raise ValueError("预设不存在")
         options = self.normalize(data)
@@ -95,7 +98,8 @@ class Presets:
         state = self._read()
         if name in state["presets"] and not overwrite:
             raise ValueError("已有同名预设，请确认覆盖或使用新名称")
-        normalized = self.validate(options, legacy)["options"]
+        # 新保存的参数使用当前默认值。导入文件在存入前已补齐历史字段。
+        normalized = self.validate(options, legacy=True)["options"] if legacy else self.normalize(options.copy())
         state["presets"][name] = normalized
         state["selected"] = name
         self._write(state)

@@ -31,6 +31,7 @@ from pathlib import Path
 from PIL import Image
 
 from core.diagnostics import model_failure, stderr_lines
+from core.matting.trace import ModelTrace, enabled as tracing_enabled
 from core.matting.model_manager import get_matting_manager
 from core.matting.model_registry import get_model_info
 from core.matting.workers.pixelflow_device import CudaProbeError, error_looks_oom as _error_looks_oom
@@ -43,6 +44,10 @@ class MattingError(RuntimeError):
     def __init__(self, message: str = "", *, oom: bool = False):
         super().__init__(message)
         self.oom = bool(oom)
+
+
+class MattingTimeout(MattingError):
+    """模型进程未在规定时间内应答。"""
 
 
 @dataclass
@@ -254,6 +259,7 @@ def _worker_env(model_id: str, device: str) -> dict:
     env.setdefault("PYTHONWARNINGS", "ignore")
     env.setdefault("NO_COLOR", "1")
     env["PYTHONNOUSERSITE"] = "1"
+    env.pop("PF_MATTING_TRACE", None)
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = "-1"
     with _verified_lock:
@@ -404,6 +410,8 @@ class _PersistentMattingWorker:
         self._stderr_tail: list[str] = []
         self._stderr_thread: threading.Thread | None = None
         self._actual_device = device
+        self._runtime = {}
+        self._worker_pid = None
         self.last_used = 0.0
         self.vram_gb: float = 0.0
         self.vram_free_bytes: int | None = None
@@ -424,7 +432,7 @@ class _PersistentMattingWorker:
         model_failure(self.model_id, stage, error, device=self._actual_device,
                       exit_code=code, stderr="\n".join(self._stderr_tail))
 
-    def _readline_with_timeout(self, timeout: float) -> str:
+    def _readline_with_timeout(self, timeout: float, trace: ModelTrace | None = None) -> str:
         proc = self._proc
         if proc is None or proc.stdout is None:
             raise MattingError("抠图常驻进程未启动")
@@ -433,17 +441,34 @@ class _PersistentMattingWorker:
 
         def _reader():
             try:
-                result_q.put(("ok", proc.stdout.readline()))
+                while True:
+                    line = proc.stdout.readline()
+                    if trace and line.startswith('{"event":"matting_stage",') and len(line) <= 512:
+                        try:
+                            trace.mark(json.loads(line))
+                        except (ValueError, TypeError):
+                            pass
+                        continue
+                    result_q.put(("ok", line))
+                    return
             except Exception as e:
                 result_q.put(("err", e))
 
         threading.Thread(
             target=_reader, name="matting-stdout", daemon=True
         ).start()
-        try:
-            kind, payload = result_q.get(timeout=timeout)
-        except queue.Empty:
-            raise MattingError(f"抠图超时（>{int(timeout)}s）") from None
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = max(0, deadline - time.monotonic())
+            try:
+                kind, payload = result_q.get(timeout=trace.wait(remaining) if trace else remaining)
+                break
+            except queue.Empty:
+                if time.monotonic() >= deadline:
+                    limit = trace.timeout if trace else timeout
+                    raise MattingTimeout(f"抠图超时（>{limit:g}s）") from None
+                if trace:
+                    trace.heartbeat()
 
         if kind == "err":
             raise MattingError(f"读取抠图进程输出失败: {payload}") from payload
@@ -457,15 +482,15 @@ class _PersistentMattingWorker:
             )
         return payload
 
-    def _read_json_line(self, timeout: float) -> dict:
+    def _read_json_line(self, timeout: float, trace: ModelTrace | None = None) -> dict:
         deadline = time.monotonic() + max(float(timeout), 1.0)
         last_text = ""
         # 最多跳过若干非 JSON 行（库偶发打印到 stdout）
         for _ in range(32):
             remain = deadline - time.monotonic()
             if remain <= 0:
-                raise MattingError(f"抠图超时（>{int(timeout)}s）")
-            line = self._readline_with_timeout(remain)
+                raise MattingTimeout(f"抠图超时（>{int(timeout)}s）")
+            line = self._readline_with_timeout(remain, trace)
             text = line.strip()
             if not text:
                 continue
@@ -511,7 +536,7 @@ class _PersistentMattingWorker:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                env=_worker_env(self.model_id, device),
+                env={**_worker_env(self.model_id, device), "PF_MATTING_TRACE": "1" if tracing_enabled() else "0"},
                 creationflags=_creationflags(),
                 bufsize=1,
             )
@@ -526,13 +551,18 @@ class _PersistentMattingWorker:
         )
         self._stderr_thread.start()
 
+        self._runtime = {}
+        self._worker_pid = getattr(self._proc, "pid", None)
+        trace = ModelTrace(self.model_id, self._worker_pid, "load", ready_timeout, self.device, device, self._runtime)
         try:
-            ready = self._read_json_line(ready_timeout)
+            ready = self._read_json_line(ready_timeout, trace)
         except Exception as exc:
+            trace.record("timeout" if isinstance(exc, MattingTimeout) else "failed")
             self.close(stage="start", error=exc)
             raise
 
         if not ready.get("ok") or ready.get("event") != "ready":
+            trace.record("failed")
             err = ready.get("error") or "模型加载失败"
             self.close(stage="start", error=err)
             if ready.get("cuda_probe_failed") is True:
@@ -541,6 +571,17 @@ class _PersistentMattingWorker:
             raise MattingError(f"抠图失败 ({self.model_id}): {err}")
 
         self._actual_device = str(ready.get("device") or device)
+        if type(ready.get("worker_pid")) is int:
+            self._worker_pid = ready["worker_pid"]
+            trace.worker(self._worker_pid)
+        if isinstance(ready.get("runtime"), dict):
+            for field in ("python", "torch", "transformers", "ben3", "ben2", "threads",
+                          "interop_threads", "cuda_build", "gpu"):
+                value = ready["runtime"].get(field)
+                if type(value) is int or (type(value) is str and len(value) <= 128):
+                    self._runtime[field] = value
+            self._runtime["vram_gb"] = ready.get("vram_gb")
+        trace.record("ready", reply=ready)
         self._record_memory(ready)
         self.last_used = time.monotonic()
         with _verified_lock:
@@ -579,19 +620,33 @@ class _PersistentMattingWorker:
 
     def _send_and_recv(self, req: dict, timeout: float) -> dict:
         assert self._proc is not None and self._proc.stdin is not None
+        trace = None
+        if req["cmd"] in ("infer", "infer_batch"):
+            items = req.get("items") or [req]
+            trace = ModelTrace(self.model_id, self._worker_pid, req["cmd"], timeout,
+                               self.device, self._actual_device, self._runtime, count=len(items),
+                               guided=[bool(item.get("guide")) for item in items],
+                               hypothesis=req.get("hypothesis", "auto"), refine=bool(req.get("refine")))
         try:
             self._proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
             self._proc.stdin.flush()
         except Exception as e:
+            if trace:
+                trace.record("failed")
             self.close(stage="send", error=e)
             raise MattingError(f"向抠图进程发送请求失败: {e}") from e
 
         try:
-            resp = self._read_json_line(timeout)
+            resp = self._read_json_line(timeout, trace)
         except MattingError as exc:
+            if trace:
+                # 超时先取进程资源与最后阶段。等 close() 后再取时，子进程可能已经退出。
+                trace.record("timeout" if isinstance(exc, MattingTimeout) else "failed")
             self.close(stage=req["cmd"], error=exc)
             raise
 
+        if trace:
+            trace.record("ok" if resp.get("ok") else "failed", reply=resp)
         if not resp.get("ok"):
             err = resp.get("error") or "未知错误"
             oom = resp.get("oom")
@@ -794,9 +849,19 @@ def _run_worker_oneshot(
     if weights_file:
         cmd.extend(["--weights-file", weights_file])
 
-    return _launch_on_device(model_id, device, lambda dev: _run_oneshot_process(
-        model_id, cmd, dev, output_path, timeout,
-    ))
+    def launch(dev):
+        trace = ModelTrace(model_id, None, "oneshot", timeout, device, dev, {}, count=1,
+                           guided=[bool(guide_path)], refine=refine,
+                           hypothesis=hypothesis if hypothesis is not None else "auto")
+        try:
+            result = _run_oneshot_process(model_id, cmd, dev, output_path, timeout)
+        except Exception as exc:
+            trace.record("timeout" if isinstance(exc, MattingTimeout) else "failed")
+            raise
+        trace.record("ok", reply=result)
+        return result
+
+    return _launch_on_device(model_id, device, launch)
 
 
 def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path: Path,
@@ -815,7 +880,7 @@ def _run_oneshot_process(model_id: str, cmd: list[str], device: str, output_path
         )
     except subprocess.TimeoutExpired as e:
         model_failure(model_id, "oneshot", "timeout", device=device, stderr=e.stderr)
-        raise MattingError(f"抠图超时（>{timeout}s）") from e
+        raise MattingTimeout(f"抠图超时（>{timeout}s）") from e
     except Exception as e:
         model_failure(model_id, "oneshot", e, device=device)
         raise MattingError(f"启动抠图子进程失败: {e}") from e

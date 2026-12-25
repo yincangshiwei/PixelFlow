@@ -58,6 +58,7 @@ class PresetCompatibility(unittest.TestCase):
                     expected.update(canvas_w=3000, canvas_h=3000)
                     expected["enable_layout"] = True
                     expected["matting_model"] = "ben3"
+                    expected["matting_smart"] = True
                 self.assertEqual(actual["defaults"], expected)
 
     @unittest.skipUnless(shutil.which("node"), "桌面参数核对需要 Node.js")
